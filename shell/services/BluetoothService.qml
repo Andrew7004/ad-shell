@@ -17,6 +17,13 @@ QtObject {
     property var deviceMetaByMac: ({}) // mac -> { name, battery, resolved }
     property var infoQueue: []
     property string currentInfoMac: ""
+    property bool _connectedInitialized: false
+
+    readonly property string helperPath: {
+        const base = (Quickshell.env("KJ_SCRIPTS_DIR") || "").trim()
+            || ((Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "") + "/.config")) + "/kj-shell/scripts");
+        return base + "/kj-settings-helper";
+    }
 
     readonly property bool hasConnectedDevice: Object.keys(connectedMacs).length > 0
 
@@ -233,14 +240,24 @@ QtObject {
         command: ["bluetoothctl", "devices", "Connected"]
         stdout: StdioCollector {
             onStreamFinished: {
+                const prevMap = root.connectedMacs || {};
                 const map = {};
                 const list = root.parseDeviceLines(this.text);
+                let newlyConnectedMac = "";
                 for (let i = 0; i < list.length; ++i) {
-                    map[list[i].mac] = true;
-                    root.enqueueInfoLookup(list[i].mac);
+                    const m = list[i].mac;
+                    map[m] = true;
+                    root.enqueueInfoLookup(m);
+                    if (root._connectedInitialized && !prevMap[m] && newlyConnectedMac.length === 0) {
+                        newlyConnectedMac = m;
+                    }
                 }
+                root._connectedInitialized = true;
                 root.connectedMacs = map;
                 root.syncDeviceFlags();
+                if (newlyConnectedMac.length > 0 && !root.busy) {
+                    root.routeAudioForMac(newlyConnectedMac);
+                }
             }
         }
     }
@@ -327,6 +344,42 @@ QtObject {
         }
     }
 
+    property Timer monitorRefreshDebounce: Timer {
+        interval: 250
+        repeat: false
+        onTriggered: root.refresh()
+    }
+
+    property Process btMonitorProcess: Process {
+        running: true
+        command: [
+            "dbus-monitor", "--system",
+            "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'"
+        ]
+        stdout: SplitParser {
+            onRead: function(line) {
+                const txt = (line || "");
+                if (
+                    txt.indexOf("\"Connected\"") !== -1 ||
+                    txt.indexOf("\"Powered\"") !== -1 ||
+                    txt.indexOf("\"Paired\"") !== -1
+                ) {
+                    root.monitorRefreshDebounce.restart();
+                }
+            }
+        }
+    }
+
+    property Process audioRouteProcess: Process {}
+
+    function routeAudioForMac(mac) {
+        if (!isValidMac(mac) || audioRouteProcess.running) {
+            return;
+        }
+        audioRouteProcess.command = [root.helperPath, "bt-route-audio", mac];
+        audioRouteProcess.running = true;
+    }
+
     function syncDeviceFlags() {
         const updated = [];
         for (let i = 0; i < root.devices.length; ++i) {
@@ -407,7 +460,7 @@ QtObject {
         if (!isValidMac(mac)) {
             return;
         }
-        runAction(["bluetoothctl", "connect", mac]);
+        runAction([root.helperPath, "bt-connect", mac]);
     }
 
     function disconnectDevice(mac) {

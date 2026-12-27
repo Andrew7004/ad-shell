@@ -1,16 +1,67 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 QtObject {
     id: root
 
     property bool open: false
-    readonly property var applications: DesktopEntries.applications
-        ? DesktopEntries.applications.values
-        : []
+    property var _scannedApps: []
+    property string _appsToken: ""
+
+    readonly property string helperPath: {
+        const base = (Quickshell.env("KJ_SCRIPTS_DIR") || "").trim()
+            || ((Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "") + "/.config")) + "/kj-shell/scripts");
+        return base + "/kj-settings-helper";
+    }
+
+    readonly property var applications: _scannedApps.length > 0
+        ? _scannedApps
+        : (DesktopEntries.applications ? DesktopEntries.applications.values : [])
+
+    property Process scanProc: Process {
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse(this.text || "{}");
+                    if (!d.ok) {
+                        return;
+                    }
+                    if (typeof d.token === "string") {
+                        root._appsToken = d.token;
+                    }
+                    if (!d.unchanged && Array.isArray(d.apps)) {
+                        root._scannedApps = d.apps;
+                    }
+                } catch (err) {
+                    // Keep existing applications list on parse error
+                }
+            }
+        }
+    }
+
+    property Connections desktopEntriesWatcher: Connections {
+        target: DesktopEntries.applications
+        ignoreUnknownSignals: true
+        function onValuesChanged() {
+            root.refreshApps(true);
+        }
+    }
+
+    Component.onCompleted: refreshApps(false)
+
+    function refreshApps(force) {
+        if (scanProc.running) {
+            return;
+        }
+        const tok = force ? "" : root._appsToken;
+        scanProc.command = [root.helperPath, "scan-apps", tok];
+        scanProc.running = true;
+    }
 
     function show() {
+        refreshApps(false);
         open = true;
     }
 
@@ -19,6 +70,9 @@ QtObject {
     }
 
     function toggle() {
+        if (!open) {
+            refreshApps(false);
+        }
         open = !open;
     }
 
@@ -72,6 +126,24 @@ QtObject {
             return;
         }
         hide();
-        entry.execute();
+        if (typeof entry.execute === "function") {
+            entry.execute();
+            return;
+        }
+        const nativeList = DesktopEntries.applications ? DesktopEntries.applications.values : [];
+        if (entry.id && nativeList) {
+            for (let i = 0; i < nativeList.length; ++i) {
+                const ne = nativeList[i];
+                if (ne && ne.id === entry.id && typeof ne.execute === "function") {
+                    ne.execute();
+                    return;
+                }
+            }
+        }
+        if (entry.desktopPath && entry.desktopPath.length > 0) {
+            Quickshell.execDetached(["gio", "launch", entry.desktopPath]);
+        } else if (entry.id && entry.id.length > 0) {
+            Quickshell.execDetached(["gtk-launch", entry.id]);
+        }
     }
 }

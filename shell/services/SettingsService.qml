@@ -78,6 +78,7 @@ QtObject {
     property bool hasTouchpad: false
     property bool inputLoading: false
     property string inputValidationError: ""
+    property string keyboardLayout: ""
     property var kbLayouts: ["us"]
     property string kbVariant: ""
     property string kbToggleOption: ""

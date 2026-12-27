@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -584,6 +585,418 @@ def read_system_info(config_path):
     )
 
 
+def _xdg_app_dirs() -> list[Path]:
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+    raw_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    candidates = [data_home / "applications"]
+    for part in raw_dirs.split(":"):
+        p = part.strip()
+        if p:
+            candidates.append(Path(p) / "applications")
+    candidates.extend([
+        Path.home() / ".local" / "share" / "flatpak" / "exports" / "share" / "applications",
+        Path("/var/lib/flatpak/exports/share/applications"),
+    ])
+    seen = set()
+    out = []
+    for d in candidates:
+        key = str(d)
+        if key not in seen:
+            seen.add(key)
+            out.append(d)
+    return out
+
+
+def _active_icon_theme() -> str:
+    ini = Path.home() / ".config" / "gtk-3.0" / "settings.ini"
+    if ini.is_file():
+        try:
+            for ln in ini.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ln.strip().lower().startswith("gtk-icon-theme-name"):
+                    _, _, val = ln.partition("=")
+                    val = val.strip().strip('"').strip("'")
+                    if val:
+                        return val
+        except Exception:
+            pass
+    return ""
+
+
+def _xdg_icon_search_dirs() -> list[Path]:
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+    icon_roots = [
+        data_home / "icons",
+        Path.home() / ".icons",
+        Path("/usr/local/share/icons"),
+        Path("/usr/share/icons"),
+        Path.home() / ".local" / "share" / "flatpak" / "exports" / "share" / "icons",
+        Path("/var/lib/flatpak/exports/share/icons"),
+    ]
+    themes = []
+    active = _active_icon_theme()
+    if active:
+        themes.append(active)
+    for fallback in ("hicolor", "Adwaita"):
+        if fallback not in themes:
+            themes.append(fallback)
+
+    subdirs = (
+        "scalable/apps",
+        "512x512/apps",
+        "256x256/apps",
+        "128x128/apps",
+        "96x96/apps",
+        "64x64/apps",
+        "48x48/apps",
+        "32x32/apps",
+        "24x24/apps",
+        "22x22/apps",
+        "16x16/apps",
+        "symbolic/apps",
+        "apps/scalable",
+        "apps/64",
+        "apps/48",
+        "apps/32",
+    )
+
+    dirs = []
+    seen = set()
+    for theme in themes:
+        for root in icon_roots:
+            tdir = root / theme
+            if not tdir.is_dir():
+                continue
+            for sub in subdirs:
+                cand = tdir / sub
+                key = str(cand)
+                if key not in seen and cand.is_dir():
+                    seen.add(key)
+                    dirs.append(cand)
+
+    for pix in (data_home / "pixmaps", Path("/usr/share/pixmaps")):
+        key = str(pix)
+        if key not in seen and pix.is_dir():
+            seen.add(key)
+            dirs.append(pix)
+    return dirs
+
+
+def _compute_apps_token(app_dirs: list[Path], icon_dirs: list[Path]) -> str:
+    parts = []
+    for d in app_dirs:
+        try:
+            st = d.stat()
+            parts.append(f"a:{d}:{st.st_mtime_ns}")
+        except OSError:
+            parts.append(f"a:{d}:0")
+    for d in icon_dirs:
+        try:
+            st = d.stat()
+            parts.append(f"i:{d}:{st.st_mtime_ns}")
+        except OSError:
+            pass
+    return "|".join(parts)
+
+
+def _build_icon_index(icon_dirs: list[Path]) -> dict[str, str]:
+    ext_prio = {".svg": 0, ".png": 1, ".xpm": 2}
+    index: dict[str, tuple[int, int, str]] = {}
+    for dir_rank, d in enumerate(icon_dirs):
+        try:
+            with os.scandir(d) as it:
+                for entry in it:
+                    name = entry.name
+                    dot = name.rfind(".")
+                    if dot <= 0:
+                        continue
+                    ext = name[dot:].lower()
+                    if ext not in ext_prio:
+                        continue
+                    stem = name[:dot]
+                    rank = (dir_rank, ext_prio[ext])
+                    prev = index.get(stem)
+                    if prev is None or rank < (prev[0], prev[1]):
+                        index[stem] = (dir_rank, ext_prio[ext], entry.path)
+        except OSError:
+            continue
+    return {k: Path(v[2]).as_uri() for k, v in index.items()}
+
+
+def _locale_keys() -> list[str]:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").strip()
+    lang = lang.split(".", 1)[0].split("@", 1)[0]
+    keys = []
+    if lang:
+        keys.append(lang)
+        if "_" in lang:
+            keys.append(lang.split("_", 1)[0])
+    return keys
+
+
+def _parse_desktop_file(path: Path, loc_keys: list[str]) -> dict | None:
+    in_main = False
+    fields: dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            if in_main:
+                break
+            in_main = (line == "[Desktop Entry]")
+            continue
+        if not in_main or "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        k = k.strip()
+        if k not in fields:
+            fields[k] = v.strip()
+
+    if fields.get("Type") != "Application":
+        return None
+    if fields.get("Hidden", "").lower() == "true":
+        return None
+    if fields.get("NoDisplay", "").lower() == "true":
+        return None
+    if not fields.get("Exec"):
+        return None
+
+    def pick_loc(base: str) -> str:
+        for lk in loc_keys:
+            val = fields.get(f"{base}[{lk}]")
+            if val:
+                return val
+        return fields.get(base, "")
+
+    name = pick_loc("Name")
+    if not name:
+        return None
+
+    kw_raw = pick_loc("Keywords")
+    keywords = [w.strip() for w in kw_raw.split(";") if w.strip()] if kw_raw else []
+
+    return {
+        "id": path.stem,
+        "desktopPath": str(path),
+        "name": name,
+        "genericName": pick_loc("GenericName"),
+        "comment": pick_loc("Comment"),
+        "keywords": keywords,
+        "icon": fields.get("Icon", ""),
+        "startupClass": fields.get("StartupWMClass", ""),
+        "noDisplay": False,
+    }
+
+
+def scan_applications(prev_token: str = "") -> None:
+    app_dirs = _xdg_app_dirs()
+    icon_dirs = _xdg_icon_search_dirs()
+    token = _compute_apps_token(app_dirs, icon_dirs)
+    if prev_token and prev_token == token:
+        print(json.dumps({"ok": True, "unchanged": True, "token": token}, ensure_ascii=False))
+        return
+
+    loc_keys = _locale_keys()
+    icon_index = _build_icon_index(icon_dirs)
+
+    seen_ids: set[str] = set()
+    apps: list[dict] = []
+    for d in app_dirs:
+        if not d.is_dir():
+            continue
+        try:
+            entries = sorted(d.glob("*.desktop"))
+        except OSError:
+            continue
+        for p in entries:
+            desktop_id = p.stem
+            if desktop_id in seen_ids:
+                continue
+            seen_ids.add(desktop_id)
+            parsed = _parse_desktop_file(p, loc_keys)
+            if not parsed:
+                continue
+            raw_icon = parsed["icon"]
+            icon_path = ""
+            if raw_icon:
+                if raw_icon.startswith("/"):
+                    ip = Path(raw_icon)
+                    if ip.is_file():
+                        icon_path = ip.as_uri()
+                else:
+                    icon_path = icon_index.get(raw_icon, "")
+                    if not icon_path and "." in raw_icon:
+                        icon_path = icon_index.get(Path(raw_icon).stem, "")
+            parsed["iconPath"] = icon_path
+            apps.append(parsed)
+
+    print(json.dumps({"ok": True, "unchanged": False, "token": token, "apps": apps}, ensure_ascii=False))
+
+
+MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+
+
+def _pactl_json(args: list[str], timeout: int = 3):
+    rc, out, _ = run_cmd(["pactl", "-f", "json", *args], timeout=timeout)
+    if rc != 0 or not out:
+        return None
+    try:
+        return json.loads(out)
+    except Exception:
+        return None
+
+
+def _pick_a2dp_profile(profiles: dict) -> str:
+    if not isinstance(profiles, dict):
+        return ""
+    preferred = [
+        "a2dp-sink",
+        "a2dp-sink-ldac",
+        "a2dp-sink-aac",
+        "a2dp-sink-sbc_xq",
+        "a2dp-sink-sbc",
+        "a2dp-duplex",
+        "a2dp-duplex-sbc_xq",
+    ]
+    available_a2dp = []
+    for name, info in profiles.items():
+        if not isinstance(name, str) or not (name.startswith("a2dp-sink") or name.startswith("a2dp-duplex")):
+            continue
+        if isinstance(info, dict) and info.get("available") is False:
+            continue
+        prio = int(info.get("priority", 0)) if isinstance(info, dict) else 0
+        available_a2dp.append((name, prio))
+    if not available_a2dp:
+        return ""
+    avail_names = {n for n, _ in available_a2dp}
+    for pref in preferred:
+        if pref in avail_names:
+            return pref
+    available_a2dp.sort(key=lambda x: x[1], reverse=True)
+    return available_a2dp[0][0]
+
+
+def bt_route_audio(mac: str, emit_json: bool = True) -> dict:
+    clean_mac = (mac or "").strip().upper()
+    if not MAC_RE.match(clean_mac):
+        res = {"ok": False, "error": "invalid-mac"}
+        if emit_json:
+            print(json.dumps(res, ensure_ascii=False))
+        return res
+
+    mac_under = clean_mac.replace(":", "_")
+    card_prefix = f"bluez_card.{mac_under}".lower()
+    sink_prefix = f"bluez_output.{mac_under}".lower()
+
+    deadline = time.monotonic() + 6.0
+    chosen_card = ""
+    chosen_profile = ""
+    profile_switched = False
+    target_sink = ""
+
+    while time.monotonic() < deadline:
+        cards = _pactl_json(["list", "cards"])
+        if isinstance(cards, list):
+            for card in cards:
+                cname = str(card.get("name", "") or "")
+                props = card.get("properties") if isinstance(card.get("properties"), dict) else {}
+                caddr = str(props.get("api.bluez5.address", "") or "").upper()
+                if cname.lower() == card_prefix or caddr == clean_mac:
+                    chosen_card = cname
+                    active = str(card.get("active_profile", "") or "")
+                    is_a2dp = active.startswith("a2dp-sink") or active.startswith("a2dp-duplex")
+                    if not is_a2dp and not profile_switched:
+                        best = _pick_a2dp_profile(card.get("profiles") or {})
+                        if best:
+                            rc_p, _, _ = run_cmd(["pactl", "set-card-profile", cname, best], timeout=3)
+                            if rc_p == 0:
+                                chosen_profile = best
+                                profile_switched = True
+                                time.sleep(0.3)
+                    else:
+                        chosen_profile = active
+                    break
+
+        sinks = _pactl_json(["list", "sinks"])
+        if isinstance(sinks, list):
+            for sink in sinks:
+                sname = str(sink.get("name", "") or "")
+                props = sink.get("properties") if isinstance(sink.get("properties"), dict) else {}
+                saddr = str(props.get("api.bluez5.address", "") or "").upper()
+                if sname.lower().startswith(sink_prefix) or saddr == clean_mac:
+                    target_sink = sname
+                    break
+
+        if target_sink:
+            break
+        time.sleep(0.35)
+
+    if not target_sink:
+        res = {
+            "ok": False,
+            "reason": "no-audio-sink",
+            "card": chosen_card,
+            "profile": chosen_profile,
+        }
+        if emit_json:
+            print(json.dumps(res, ensure_ascii=False))
+        return res
+
+    run_cmd(["pactl", "set-default-sink", target_sink], timeout=3)
+    run_cmd(["pactl", "set-sink-mute", target_sink, "0"], timeout=3)
+
+    moved = 0
+    inputs = _pactl_json(["list", "sink-inputs"])
+    if isinstance(inputs, list):
+        for inp in inputs:
+            idx = inp.get("index")
+            if idx is not None:
+                rc_m, _, _ = run_cmd(["pactl", "move-sink-input", str(idx), target_sink], timeout=3)
+                if rc_m == 0:
+                    moved += 1
+
+    res = {
+        "ok": True,
+        "card": chosen_card,
+        "profile": chosen_profile,
+        "sink": target_sink,
+        "movedStreams": moved,
+    }
+    if emit_json:
+        print(json.dumps(res, ensure_ascii=False))
+    return res
+
+
+def bt_connect_device(mac: str) -> None:
+    clean_mac = (mac or "").strip().upper()
+    if not MAC_RE.match(clean_mac):
+        print(json.dumps({"ok": False, "error": "invalid-mac"}))
+        sys.exit(1)
+
+    rc_i, info_out, _ = run_cmd(["bluetoothctl", "info", clean_mac], timeout=4)
+    paired = "Paired: yes" in info_out
+    trusted = "Trusted: yes" in info_out
+    connected = "Connected: yes" in info_out
+
+    if not paired:
+        run_cmd(["bluetoothctl", "pair", clean_mac], timeout=12)
+    if not trusted:
+        run_cmd(["bluetoothctl", "trust", clean_mac], timeout=5)
+    if not connected:
+        rc_c, out_c, err_c = run_cmd(["bluetoothctl", "connect", clean_mac], timeout=15)
+        if rc_c != 0:
+            print(json.dumps({"ok": False, "error": err_c or out_c or "connect-failed"}, ensure_ascii=False))
+            sys.exit(1)
+
+    audio_res = bt_route_audio(clean_mac, emit_json=False)
+    print(json.dumps({"ok": True, "mac": clean_mac, "audio": audio_res}, ensure_ascii=False))
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(1)
@@ -595,6 +1008,13 @@ def main():
     elif cmd == "system-info":
         cfg = sys.argv[2] if len(sys.argv) >= 3 else ""
         read_system_info(cfg)
+    elif cmd == "scan-apps":
+        prev_tok = sys.argv[2] if len(sys.argv) >= 3 else ""
+        scan_applications(prev_tok)
+    elif cmd == "bt-connect" and len(sys.argv) >= 3:
+        bt_connect_device(sys.argv[2])
+    elif cmd == "bt-route-audio" and len(sys.argv) >= 3:
+        bt_route_audio(sys.argv[2], emit_json=True)
     else:
         sys.exit(1)
 

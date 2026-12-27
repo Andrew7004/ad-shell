@@ -228,7 +228,9 @@ QtObject {
             }
             const meta = {
                 appName: entry.name || "",
-                iconPath: entry.icon ? Quickshell.iconPath(entry.icon, true) : ""
+                iconPath: (entry.iconPath && entry.iconPath.length > 0)
+                    ? entry.iconPath
+                    : (entry.icon ? Quickshell.iconPath(entry.icon, true) : "")
             };
             const entryId = (entry.id || "").toLowerCase();
             const startup = (entry.startupClass || "").toLowerCase();

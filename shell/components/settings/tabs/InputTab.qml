@@ -96,7 +96,7 @@ Column {
         }
         cur.splice(idx, 1);
         const kbPatch = { layouts: cur };
-        if (idx === 0 && SettingsService.kbVariant.length > 0) {
+        if (idx === 0) {
             kbPatch.variant = "";
         }
         SettingsService.applyInputPatch({ keyboard: kbPatch });
@@ -110,9 +110,7 @@ Column {
         const picked = cur.splice(idx, 1)[0];
         cur.unshift(picked);
         const kbPatch = { layouts: cur };
-        if (SettingsService.kbVariant.length > 0) {
-            kbPatch.variant = "";
-        }
+        kbPatch.variant = "";
         SettingsService.applyInputPatch({ keyboard: kbPatch });
     }
 

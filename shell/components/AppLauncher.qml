@@ -263,9 +263,15 @@ Loader {
                                 required property int index
 
                                 readonly property bool isSelected: index === appList.currentIndex
-                                readonly property string resolvedIcon: (modelData && modelData.icon)
-                                    ? Quickshell.iconPath(modelData.icon, true)
-                                    : ""
+                                readonly property string resolvedIcon: {
+                                    if (!modelData) {
+                                        return "";
+                                    }
+                                    if (modelData.iconPath && modelData.iconPath.length > 0) {
+                                        return modelData.iconPath;
+                                    }
+                                    return modelData.icon ? Quickshell.iconPath(modelData.icon, true) : "";
+                                }
 
                                 width: appList.width - (appList.scrollable ? 8 : 0)
                                 height: 44
@@ -304,6 +310,7 @@ Loader {
                                         anchors.fill: parent
                                         visible: rowItem.resolvedIcon.length > 0 && status === Image.Ready
                                         source: rowItem.resolvedIcon
+                                        cache: false
                                         sourceSize: Qt.size(
                                             Math.round(20 * (Screen.devicePixelRatio || 1)),
                                             Math.round(20 * (Screen.devicePixelRatio || 1))

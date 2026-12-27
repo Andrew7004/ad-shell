@@ -213,6 +213,10 @@ def atomic_apply_text(real_path: Path, new_text: str, keep_backup: bool = False,
             backup_path.write_text(backup_text, encoding="utf-8")
         elif real_path.is_file() and not (keep_backup and backup_path.is_file()):
             shutil.copy2(real_path, backup_path)
+        if real_path.is_file():
+            shutil.copymode(real_path, tmp_path)
+        else:
+            os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, real_path)
         return {"ok": True, "path": str(real_path), "backup": str(backup_path)}
     except Exception as exc:
@@ -337,6 +341,12 @@ def cmd_apply_input(config_path: Path, raw_json: str) -> int:
                     return 1
                 clean_layouts.append(code)
             kb_out["layout"] = ",".join(clean_layouts)
+            if "variant" not in kb_in:
+                prev_raw = str(existing_kb.get("layout", "") or "").strip()
+                prev_layouts = [x.strip() for x in prev_raw.split(",") if x.strip()]
+                prev_variant = str(existing_kb.get("variant", "") or "").strip()
+                if prev_variant and (not prev_layouts or prev_layouts[0] != clean_layouts[0]):
+                    kb_out["variant"] = ""
         if "variant" in kb_in:
             var_val = str(kb_in["variant"] or "").strip()
             if var_val and not re.match(r"^[a-zA-Z0-9_,-]{1,64}$", var_val):
