@@ -29,7 +29,7 @@ Rectangle {
             return variant === "primary" ? Theme.gray600 : Theme.surfaceSecondary;
         }
         if (variant === "primary") {
-            return Theme.accent;
+            return mouseArea.containsMouse ? Theme.accentHover : Theme.accent;
         }
         if (variant === "dangerConfirm") {
             return Theme.dangerSubtle;
@@ -46,7 +46,7 @@ Rectangle {
             return "transparent";
         }
         if (variant === "dangerConfirm") {
-            return Theme.dangerBorder;
+            return (enabled && mouseArea.containsMouse) ? Theme.danger : Theme.dangerBorder;
         }
         return (enabled && mouseArea.containsMouse) ? Theme.borderHover : Theme.borderSubtle;
     }
@@ -54,6 +54,10 @@ Rectangle {
     opacity: enabled ? 1.0 : 0.5
     transformOrigin: Item.Center
     scale: (enabled && mouseArea.pressed) ? Theme.pressScaleButton : 1.0
+
+    Behavior on color {
+        ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+    }
 
     Behavior on scale {
         NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
@@ -95,7 +99,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             name: root.iconName
             size: root.iconSize
-            color: root.fgColor
+            color: (root.variant === "secondary" && !mouseArea.containsMouse) ? Theme.textSecondary : root.fgColor
         }
 
         UiText {

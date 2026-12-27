@@ -517,12 +517,21 @@ Item {
                                             anchors.rightMargin: 8
                                             anchors.verticalCenter: parent.verticalCenter
                                             spacing: 8
+                                            transform: Translate {
+                                                x: (!isActive && navMouse.containsMouse && Theme.motionEnabled) ? 2 : 0
+                                                Behavior on x {
+                                                    NumberAnimation {
+                                                        duration: Theme.motionEnabled ? Math.round(110 * Theme.motionScale) : 0
+                                                        easing.type: Easing.OutCubic
+                                                    }
+                                                }
+                                            }
 
                                             Icon {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 name: modelData.icon
                                                 size: 16
-                                                color: isActive ? Theme.accent : Theme.textSecondary
+                                                color: isActive ? Theme.accent : (navMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
                                             }
 
                                             UiText {

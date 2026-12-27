@@ -268,8 +268,33 @@ Loader {
                             spacing: 2
                             model: overlayWindow.filteredEntries
                             currentIndex: overlayWindow.filteredEntries.length > 0 ? 0 : -1
+                            highlightFollowsCurrentItem: true
+                            highlightMoveDuration: Theme.motionEnabled ? Math.round(135 * Theme.motionScale) : 0
+                            highlightMoveVelocity: -1
 
                             readonly property bool scrollable: contentHeight > height + 2
+
+                            highlight: Rectangle {
+                                width: appList.width - (appList.scrollable ? 8 : 0)
+                                height: 44
+                                radius: Theme.radiusControl
+                                color: Theme.surfaceSecondary
+                                border.width: Theme.borderWidth
+                                border.color: Theme.borderHairline
+
+                                // Surgical 3px Coral left selection indicator gliding smoothly with selection
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 3
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    anchors.topMargin: 10
+                                    anchors.bottomMargin: 10
+                                    width: 3
+                                    radius: 1.5
+                                    color: Theme.accent
+                                }
+                            }
 
                             ScrollBar.vertical: ScrollBar {
                                 policy: appList.scrollable ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
@@ -305,83 +330,110 @@ Loader {
                                 color: "transparent"
 
                                 StateOverlay {
-                                    hovered: rowItem.isSelected || rowMouseArea.containsMouse
+                                    hovered: false
                                     pressed: rowMouseArea.pressed
                                 }
 
-                                // Surgical 3px Coral left selection indicator
-                                Rectangle {
-                                    visible: rowItem.isSelected
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 2
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    anchors.topMargin: 10
-                                    anchors.bottomMargin: 10
-                                    width: 3
-                                    radius: 1.5
-                                    color: Theme.accent
-                                }
-
-                                // Real .desktop icon (20px) with Lucide fallback
                                 Item {
-                                    id: iconSlot
-                                    width: 20
-                                    height: 20
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.space3
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    Image {
-                                        id: desktopIcon
-                                        anchors.fill: parent
-                                        visible: rowItem.resolvedIcon.length > 0 && status === Image.Ready
-                                        source: rowItem.resolvedIcon
-                                        cache: false
-                                        sourceSize: Qt.size(
-                                            Math.round(20 * (Screen.devicePixelRatio || 1)),
-                                            Math.round(20 * (Screen.devicePixelRatio || 1))
-                                        )
-                                        fillMode: Image.PreserveAspectFit
-                                        smooth: true
-                                        mipmap: true
+                                    anchors.fill: parent
+                                    transform: Translate {
+                                        x: (rowItem.isSelected && Theme.motionEnabled) ? 3 : 0
+                                        Behavior on x {
+                                            NumberAnimation {
+                                                duration: Theme.motionEnabled ? Math.round(115 * Theme.motionScale) : 0
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
                                     }
 
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        visible: !desktopIcon.visible
-                                        name: "layout-grid"
-                                        size: 20
-                                        color: Theme.textSecondary
+                                    // Real .desktop icon (20px) with Lucide fallback
+                                    Item {
+                                        id: iconSlot
+                                        width: 20
+                                        height: 20
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: Theme.space3
+                                        anchors.verticalCenter: parent.verticalCenter
+
+                                        Image {
+                                            id: desktopIcon
+                                            anchors.fill: parent
+                                            visible: rowItem.resolvedIcon.length > 0 && status === Image.Ready
+                                            source: rowItem.resolvedIcon
+                                            cache: false
+                                            sourceSize: Qt.size(
+                                                Math.round(20 * (Screen.devicePixelRatio || 1)),
+                                                Math.round(20 * (Screen.devicePixelRatio || 1))
+                                            )
+                                            fillMode: Image.PreserveAspectFit
+                                            smooth: true
+                                            mipmap: true
+                                        }
+
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            visible: !desktopIcon.visible
+                                            name: "layout-grid"
+                                            size: 20
+                                            color: rowItem.isSelected ? Theme.accent : Theme.textSecondary
+                                        }
                                     }
-                                }
 
-                                Column {
-                                    anchors.left: iconSlot.right
-                                    anchors.leftMargin: Theme.space3
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: Theme.space3
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 1
+                                    Column {
+                                        anchors.left: iconSlot.right
+                                        anchors.leftMargin: Theme.space3
+                                        anchors.right: enterHint.left
+                                        anchors.rightMargin: Theme.space2
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 1
 
-                                    UiText {
-                                        width: parent.width
-                                        role: "body"
-                                        text: rowItem.modelData ? rowItem.modelData.name : ""
-                                        color: Theme.textPrimary
-                                        font.weight: rowItem.isSelected ? Font.DemiBold : Font.Medium
-                                        elide: Text.ElideRight
+                                        UiText {
+                                            width: parent.width
+                                            role: "body"
+                                            text: rowItem.modelData ? rowItem.modelData.name : ""
+                                            color: Theme.textPrimary
+                                            font.weight: rowItem.isSelected ? Font.DemiBold : Font.Medium
+                                            elide: Text.ElideRight
+                                        }
+
+                                        UiText {
+                                            width: parent.width
+                                            visible: Boolean(rowItem.modelData && rowItem.modelData.genericName)
+                                            role: "caption"
+                                            text: (rowItem.modelData && rowItem.modelData.genericName)
+                                                ? rowItem.modelData.genericName
+                                                : ""
+                                            color: Theme.textMuted
+                                            elide: Text.ElideRight
+                                        }
                                     }
 
-                                    UiText {
-                                        width: parent.width
-                                        visible: Boolean(rowItem.modelData && rowItem.modelData.genericName)
-                                        role: "caption"
-                                        text: (rowItem.modelData && rowItem.modelData.genericName)
-                                            ? rowItem.modelData.genericName
-                                            : ""
-                                        color: Theme.textMuted
-                                        elide: Text.ElideRight
+                                    // Subtle Enter key hint on active selection
+                                    Rectangle {
+                                        id: enterHint
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: Theme.space3
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 20
+                                        height: 18
+                                        radius: 4
+                                        color: Theme.surfaceTrack
+                                        opacity: rowItem.isSelected ? 1.0 : 0.0
+
+                                        Behavior on opacity {
+                                            NumberAnimation {
+                                                duration: Theme.motionEnabled ? Math.round(110 * Theme.motionScale) : 0
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
+
+                                        UiText {
+                                            anchors.centerIn: parent
+                                            role: "micro"
+                                            mono: true
+                                            text: "↵"
+                                            color: Theme.textMuted
+                                        }
                                     }
                                 }
 

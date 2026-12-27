@@ -1095,8 +1095,12 @@ PanelWindow {
                         width: 24
                         radius: Theme.radiusRailControl
                         color: isActive ? Theme.accentSubtle : "transparent"
-                        border.width: isActive ? Theme.borderWidth : 0
-                        border.color: Theme.accentBorder
+                        border.width: (isActive || filesQuickMouse.containsMouse) ? Theme.borderWidth : 0
+                        border.color: isActive ? Theme.accentBorder : Theme.borderHairline
+
+                        Behavior on border.color {
+                            ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                        }
 
                         StateOverlay {
                             hovered: filesQuickMouse.containsMouse
@@ -1139,8 +1143,12 @@ PanelWindow {
                         width: 24
                         radius: Theme.radiusRailControl
                         color: isActive ? Theme.accentSubtle : "transparent"
-                        border.width: isActive ? Theme.borderWidth : 0
-                        border.color: Theme.accentBorder
+                        border.width: (isActive || settingsQuickMouse.containsMouse) ? Theme.borderWidth : 0
+                        border.color: isActive ? Theme.accentBorder : Theme.borderHairline
+
+                        Behavior on border.color {
+                            ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                        }
 
                         StateOverlay {
                             hovered: settingsQuickMouse.containsMouse
@@ -1179,9 +1187,13 @@ PanelWindow {
                         height: Theme.barControlHeight
                         width: 24
                         radius: Theme.radiusRailControl
-                        color: reloading ? Theme.accentSubtle : "transparent"
-                        border.width: reloading ? Theme.borderWidth : 0
+                        color: (reloading || reloadQuickMouse.containsMouse) ? Theme.accentSubtle : "transparent"
+                        border.width: (reloading || reloadQuickMouse.containsMouse) ? Theme.borderWidth : 0
                         border.color: Theme.accentBorder
+
+                        Behavior on color {
+                            ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                        }
 
                         StateOverlay {
                             hovered: reloadQuickMouse.containsMouse
@@ -1200,7 +1212,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             name: "refresh-cw"
                             size: 14
-                            color: reloadQuickBtn.reloading ? Theme.accent : Theme.textPrimary
+                            color: (reloadQuickBtn.reloading || reloadQuickMouse.containsMouse) ? Theme.accent : Theme.textPrimary
 
                             RotationAnimation on rotation {
                                 from: 0

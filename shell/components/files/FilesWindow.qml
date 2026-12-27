@@ -490,12 +490,21 @@ Item {
                                                 anchors.rightMargin: 8
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 8
+                                                transform: Translate {
+                                                    x: (!placeRow.active && placeMouse.containsMouse && Theme.motionEnabled) ? 2 : 0
+                                                    Behavior on x {
+                                                        NumberAnimation {
+                                                            duration: Theme.motionEnabled ? Math.round(110 * Theme.motionScale) : 0
+                                                            easing.type: Easing.OutCubic
+                                                        }
+                                                    }
+                                                }
 
                                                 Icon {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     name: placeRow.modelData ? placeRow.modelData.icon : "folder"
                                                     size: 14
-                                                    color: placeRow.active ? Theme.accent : Theme.textSecondary
+                                                    color: placeRow.active ? Theme.accent : (placeMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
                                                 }
 
                                                 UiText {
@@ -583,12 +592,21 @@ Item {
                                                 anchors.rightMargin: 8
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 8
+                                                transform: Translate {
+                                                    x: (!devRow.active && devMouse.containsMouse && Theme.motionEnabled) ? 2 : 0
+                                                    Behavior on x {
+                                                        NumberAnimation {
+                                                            duration: Theme.motionEnabled ? Math.round(110 * Theme.motionScale) : 0
+                                                            easing.type: Easing.OutCubic
+                                                        }
+                                                    }
+                                                }
 
                                                 Icon {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     name: "hard-drive"
                                                     size: 14
-                                                    color: devRow.active ? Theme.accent : Theme.textSecondary
+                                                    color: devRow.active ? Theme.accent : (devMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
                                                 }
 
                                                 UiText {
