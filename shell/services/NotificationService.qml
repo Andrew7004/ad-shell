@@ -111,7 +111,7 @@ QtObject {
                 openPath: "",
                 timestamp: now,
                 absorbing: false,
-                expiresAt: isCritical ? 0 : (now + timeoutMs)
+                expiresAt: now + timeoutMs
             };
 
             const next = root.toasts.filter(function(item) {
@@ -137,7 +137,7 @@ QtObject {
         }
     }
 
-    // Single-shot timer only active while non-critical toasts are visible (0% idle CPU)
+    // Single-shot timer only active while toasts are visible (0% idle CPU)
     property Timer expiryTimer: Timer {
         repeat: false
         onTriggered: root.pruneExpired()
@@ -296,7 +296,7 @@ QtObject {
             openFilesDir: opts.openFilesDir || "",
             timestamp: now,
             absorbing: false,
-            expiresAt: isCritical ? 0 : (now + timeoutMs)
+            expiresAt: now + timeoutMs
         };
 
         const next = root.toasts.slice();

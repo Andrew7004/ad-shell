@@ -79,7 +79,7 @@ Loader {
                         )
 
                         readonly property real fullW: toastColumn.width
-                        readonly property real fullH: Math.max(54, toastBento.implicitHeight + (Theme.bentoPadding * 2))
+                        readonly property real fullH: Math.max(54, toastBento.implicitHeight + 24)
 
                         width: fullW
                         height: fullH
@@ -142,7 +142,7 @@ Loader {
 
                         Component.onCompleted: {
                             enterAnim.restart();
-                            if (!isCritical && modelData && modelData.expiresAt > 0) {
+                            if (modelData && modelData.expiresAt > 0) {
                                 progressAnim.duration = toastDurationMs;
                                 progressAnim.restart();
                             }
@@ -265,9 +265,9 @@ Loader {
                                 hovered: toastSlot.isHovered
                             }
 
-                            // 2px inset pill Coral countdown bar (stays strictly inside radius: 13 corners without FBO masking)
+                            // 2px inset pill countdown bar (stays strictly inside radius: 13 corners without FBO masking)
                             Rectangle {
-                                visible: !toastSlot.isCritical && !toastSlot.absorbing && !toastSlot.exiting
+                                visible: !toastSlot.absorbing && !toastSlot.exiting
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
@@ -284,14 +284,16 @@ Loader {
                                     anchors.bottom: parent.bottom
                                     width: Math.max(0, Math.round(parent.width * toastSlot.progressRatio))
                                     radius: 1
-                                    color: Theme.accent
+                                    color: toastSlot.isCritical
+                                        ? Theme.danger
+                                        : (toastSlot.isWarning ? Theme.warning : Theme.accent)
                                 }
                             }
 
                             Item {
                                 id: toastBento
                                 width: toastSlot.fullW - 20
-                                implicitHeight: Math.max(24, textCol.implicitHeight) + 20
+                                implicitHeight: Math.max(24, textCol.implicitHeight)
                                 height: implicitHeight
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.top: parent.top
