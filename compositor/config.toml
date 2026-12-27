@@ -126,6 +126,7 @@ action = "overview-open"
 "Mod+Shift+R" = { action = "spawn qs ipc -c kj-shell call recorder toggle", repeat = false }
 "Print" = { action = "spawn qs ipc -c kj-shell call capture toggle", repeat = false }
 "Mod+L" = { action = "spawn qs ipc -c kj-shell call lock lock", repeat = false }
+"Mod+Ctrl+R" = { action = "spawn qs ipc -c kj-shell call shell reload", repeat = false }
 "Mod+Q" = { action = "window-close", repeat = false }
 "Mod+Shift+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true, repeat = false }
 

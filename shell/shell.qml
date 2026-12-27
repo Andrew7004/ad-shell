@@ -145,6 +145,21 @@ ShellRoot {
         }
     }
 
+    IpcHandler {
+        target: "shell"
+
+        function reload(): void {
+            ControlCenterService.hide();
+            LauncherService.hide();
+            CaptureService.close();
+            Quickshell.execDetached([
+                SettingsService.helperPath,
+                "reload-shell",
+                SettingsService.umbrielConfigPath
+            ]);
+        }
+    }
+
     WallpaperLayer {}
 
     Variants {
