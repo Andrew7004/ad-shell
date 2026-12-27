@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../i18n"
 
 QtObject {
     id: root
@@ -127,7 +128,7 @@ QtObject {
             if (a.anonymous !== b.anonymous) {
                 return a.anonymous ? 1 : -1;
             }
-            return a.name.localeCompare(b.name, "es");
+            return a.name.localeCompare(b.name, Strings.localeCode);
         });
         return list;
     }

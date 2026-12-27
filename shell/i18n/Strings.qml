@@ -1,351 +1,399 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 
 QtObject {
+    id: root
+
+    // Detect system locale once at startup (es* -> "es", everything else -> "en"; 0 idle cost)
+    readonly property string localeCode: {
+        const candidates = [
+            Quickshell.env("LC_ALL"),
+            Quickshell.env("LC_MESSAGES"),
+            Quickshell.env("LANGUAGE"),
+            Quickshell.env("LANG"),
+            Qt.locale().name
+        ];
+        for (let i = 0; i < candidates.length; ++i) {
+            const raw = (candidates[i] || "").trim().toLowerCase();
+            if (raw.length === 0 || raw === "c" || raw === "posix") {
+                continue;
+            }
+            const first = raw.split(":")[0];
+            if (first === "es" || first.startsWith("es_") || first.startsWith("es-")) {
+                return "es";
+            }
+            return "en";
+        }
+        return "en";
+    }
+    readonly property bool isSpanish: localeCode === "es"
+
+    function tr(enText, esText) {
+        return isSpanish ? esText : enText;
+    }
+
     // Top bar & audio
-    readonly property string audioVolume: "Volumen"
-    readonly property string audioMuted: "Silencio"
-    readonly property string audioDefaultOutput: "Audio del sistema"
+    readonly property string audioVolume: tr("Volume", "Volumen")
+    readonly property string audioMuted: tr("Muted", "Silencio")
+    readonly property string audioDefaultOutput: tr("System Audio", "Audio del sistema")
+
     // TopBar & Window Switcher
-    readonly property string switcherMinimized: "Minimizada"
-    readonly property string kjMenuSettings: "Configuración"
-    readonly property string kjMenuFiles: "Archivos"
-    readonly property string kjMenuApps: "Aplicaciones"
+    readonly property string switcherMinimized: tr("Minimized", "Minimizada")
+    readonly property string kjMenuSettings: tr("Settings", "Configuración")
+    readonly property string kjMenuFiles: tr("Files", "Archivos")
+    readonly property string kjMenuApps: tr("Applications", "Aplicaciones")
 
     // Files Manager (FilesWindow)
-    readonly property string filesTitle: "Archivos"
-    readonly property string filesPlaces: "LUGARES"
-    readonly property string filesDevices: "DISPOSITIVOS"
-    readonly property string filesFilterPlaceholder: "Filtrar..."
-    readonly property string filesEmptyFolder: "Esta carpeta está vacía"
-    readonly property string filesNoMatches: "Sin coincidencias"
-    readonly property string filesArchiveBadge: "Comprimido"
-    readonly property string filesTruncatedNotice: "Mostrando primeros 2000 elementos"
-    readonly property string filesItemsSingular: "elemento"
-    readonly property string filesItemsPlural: "elementos"
-    readonly property string filesSelectedSingular: "seleccionado"
-    readonly property string filesSelectedPlural: "seleccionados"
-    readonly property string filesCtxOpen: "Abrir"
-    readonly property string filesCtxExtractHere: "Extraer aquí"
-    readonly property string filesCtxExtractTo: "Extraer en..."
-    readonly property string filesCtxCompressZip: "Comprimir en .zip"
-    readonly property string filesCtxCopy: "Copiar"
-    readonly property string filesCtxCut: "Cortar"
-    readonly property string filesCtxPaste: "Pegar"
-    readonly property string filesCtxRename: "Renombrar"
-    readonly property string filesCtxCopyPath: "Copiar ruta"
-    readonly property string filesCtxRestore: "Restaurar"
-    readonly property string filesCtxTrash: "Mover a la papelera"
-    readonly property string filesNewFolderTitle: "Nueva carpeta"
-    readonly property string filesNewFolderPlaceholder: "Nombre de la carpeta..."
-    readonly property string filesRenameTitle: "Renombrar elemento"
-    readonly property string filesExtractToTitle: "Extraer en carpeta"
-    readonly property string filesExtractToPlaceholder: "Ruta destino..."
-    readonly property string filesPasswordTitle: "Archivo protegido"
-    readonly property string filesPasswordDesc: "Ingresá la contraseña para extraer el archivo:"
-    readonly property string filesPasswordPlaceholder: "Contraseña..."
-    readonly property string filesExecWarnTitle: "Archivo ejecutable"
-    readonly property string filesExecWarnDesc: "Por seguridad, no se ejecutan scripts ni binarios directamente. ¿Deseás abrirlo igualmente con la app asociada?"
-    readonly property string filesExecOpenAnyway: "Abrir igualmente"
-    readonly property string filesEmptyTrashBtn: "Vaciar papelera"
-    readonly property string filesEmptyTrashTitle: "Vaciar papelera"
-    readonly property string filesEmptyTrashDesc: "Se eliminarán permanentemente todos los elementos en la papelera."
-    readonly property string filesPermDeleteTitle: "Eliminar permanentemente"
-    readonly property string filesPermDeleteDesc: "Esta acción eliminará los elementos seleccionados sin pasar por la papelera y no se puede deshacer."
-    readonly property string filesCtxDeletePerm: "Eliminar permanentemente"
-    readonly property string filesCreateBtn: "Crear"
-    readonly property string filesExtractBtn: "Extraer"
-    readonly property string filesInvalidNameHint: "No se permiten barras (/), nombres vacíos ni . / .."
+    readonly property string filesTitle: tr("Files", "Archivos")
+    readonly property string filesPlaces: tr("PLACES", "LUGARES")
+    readonly property string filesDevices: tr("DEVICES", "DISPOSITIVOS")
+    readonly property string filesFilterPlaceholder: tr("Filter...", "Filtrar...")
+    readonly property string filesEmptyFolder: tr("This folder is empty", "Esta carpeta está vacía")
+    readonly property string filesNoMatches: tr("No matches", "Sin coincidencias")
+    readonly property string filesArchiveBadge: tr("Archive", "Comprimido")
+    readonly property string filesTruncatedNotice: tr("Showing first 2000 items", "Mostrando primeros 2000 elementos")
+    readonly property string filesItemsSingular: tr("item", "elemento")
+    readonly property string filesItemsPlural: tr("items", "elementos")
+    readonly property string filesSelectedSingular: tr("selected", "seleccionado")
+    readonly property string filesSelectedPlural: tr("selected", "seleccionados")
+    readonly property string filesCtxOpen: tr("Open", "Abrir")
+    readonly property string filesCtxExtractHere: tr("Extract here", "Extraer aquí")
+    readonly property string filesCtxExtractTo: tr("Extract to...", "Extraer en...")
+    readonly property string filesCtxCompressZip: tr("Compress to .zip", "Comprimir en .zip")
+    readonly property string filesCtxCopy: tr("Copy", "Copiar")
+    readonly property string filesCtxCut: tr("Cut", "Cortar")
+    readonly property string filesCtxPaste: tr("Paste", "Pegar")
+    readonly property string filesCtxRename: tr("Rename", "Renombrar")
+    readonly property string filesCtxCopyPath: tr("Copy path", "Copiar ruta")
+    readonly property string filesCtxRestore: tr("Restore", "Restaurar")
+    readonly property string filesCtxTrash: tr("Move to Trash", "Mover a la papelera")
+    readonly property string filesNewFolderTitle: tr("New folder", "Nueva carpeta")
+    readonly property string filesNewFolderPlaceholder: tr("Folder name...", "Nombre de la carpeta...")
+    readonly property string filesRenameTitle: tr("Rename item", "Renombrar elemento")
+    readonly property string filesExtractToTitle: tr("Extract to folder", "Extraer en carpeta")
+    readonly property string filesExtractToPlaceholder: tr("Destination path...", "Ruta destino...")
+    readonly property string filesPasswordTitle: tr("Protected archive", "Archivo protegido")
+    readonly property string filesPasswordDesc: tr("Enter the password to extract the archive:", "Ingresá la contraseña para extraer el archivo:")
+    readonly property string filesPasswordPlaceholder: tr("Password...", "Contraseña...")
+    readonly property string filesExecWarnTitle: tr("Executable file", "Archivo ejecutable")
+    readonly property string filesExecWarnDesc: tr("For security, scripts and binaries are not executed directly. Open it with the associated app anyway?", "Por seguridad, no se ejecutan scripts ni binarios directamente. ¿Deseás abrirlo igualmente con la app asociada?")
+    readonly property string filesExecOpenAnyway: tr("Open anyway", "Abrir igualmente")
+    readonly property string filesEmptyTrashBtn: tr("Empty Trash", "Vaciar papelera")
+    readonly property string filesEmptyTrashTitle: tr("Empty Trash", "Vaciar papelera")
+    readonly property string filesEmptyTrashDesc: tr("All items in Trash will be permanently deleted.", "Se eliminarán permanentemente todos los elementos en la papelera.")
+    readonly property string filesPermDeleteTitle: tr("Delete permanently", "Eliminar permanentemente")
+    readonly property string filesPermDeleteDesc: tr("This action will permanently delete the selected items without moving them to Trash and cannot be undone.", "Esta acción eliminará los elementos seleccionados sin pasar por la papelera y no se puede deshacer.")
+    readonly property string filesCtxDeletePerm: tr("Delete permanently", "Eliminar permanentemente")
+    readonly property string filesCreateBtn: tr("Create", "Crear")
+    readonly property string filesExtractBtn: tr("Extract", "Extraer")
+    readonly property string filesInvalidNameHint: tr("Slashes (/), empty names, and . / .. are not allowed", "No se permiten barras (/), nombres vacíos ni . / ..")
 
     // Application launcher
-    readonly property string launcherSearchPlaceholder: "Buscar aplicaciones..."
-    readonly property string launcherEmpty: "No se encontraron aplicaciones"
+    readonly property string launcherSearchPlaceholder: tr("Search applications...", "Buscar aplicaciones...")
+    readonly property string launcherEmpty: tr("No applications found", "No se encontraron aplicaciones")
 
     // Greeter (greetd)
-    readonly property string greeterTitle: "Iniciar sesión"
-    readonly property string greeterSessionLabel: "Sesión Wayland"
-    readonly property string greeterUserLabel: "Usuario"
-    readonly property string greeterUserPlaceholder: "Nombre de usuario"
-    readonly property string greeterPasswordLabel: "Contraseña"
-    readonly property string greeterPasswordPlaceholder: "Ingresá tu contraseña"
-    readonly property string greeterSubmit: "Entrar"
-    readonly property string greeterAuthenticating: "Verificando..."
-    readonly property string greeterLaunching: "Iniciando sesión..."
-    readonly property string greeterUserRequired: "Ingresá un nombre de usuario"
-    readonly property string greeterAuthFailed: "Usuario o contraseña incorrectos"
-    readonly property string greeterUnavailable: "Servicio greetd no disponible"
+    readonly property string greeterTitle: tr("Sign in", "Iniciar sesión")
+    readonly property string greeterSessionLabel: tr("Wayland Session", "Sesión Wayland")
+    readonly property string greeterUserLabel: tr("User", "Usuario")
+    readonly property string greeterUserPlaceholder: tr("Username", "Nombre de usuario")
+    readonly property string greeterPasswordLabel: tr("Password", "Contraseña")
+    readonly property string greeterPasswordPlaceholder: tr("Enter your password", "Ingresá tu contraseña")
+    readonly property string greeterSubmit: tr("Sign in", "Entrar")
+    readonly property string greeterAuthenticating: tr("Verifying...", "Verificando...")
+    readonly property string greeterLaunching: tr("Starting session...", "Iniciando sesión...")
+    readonly property string greeterUserRequired: tr("Enter a username", "Ingresá un nombre de usuario")
+    readonly property string greeterAuthFailed: tr("Invalid username or password", "Usuario o contraseña incorrectos")
+    readonly property string greeterUnavailable: tr("greetd service unavailable", "Servicio greetd no disponible")
 
     // Notifications
-    readonly property string notificationFallbackApp: "Sistema"
-    readonly property string notificationsTitle: "Notificaciones"
-    readonly property string notificationsClearAll: "Limpiar todo"
-    readonly property string notificationsEmpty: "Sin notificaciones pendientes"
+    readonly property string notificationFallbackApp: tr("System", "Sistema")
+    readonly property string notificationsTitle: tr("Notifications", "Notificaciones")
+    readonly property string notificationsClearAll: tr("Clear all", "Limpiar todo")
+    readonly property string notificationsEmpty: tr("No pending notifications", "Sin notificaciones pendientes")
 
     // Lock screen
-    readonly property string lockTitle: "Sesión bloqueada"
-    readonly property string lockPasswordPlaceholder: "Ingresá tu contraseña"
-    readonly property string lockUnlock: "Desbloquear"
-    readonly property string lockChecking: "Verificando..."
-    readonly property string lockAuthFailed: "Contraseña incorrecta"
-    readonly property string lockSuspend: "Suspender"
+    readonly property string lockTitle: tr("Session locked", "Sesión bloqueada")
+    readonly property string lockPasswordPlaceholder: tr("Enter your password", "Ingresá tu contraseña")
+    readonly property string lockUnlock: tr("Unlock", "Desbloquear")
+    readonly property string lockChecking: tr("Verifying...", "Verificando...")
+    readonly property string lockAuthFailed: tr("Incorrect password", "Contraseña incorrecta")
+    readonly property string lockSuspend: tr("Suspend", "Suspender")
 
     // Theme & Settings
-    readonly property string themeLight: "Claro"
-    readonly property string themeDark: "Oscuro"
-    readonly property string settingsTitle: "Configuración"
-    readonly property string settingsSearchPlaceholder: "Buscar ajuste..."
-    readonly property string settingsSearchResultsTitle: "Resultados de búsqueda"
-    readonly property string settingsSearchEmptyPrefix: "Sin resultados para"
-    readonly property string settingsSaved: "Cambios guardados"
-    readonly property string settingsApplying: "Aplicando cambios..."
-    readonly property string settingsSpecsCopied: "Especificaciones copiadas"
-    readonly property string settingsTabSystem: "Sistema"
-    readonly property string settingsTabAppearance: "Apariencia"
-    readonly property string settingsTabTypography: "Tipografía"
-    readonly property string settingsTabDisplay: "Pantalla"
-    readonly property string settingsTabInput: "Teclado y entrada"
-    readonly property string settingsTabShell: "Barra y clima"
-    readonly property string settingsTabShortcuts: "Atajos e inicio"
+    readonly property string themeLight: tr("Light", "Claro")
+    readonly property string themeDark: tr("Dark", "Oscuro")
+    readonly property string settingsTitle: tr("Settings", "Configuración")
+    readonly property string settingsSearchPlaceholder: tr("Search settings...", "Buscar ajuste...")
+    readonly property string settingsSearchResultsTitle: tr("Search results", "Resultados de búsqueda")
+    readonly property string settingsSearchEmptyPrefix: tr("No results for", "Sin resultados para")
+    readonly property string settingsSaved: tr("Changes saved", "Cambios guardados")
+    readonly property string settingsApplying: tr("Applying changes...", "Aplicando cambios...")
+    readonly property string settingsSpecsCopied: tr("Specifications copied", "Especificaciones copiadas")
+    readonly property string settingsTabSystem: tr("System", "Sistema")
+    readonly property string settingsTabAppearance: tr("Appearance", "Apariencia")
+    readonly property string settingsTabTypography: tr("Typography", "Tipografía")
+    readonly property string settingsTabDisplay: tr("Display", "Pantalla")
+    readonly property string settingsTabInput: tr("Keyboard & Input", "Teclado y entrada")
+    readonly property string settingsTabShell: tr("Bar & Weather", "Barra y clima")
+    readonly property string settingsTabShortcuts: tr("Shortcuts & Startup", "Atajos e inicio")
 
     // Settings — System tab (Hardware Specifications)
     readonly property string settingsShellName: "kj-shell"
     readonly property string settingsShellVersion: "v1.0"
-    readonly property string settingsCopySpecs: "Copiar especificaciones"
-    readonly property string settingsCopied: "Copiado"
-    readonly property string settingsHwCpu: "Procesador"
-    readonly property string settingsHwGpu: "Gráficos"
-    readonly property string settingsHwRam: "Memoria"
-    readonly property string settingsHwBoard: "Placa base"
-    readonly property string settingsHwStorage: "Almacenamiento"
-    readonly property string settingsHwDisplay: "Pantalla"
-    readonly property string settingsHwSession: "Entorno y sesión"
-    readonly property string settingsConfigValid: "config.toml válido"
-    readonly property string settingsConfigInvalid: "Error en config.toml"
-    readonly property string settingsRefresh: "Actualizar"
-    readonly property string settingsHintClose: "Cerrar"
-    readonly property string settingsHintSearch: "Buscar"
+    readonly property string settingsCopySpecs: tr("Copy specifications", "Copiar especificaciones")
+    readonly property string settingsCopied: tr("Copied", "Copiado")
+    readonly property string settingsHwCpu: tr("Processor", "Procesador")
+    readonly property string settingsHwGpu: tr("Graphics", "Gráficos")
+    readonly property string settingsHwRam: tr("Memory", "Memoria")
+    readonly property string settingsHwBoard: tr("Motherboard", "Placa base")
+    readonly property string settingsHwStorage: tr("Storage", "Almacenamiento")
+    readonly property string settingsHwDisplay: tr("Display", "Pantalla")
+    readonly property string settingsHwSession: tr("Environment & Session", "Entorno y sesión")
+    readonly property string settingsConfigValid: tr("config.toml valid", "config.toml válido")
+    readonly property string settingsConfigInvalid: tr("config.toml error", "Error en config.toml")
+    readonly property string settingsRefresh: tr("Refresh", "Actualizar")
+    readonly property string settingsHintClose: tr("Close", "Cerrar")
+    readonly property string settingsHintSearch: tr("Search", "Buscar")
 
     // Settings — Appearance tab
-    readonly property string settingsSectionThemeMotion: "Tema y cinética"
-    readonly property string settingsMotionLabel: "Cinética y animaciones"
-    readonly property string settingsMotionDesc: "Curva de apertura y deslizamiento de controles"
+    readonly property string settingsSectionThemeMotion: tr("Theme & Motion", "Tema y cinética")
+    readonly property string settingsMotionLabel: tr("Motion & animations", "Cinética y animaciones")
+    readonly property string settingsMotionDesc: tr("Opening and sliding curve for controls", "Curva de apertura y deslizamiento de controles")
     readonly property string settingsMotionSpring: "macOS Spring"
-    readonly property string settingsMotionReduced: "Reducidas"
-    readonly property string settingsMotionOff: "Sin animaciones"
-    readonly property string settingsSectionGtk: "Aplicaciones GTK y Qt"
-    readonly property string settingsGtkThemeLabel: "Tema GTK (GTK3 / GTK4)"
-    readonly property string settingsGtkThemeDesc: "Sincronizado con gsettings y settings.ini"
-    readonly property string settingsCursorPackLabel: "Tema de cursor"
-    readonly property string settingsCursorSizeLabel: "Tamaño de cursor"
-    readonly property string settingsQtSyncLabel: "Sincronizar apps Qt con Cerámica Coral"
-    readonly property string settingsQtStyleLabel: "Estilo de controles Qt"
-    readonly property string settingsQtMissingBanner: "Instalá qt6ct para aplicar la paleta en apps Qt (sudo pacman -S qt6ct)"
-    readonly property string settingsQtEnvHint: "Agregá QT_QPA_PLATFORMTHEME = \"qt6ct\" en [env] de umbriel/config.toml para activarlo en apps Qt"
-    readonly property string settingsQtInactive: "Qt sin sincronizar"
-    readonly property string settingsPreviewTitle: "Vista previa GTK y Qt"
-    readonly property string settingsPreviewSecondary: "Secundario"
-    readonly property string settingsPreviewPrimary: "Acción principal"
+    readonly property string settingsMotionReduced: tr("Reduced", "Reducidas")
+    readonly property string settingsMotionOff: tr("No animations", "Sin animaciones")
+    readonly property string settingsSectionGtk: tr("GTK & Qt Applications", "Aplicaciones GTK y Qt")
+    readonly property string settingsGtkThemeLabel: tr("GTK Theme (GTK3 / GTK4)", "Tema GTK (GTK3 / GTK4)")
+    readonly property string settingsGtkThemeDesc: tr("Synced with gsettings and settings.ini", "Sincronizado con gsettings y settings.ini")
+    readonly property string settingsCursorPackLabel: tr("Cursor theme", "Tema de cursor")
+    readonly property string settingsCursorSizeLabel: tr("Cursor size", "Tamaño de cursor")
+    readonly property string settingsQtSyncLabel: tr("Sync Qt apps with Ceramic Coral", "Sincronizar apps Qt con Cerámica Coral")
+    readonly property string settingsQtStyleLabel: tr("Qt widget style", "Estilo de controles Qt")
+    readonly property string settingsQtMissingBanner: tr("Install qt6ct to apply the palette to Qt apps (sudo pacman -S qt6ct)", "Instalá qt6ct para aplicar la paleta en apps Qt (sudo pacman -S qt6ct)")
+    readonly property string settingsQtEnvHint: tr("Add QT_QPA_PLATFORMTHEME = \"qt6ct\" under [env] in umbriel/config.toml to enable it in Qt apps", "Agregá QT_QPA_PLATFORMTHEME = \"qt6ct\" en [env] de umbriel/config.toml para activarlo en apps Qt")
+    readonly property string settingsQtInactive: tr("Qt not synced", "Qt sin sincronizar")
+    readonly property string settingsPreviewTitle: tr("GTK & Qt Preview", "Vista previa GTK y Qt")
+    readonly property string settingsPreviewSecondary: tr("Secondary", "Secundario")
+    readonly property string settingsPreviewPrimary: tr("Primary action", "Acción principal")
 
     // Settings — Typography tab (Phase 2)
-    readonly property string settingsSectionFonts: "Familias tipográficas"
-    readonly property string settingsUiFontLabel: "Fuente de interfaz"
-    readonly property string settingsMonoFontLabel: "Fuente monoespaciada"
-    readonly property string settingsFontSearchPlaceholder: "Filtrar fuentes instaladas..."
-    readonly property string settingsFontAllToggle: "Todas"
-    readonly property string settingsFontLoading: "Leyendo fuentes instaladas..."
-    readonly property string settingsFontScaleLabel: "Escala base"
-    readonly property string settingsFontRenderLabel: "Renderizado de glifos"
-    readonly property string settingsFontRenderNative: "Nativo (1:1)"
-    readonly property string settingsFontRenderQt: "Suavizado Qt"
-    readonly property string settingsSectionFontPreview: "Vista previa en vivo"
-    readonly property string settingsFontPreviewSampleTitle: "· Configuración Inicial — Documentación"
-    readonly property string settingsFontSyncCaption: "Sincronizado con kj-shell, GTK y Qt"
-    readonly property string settingsReset: "Restablecer"
+    readonly property string settingsSectionFonts: tr("Font Families", "Familias tipográficas")
+    readonly property string settingsUiFontLabel: tr("Interface font", "Fuente de interfaz")
+    readonly property string settingsMonoFontLabel: tr("Monospace font", "Fuente monoespaciada")
+    readonly property string settingsFontSearchPlaceholder: tr("Filter installed fonts...", "Filtrar fuentes instaladas...")
+    readonly property string settingsFontAllToggle: tr("All", "Todas")
+    readonly property string settingsFontLoading: tr("Reading installed fonts...", "Leyendo fuentes instaladas...")
+    readonly property string settingsFontScaleLabel: tr("Base scale", "Escala base")
+    readonly property string settingsFontRenderLabel: tr("Glyph rendering", "Renderizado de glifos")
+    readonly property string settingsFontRenderNative: tr("Native (1:1)", "Nativo (1:1)")
+    readonly property string settingsFontRenderQt: tr("Qt Smoothing", "Suavizado Qt")
+    readonly property string settingsSectionFontPreview: tr("Live preview", "Vista previa en vivo")
+    readonly property string settingsFontPreviewSampleTitle: tr("· Initial Setup — Documentation", "· Configuración Inicial — Documentación")
+    readonly property string settingsFontSyncCaption: tr("Synced with kj-shell, GTK, and Qt", "Sincronizado con kj-shell, GTK y Qt")
+    readonly property string settingsReset: tr("Reset", "Restablecer")
 
     // Settings — Input tab (Phase 3)
-    readonly property string settingsSectionKeyboard: "Teclado"
-    readonly property string settingsKbLayoutsLabel: "Distribuciones activas"
-    readonly property string settingsKbLayoutsDesc: "La primera distribución es la principal"
-    readonly property string settingsKbAddLayout: "Agregar"
-    readonly property string settingsKbCustomPlaceholder: "Código XKB (ej. br, fr)..."
-    readonly property string settingsKbVariantLabel: "Variante de teclado"
-    readonly property string settingsKbVariantDefault: "Estándar"
-    readonly property string settingsKbToggleLabel: "Atajo de conmutación"
-    readonly property string settingsKbToggleNone: "Ninguno"
+    readonly property string settingsSectionKeyboard: tr("Keyboard", "Teclado")
+    readonly property string settingsKbLayoutsLabel: tr("Active layouts", "Distribuciones activas")
+    readonly property string settingsKbLayoutsDesc: tr("The first layout is the primary layout", "La primera distribución es la principal")
+    readonly property string settingsKbAddLayout: tr("Add", "Agregar")
+    readonly property string settingsKbCustomPlaceholder: tr("XKB code (e.g. br, fr)...", "Código XKB (ej. br, fr)...")
+    readonly property string settingsKbVariantLabel: tr("Keyboard variant", "Variante de teclado")
+    readonly property string settingsKbVariantDefault: tr("Default", "Estándar")
+    readonly property string settingsKbToggleLabel: tr("Switch shortcut", "Atajo de conmutación")
+    readonly property string settingsKbToggleNone: tr("None", "Ninguno")
     readonly property string settingsKbToggleAltShift: "Alt + Shift"
-    readonly property string settingsKbToggleWinSpace: "Super + Espacio"
-    readonly property string settingsKbToggleCaps: "Bloq Mayús"
-    readonly property string settingsKbRepeatDelayLabel: "Retardo de repetición"
-    readonly property string settingsKbRepeatRateLabel: "Tasa de repetición"
-    readonly property string settingsKbTestPlaceholder: "Probá escribir acá para verificar la distribución y repetición..."
-    readonly property string settingsSectionMouse: "Mouse y puntero"
-    readonly property string settingsMouseSensLabel: "Sensibilidad"
-    readonly property string settingsMouseAccelLabel: "Perfil de aceleración"
-    readonly property string settingsMouseAccelFlat: "Plana"
-    readonly property string settingsMouseAccelAdaptive: "Adaptativa"
-    readonly property string settingsMouseNatScrollLabel: "Desplazamiento natural"
-    readonly property string settingsMouseLeftHandedLabel: "Modo para zurdos"
+    readonly property string settingsKbToggleWinSpace: tr("Super + Space", "Super + Espacio")
+    readonly property string settingsKbToggleCaps: tr("Caps Lock", "Bloq Mayús")
+    readonly property string settingsKbRepeatDelayLabel: tr("Repeat delay", "Retardo de repetición")
+    readonly property string settingsKbRepeatRateLabel: tr("Repeat rate", "Tasa de repetición")
+    readonly property string settingsKbTestPlaceholder: tr("Type here to test layout and key repeat...", "Probá escribir acá para verificar la distribución y repetición...")
+    readonly property string settingsSectionMouse: tr("Mouse & Pointer", "Mouse y puntero")
+    readonly property string settingsMouseSensLabel: tr("Sensitivity", "Sensibilidad")
+    readonly property string settingsMouseAccelLabel: tr("Acceleration profile", "Perfil de aceleración")
+    readonly property string settingsMouseAccelFlat: tr("Flat", "Plana")
+    readonly property string settingsMouseAccelAdaptive: tr("Adaptive", "Adaptativa")
+    readonly property string settingsMouseNatScrollLabel: tr("Natural scrolling", "Desplazamiento natural")
+    readonly property string settingsMouseLeftHandedLabel: tr("Left-handed mode", "Modo para zurdos")
     readonly property string settingsSectionTouchpad: "Touchpad"
-    readonly property string settingsTpEnabledLabel: "Habilitar touchpad"
-    readonly property string settingsTpTapLabel: "Tocar para hacer clic"
-    readonly property string settingsTpDwtLabel: "Desactivar al escribir"
-    readonly property string settingsInputValidationFallback: "No se pudo validar config.toml"
+    readonly property string settingsTpEnabledLabel: tr("Enable touchpad", "Habilitar touchpad")
+    readonly property string settingsTpTapLabel: tr("Tap to click", "Tocar para hacer clic")
+    readonly property string settingsTpDwtLabel: tr("Disable while typing", "Desactivar al escribir")
+    readonly property string settingsInputValidationFallback: tr("Could not validate config.toml", "No se pudo validar config.toml")
 
     // Settings — Bar & Weather tab
-    readonly property string settingsSectionWeather: "Clima (Open-Meteo)"
-    readonly property string settingsCitySearchLabel: "Ciudad"
-    readonly property string settingsCitySearchPlaceholder: "Buscar ciudad..."
-    readonly property string settingsCitySearching: "Buscando ciudades..."
-    readonly property string settingsCityNoResults: "Sin resultados"
-    readonly property string settingsWeatherUnitLabel: "Unidad de temperatura"
-    readonly property string settingsWeatherRefreshLabel: "Actualización pasiva"
-    readonly property string settingsSectionBar: "Isla Central y notificaciones"
-    readonly property string settingsClockFormatLabel: "Formato de reloj"
-    readonly property string settingsShowActiveWinLabel: "Mostrar Ventana activa en la isla"
-    readonly property string settingsShowActiveWinDesc: "Ícono + nombre en negrita (título al hover)"
-    readonly property string settingsTrayLimitLabel: "Límite visible en bandeja"
-    readonly property string settingsToastDurationLabel: "Duración de notificaciones"
+    readonly property string settingsSectionWeather: tr("Weather (Open-Meteo)", "Clima (Open-Meteo)")
+    readonly property string settingsCitySearchLabel: tr("City", "Ciudad")
+    readonly property string settingsCitySearchPlaceholder: tr("Search city...", "Buscar ciudad...")
+    readonly property string settingsCitySearching: tr("Searching cities...", "Buscando ciudades...")
+    readonly property string settingsCityNoResults: tr("No results", "Sin resultados")
+    readonly property string settingsWeatherUnitLabel: tr("Temperature unit", "Unidad de temperatura")
+    readonly property string settingsWeatherRefreshLabel: tr("Background refresh", "Actualización pasiva")
+    readonly property string settingsSectionBar: tr("Center Island & Notifications", "Isla Central y notificaciones")
+    readonly property string settingsClockFormatLabel: tr("Clock format", "Formato de reloj")
+    readonly property string settingsShowActiveWinLabel: tr("Show active window in island", "Mostrar Ventana activa en la isla")
+    readonly property string settingsShowActiveWinDesc: tr("Icon + bold app name (title on hover)", "Ícono + nombre en negrita (título al hover)")
+    readonly property string settingsTrayLimitLabel: tr("Visible tray limit", "Límite visible en bandeja")
+    readonly property string settingsToastDurationLabel: tr("Notification duration", "Duración de notificaciones")
 
     // Settings — Display tab (Phase 4)
-    readonly property string settingsDisplayRevertTitle: "¿Se ve bien este ajuste de pantalla?"
-    readonly property string settingsDisplayRevertSubtitle: "¿Querés aplicarlo de manera definitiva? Revirtiendo en"
-    readonly property string settingsDisplayRevertBtn: "Revertir"
-    readonly property string settingsDisplayKeepBtn: "Conservar"
-    readonly property string settingsDisplayRevertedToast: "Configuración de pantalla revertida"
-    readonly property string settingsSectionOutput: "Salida detectada y modo"
-    readonly property string settingsDisplayResLabel: "Resolución"
-    readonly property string settingsDisplayHzLabel: "Tasa de refresco"
-    readonly property string settingsDisplayScaleLabel: "Escala de salida"
-    readonly property string settingsDisplayTransformLabel: "Rotación"
+    readonly property string settingsDisplayRevertTitle: tr("Does this display configuration look right?", "¿Se ve bien este ajuste de pantalla?")
+    readonly property string settingsDisplayRevertSubtitle: tr("Keep these changes? Reverting in", "¿Querés aplicarlo de manera definitiva? Revirtiendo en")
+    readonly property string settingsDisplayRevertBtn: tr("Revert", "Revertir")
+    readonly property string settingsDisplayKeepBtn: tr("Keep", "Conservar")
+    readonly property string settingsDisplayRevertedToast: tr("Display configuration reverted", "Configuración de pantalla revertida")
+    readonly property string settingsSectionOutput: tr("Detected Output & Mode", "Salida detectada y modo")
+    readonly property string settingsDisplayResLabel: tr("Resolution", "Resolución")
+    readonly property string settingsDisplayHzLabel: tr("Refresh rate", "Tasa de refresco")
+    readonly property string settingsDisplayScaleLabel: tr("Output scale", "Escala de salida")
+    readonly property string settingsDisplayTransformLabel: tr("Rotation", "Rotación")
     readonly property string settingsDisplayTransformNormal: "Normal"
-    readonly property string settingsSectionColorSync: "Color y sincronización"
+    readonly property string settingsSectionColorSync: tr("Color & Sync", "Color y sincronización")
     readonly property string settingsDisplayVrrLabel: "VRR (Adaptive Sync)"
-    readonly property string settingsDisplayVrrOff: "Desactivado"
-    readonly property string settingsDisplayVrrFullscreen: "Pantalla completa"
-    readonly property string settingsDisplayVrrAlways: "Siempre"
-    readonly property string settingsDisplayHdrLabel: "HDR (Alto rango dinámico)"
-    readonly property string settingsDisplayHdrDesc: "Habilita el ajuste de brillo blanco SDR"
-    readonly property string settingsDisplaySdrWhiteLabel: "Nivel blanco SDR (sdr_white)"
+    readonly property string settingsDisplayVrrOff: tr("Off", "Desactivado")
+    readonly property string settingsDisplayVrrFullscreen: tr("Fullscreen", "Pantalla completa")
+    readonly property string settingsDisplayVrrAlways: tr("Always", "Siempre")
+    readonly property string settingsDisplayHdrLabel: tr("HDR (High Dynamic Range)", "HDR (Alto rango dinámico)")
+    readonly property string settingsDisplayHdrDesc: tr("Enables SDR white brightness tuning", "Habilita el ajuste de brillo blanco SDR")
+    readonly property string settingsDisplaySdrWhiteLabel: tr("SDR white level (sdr_white)", "Nivel blanco SDR (sdr_white)")
 
     // Settings — Shortcuts & Autostart tab (Phase 4)
-    readonly property string settingsSectionKeybinds: "Atajos de Umbriel"
-    readonly property string settingsKbFilterPlaceholder: "Filtrar atajo..."
-    readonly property string settingsKbNewBtn: "Nuevo"
-    readonly property string settingsKbEditBtn: "Editar"
-    readonly property string settingsKbDeleteBtn: "Eliminar"
-    readonly property string settingsKbSaveBtn: "Guardar"
-    readonly property string settingsKbClearBtn: "Limpiar"
-    readonly property string settingsKbRecordPrompt: "Presioná una combinación… · Esc para cancelar"
-    readonly property string settingsKbActionPlaceholder: "Acción o comando (ej. spawn kitty)..."
-    readonly property string settingsKbConflictInlinePrefix: "Atajo en uso por:"
-    readonly property string settingsKbConflictInlineSuffix: "Presioná otra combinación."
-    readonly property string settingsKbXkbConflictPrefix: "Cambio de distribución XKB"
-    readonly property string settingsSectionAutostart: "Inicio automático"
-    readonly property string settingsAutostartAddBtn: "Agregar comando"
-    readonly property string settingsAutostartPlaceholder: "Comando al iniciar sesión (ej. wl-paste ...)"
-    readonly property string networkTitle: "Red"
-    readonly property string networkWifiListHeader: "Redes Wi-Fi"
-    readonly property string networkWifiDisabled: "Wi-Fi desactivado"
-    readonly property string networkEthernet: "Cable"
+    readonly property string settingsSectionKeybinds: tr("Umbriel Shortcuts", "Atajos de Umbriel")
+    readonly property string settingsKbFilterPlaceholder: tr("Filter shortcut...", "Filtrar atajo...")
+    readonly property string settingsKbNewBtn: tr("New", "Nuevo")
+    readonly property string settingsKbEditBtn: tr("Edit", "Editar")
+    readonly property string settingsKbDeleteBtn: tr("Delete", "Eliminar")
+    readonly property string settingsKbSaveBtn: tr("Save", "Guardar")
+    readonly property string settingsKbClearBtn: tr("Clear", "Limpiar")
+    readonly property string settingsKbRecordPrompt: tr("Press a key combination… · Esc to cancel", "Presioná una combinación… · Esc para cancelar")
+    readonly property string settingsKbActionPlaceholder: tr("Action or command (e.g. spawn kitty)...", "Acción o comando (ej. spawn kitty)...")
+    readonly property string settingsKbConflictInlinePrefix: tr("Shortcut already used by:", "Atajo en uso por:")
+    readonly property string settingsKbConflictInlineSuffix: tr("Press another combination.", "Presioná otra combinación.")
+    readonly property string settingsKbXkbConflictPrefix: tr("XKB layout switch", "Cambio de distribución XKB")
+    readonly property string settingsSectionAutostart: tr("Autostart", "Inicio automático")
+    readonly property string settingsAutostartAddBtn: tr("Add command", "Agregar comando")
+    readonly property string settingsAutostartPlaceholder: tr("Command on login (e.g. wl-paste ...)", "Comando al iniciar sesión (ej. wl-paste ...)")
+
+    // Network & Bluetooth
+    readonly property string networkTitle: tr("Network", "Red")
+    readonly property string networkWifiListHeader: tr("Wi-Fi Networks", "Redes Wi-Fi")
+    readonly property string networkWifiDisabled: tr("Wi-Fi disabled", "Wi-Fi desactivado")
+    readonly property string networkEthernet: tr("Wired", "Cable")
     readonly property string networkWifi: "Wi-Fi"
-    readonly property string networkDisconnected: "Sin conexión"
-    readonly property string networkScanning: "Buscando..."
-    readonly property string networkConnect: "Conectar"
-    readonly property string networkDisconnect: "Desconectar"
-    readonly property string networkPasswordPlaceholder: "Contraseña de la red"
-    readonly property string networkNoWifi: "No se encontraron redes"
-    readonly property string networkUnavailable: "NetworkManager no disponible"
+    readonly property string networkDisconnected: tr("Disconnected", "Sin conexión")
+    readonly property string networkScanning: tr("Scanning...", "Buscando...")
+    readonly property string networkConnect: tr("Connect", "Conectar")
+    readonly property string networkDisconnect: tr("Disconnect", "Desconectar")
+    readonly property string networkPasswordPlaceholder: tr("Network password", "Contraseña de la red")
+    readonly property string networkNoWifi: tr("No networks found", "No se encontraron redes")
+    readonly property string networkUnavailable: tr("NetworkManager unavailable", "NetworkManager no disponible")
 
     readonly property string bluetoothTitle: "Bluetooth"
-    readonly property string bluetoothDevicesHeader: "Dispositivos"
-    readonly property string bluetoothConnected: "Conectado"
-    readonly property string bluetoothPaired: "Emparejado"
-    readonly property string bluetoothDisabled: "Bluetooth desactivado"
-    readonly property string bluetoothShowUnnamed: "Mostrar sin nombre"
-    readonly property string bluetoothHideUnnamed: "Ocultar sin nombre"
-    readonly property string bluetoothOn: "Activo"
-    readonly property string bluetoothOff: "Apagado"
-    readonly property string bluetoothScanning: "Buscando..."
-    readonly property string bluetoothDisconnect: "Desconectar"
-    readonly property string bluetoothEmpty: "Sin dispositivos"
-    readonly property string bluetoothUnavailable: "Bluetooth no disponible"
+    readonly property string bluetoothDevicesHeader: tr("Devices", "Dispositivos")
+    readonly property string bluetoothConnected: tr("Connected", "Conectado")
+    readonly property string bluetoothPaired: tr("Paired", "Emparejado")
+    readonly property string bluetoothDisabled: tr("Bluetooth disabled", "Bluetooth desactivado")
+    readonly property string bluetoothShowUnnamed: tr("Show unnamed", "Mostrar sin nombre")
+    readonly property string bluetoothHideUnnamed: tr("Hide unnamed", "Ocultar sin nombre")
+    readonly property string bluetoothOn: tr("On", "Activo")
+    readonly property string bluetoothOff: tr("Off", "Apagado")
+    readonly property string bluetoothScanning: tr("Scanning...", "Buscando...")
+    readonly property string bluetoothDisconnect: tr("Disconnect", "Desconectar")
+    readonly property string bluetoothEmpty: tr("No devices", "Sin dispositivos")
+    readonly property string bluetoothUnavailable: tr("Bluetooth unavailable", "Bluetooth no disponible")
 
     // Session and power
-    readonly property string sessionLock: "Bloquear"
-    readonly property string sessionSuspend: "Suspender"
-    readonly property string sessionReboot: "Reiniciar"
-    readonly property string sessionShutdown: "Apagar"
-    readonly property string sessionConfirm: "¿Confirmar?"
-    readonly property string sessionCancel: "Cancelar"
-    readonly property string sessionConfirmAction: "Confirmar"
-    readonly property string sessionConfirmReboot: "¿Reiniciar el equipo?"
-    readonly property string sessionConfirmShutdown: "¿Apagar el equipo?"
+    readonly property string sessionLock: tr("Lock", "Bloquear")
+    readonly property string sessionSuspend: tr("Suspend", "Suspender")
+    readonly property string sessionReboot: tr("Reboot", "Reiniciar")
+    readonly property string sessionShutdown: tr("Shut down", "Apagar")
+    readonly property string sessionConfirm: tr("Confirm?", "¿Confirmar?")
+    readonly property string sessionCancel: tr("Cancel", "Cancelar")
+    readonly property string sessionConfirmAction: tr("Confirm", "Confirmar")
+    readonly property string sessionConfirmReboot: tr("Reboot this computer?", "¿Reiniciar el equipo?")
+    readonly property string sessionConfirmShutdown: tr("Shut down this computer?", "¿Apagar el equipo?")
 
     // Screen capture (Snipping tool)
-    readonly property string captureModeArea: "Área"
-    readonly property string captureModeWindow: "Ventana"
-    readonly property string captureModeScreen: "Pantalla"
-    readonly property string captureCopyShort: "Copiar"
-    readonly property string captureSaveShort: "Guardar"
-    readonly property string captureAppName: "Capturas"
-    readonly property string captureReadyTitle: "Captura lista"
-    readonly property string captureCopiedBody: "Copiada al portapapeles"
-    readonly property string captureSavedBody: "Guardada en Capturas (clic para abrir)"
-    readonly property string captureBothBody: "Copiada y guardada en Capturas (clic para abrir)"
-    readonly property string captureErrorTitle: "Error de captura"
-    readonly property string captureMissingGrim: "Instalá grim para capturar la pantalla"
-    readonly property string captureFailedBody: "No se pudo completar la captura"
-    readonly property string captureCountdownPrefix: "Capturando en"
+    readonly property string captureModeArea: tr("Area", "Área")
+    readonly property string captureModeWindow: tr("Window", "Ventana")
+    readonly property string captureModeScreen: tr("Screen", "Pantalla")
+    readonly property string captureCopyShort: tr("Copy", "Copiar")
+    readonly property string captureSaveShort: tr("Save", "Guardar")
+    readonly property string captureAppName: tr("Screenshots", "Capturas")
+    readonly property string captureReadyTitle: tr("Screenshot ready", "Captura lista")
+    readonly property string captureCopiedBody: tr("Copied to clipboard", "Copiada al portapapeles")
+    readonly property string captureSavedBody: tr("Saved to Screenshots (click to open)", "Guardada en Capturas (clic para abrir)")
+    readonly property string captureBothBody: tr("Copied and saved to Screenshots (click to open)", "Copiada y guardada en Capturas (clic para abrir)")
+    readonly property string captureErrorTitle: tr("Capture error", "Error de captura")
+    readonly property string captureMissingGrim: tr("Install grim to take screenshots", "Instalá grim para capturar la pantalla")
+    readonly property string captureFailedBody: tr("Could not complete capture", "No se pudo completar la captura")
+    readonly property string captureCountdownPrefix: tr("Capturing in", "Capturando en")
 
     // Screen Recorder (CapturePopover & TopBar Island 2)
-    readonly property string captureTabShot: "Captura"
-    readonly property string captureTabRecord: "Grabar"
-    readonly property string recorderQualityLabel: "Calidad"
-    readonly property string recorderQualityUltra: "Nativa"
+    readonly property string captureTabShot: tr("Screenshot", "Captura")
+    readonly property string captureTabRecord: tr("Record", "Grabar")
+    readonly property string recorderQualityLabel: tr("Quality", "Calidad")
+    readonly property string recorderQualityUltra: tr("Native", "Nativa")
     readonly property string recorderQualityHigh: "1080p"
     readonly property string recorderQualityCompact: "720p"
     readonly property string recorderFpsLabel: "FPS"
-    readonly property string recorderFpsMax: "Máx"
-    readonly property string recorderAreaLabel: "Área"
-    readonly property string recorderAreaScreen: "Pantalla"
-    readonly property string recorderAreaRegion: "Región"
+    readonly property string recorderFpsMax: tr("Max", "Máx")
+    readonly property string recorderAreaLabel: tr("Area", "Área")
+    readonly property string recorderAreaScreen: tr("Screen", "Pantalla")
+    readonly property string recorderAreaRegion: tr("Region", "Región")
     readonly property string recorderAudioLabel: "Audio"
-    readonly property string recorderAudioSystem: "Sistema"
-    readonly property string recorderAudioMic: "Micrófono"
-    readonly property string recorderStartBtn: "Iniciar grabación"
-    readonly property string recorderStopBtn: "Detener grabación"
-    readonly property string recorderNoSlurpHint: "Instalá slurp para grabar región"
-    readonly property string recorderNotifApp: "Grabación"
-    readonly property string recorderSavedTitle: "Grabación guardada"
-    readonly property string recorderErrorTitle: "Error de grabación"
+    readonly property string recorderAudioSystem: tr("System", "Sistema")
+    readonly property string recorderAudioMic: tr("Microphone", "Micrófono")
+    readonly property string recorderStartBtn: tr("Start recording", "Iniciar grabación")
+    readonly property string recorderStopBtn: tr("Stop recording", "Detener grabación")
+    readonly property string recorderNoSlurpHint: tr("Install slurp to record a region", "Instalá slurp para grabar región")
+    readonly property string recorderNotifApp: tr("Recording", "Grabación")
+    readonly property string recorderSavedTitle: tr("Recording saved", "Grabación guardada")
+    readonly property string recorderErrorTitle: tr("Recording error", "Error de grabación")
 
     // Weather & Calendar
     readonly property string weatherDefaultCity: ""
-    readonly property string weatherForecastTitle: "Próximas horas"
-    readonly property string weatherFeelsLike: "ST"
-    readonly property string weatherLoading: "Actualizando..."
-    readonly property string weatherOffline: "Sin conexión al clima"
-    readonly property string weatherClear: "Despejado"
-    readonly property string weatherPartlyCloudy: "Parcialmente nublado"
-    readonly property string weatherCloudy: "Nublado"
-    readonly property string weatherFog: "Niebla"
-    readonly property string weatherDrizzle: "Llovizna"
-    readonly property string weatherRain: "Lluvia"
-    readonly property string weatherSnow: "Nieve"
-    readonly property string weatherStorm: "Tormenta"
-    readonly property string calendarToday: "Hoy"
-    readonly property var calendarWeekdays: ["L", "M", "X", "J", "V", "S", "D"]
-    readonly property var fullMonths: [
-        "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-        "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
-    ]
+    readonly property string weatherForecastTitle: tr("Next hours", "Próximas horas")
+    readonly property string weatherFeelsLike: tr("FL", "ST")
+    readonly property string weatherLoading: tr("Updating...", "Actualizando...")
+    readonly property string weatherOffline: tr("Weather offline", "Sin conexión al clima")
+    readonly property string weatherClear: tr("Clear", "Despejado")
+    readonly property string weatherPartlyCloudy: tr("Partly cloudy", "Parcialmente nublado")
+    readonly property string weatherCloudy: tr("Cloudy", "Nublado")
+    readonly property string weatherFog: tr("Fog", "Niebla")
+    readonly property string weatherDrizzle: tr("Drizzle", "Llovizna")
+    readonly property string weatherRain: tr("Rain", "Lluvia")
+    readonly property string weatherSnow: tr("Snow", "Nieve")
+    readonly property string weatherStorm: tr("Thunderstorm", "Tormenta")
+    readonly property string calendarToday: tr("Today", "Hoy")
+    readonly property var calendarWeekdays: isSpanish
+        ? ["L", "M", "X", "J", "V", "S", "D"]
+        : ["M", "T", "W", "T", "F", "S", "S"]
+    readonly property var fullMonths: isSpanish
+        ? [
+            "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+        ]
+        : [
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        ]
 
-    // Latin American Spanish calendar labels
-    readonly property var weekdays: ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"]
-    readonly property var months: [
-        "ene", "feb", "mar", "abr", "may", "jun",
-        "jul", "ago", "sep", "oct", "nov", "dic"
-    ]
+    // Localized short calendar labels
+    readonly property var weekdays: isSpanish
+        ? ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"]
+        : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    readonly property var months: isSpanish
+        ? [
+            "ene", "feb", "mar", "abr", "may", "jun",
+            "jul", "ago", "sep", "oct", "nov", "dic"
+        ]
+        : [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+        ]
 
     function padTwo(value) {
         return value < 10 ? ("0" + value) : String(value);

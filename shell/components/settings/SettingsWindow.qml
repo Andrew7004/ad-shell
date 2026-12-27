@@ -50,7 +50,7 @@ Item {
             property int prevTabIndex: 0
             property int tabSlideDir: 1
             readonly property bool isSearching: searchQuery.trim().length > 0
-            readonly property var searchResults: isSearching ? SearchIndex.search(searchQuery) : []
+            readonly property var searchResults: isSearching ? SearchIndex.search(searchQuery, Strings.localeCode) : []
             readonly property bool isRecordingKeybind: Boolean(activeTabLoader.item && activeTabLoader.item.isRecordingKeybind)
                 || SettingsService.recordingKeybind
 

@@ -740,7 +740,7 @@ QtObject {
                 out.push(name);
             }
         }
-        out.sort(function(a, b) { return a.localeCompare(b, "es"); });
+        out.sort(function(a, b) { return a.localeCompare(b, Strings.localeCode); });
         return out;
     }
 
