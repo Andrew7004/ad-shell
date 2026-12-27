@@ -14,6 +14,7 @@ Security invariants:
 """
 
 import argparse
+from collections import deque
 import ctypes
 import fcntl
 import io
@@ -656,7 +657,7 @@ def cmd_mount_iso(args: argparse.Namespace) -> dict:
     mount_point = ""
     try:
         mnt = subprocess.run(
-            ["udisksctl", "mount", "-b", loop_dev, "--no-user-interaction"],
+            ["udisksctl", "mount", "-b", loop_dev, "-o", "ro,nosuid,nodev,noexec", "--no-user-interaction"],
             capture_output=True,
             text=True,
             timeout=12.0,
@@ -732,7 +733,7 @@ def cmd_unmount(args: argparse.Namespace) -> dict:
     # or if the parent disk hosts any critical OS mount (/, /boot, /home, /var).
     ejected = False
     sibling_still_mounted = False
-    if is_iso:
+    if is_iso and re.match(r"^/dev/loop\d+$", dev):
         try:
             d_res = subprocess.run(
                 ["udisksctl", "loop-delete", "-b", dev, "--no-user-interaction"],
@@ -1018,6 +1019,114 @@ def cmd_list(args: argparse.Namespace) -> dict:
 
 
 # ==============================================================================
+# Subcommand: search (bounded BFS recursive file & folder search, stdlib only)
+# ==============================================================================
+SEARCH_SKIP_SYSTEM_ROOTS = {"/proc", "/sys", "/dev", "/run"}
+SEARCH_NOISE_DIRS = {"node_modules", "__pycache__", ".git", ".hg", ".svn"}
+
+
+def cmd_search(args: argparse.Namespace) -> dict:
+    raw_dir = args.directory or str(Path.home())
+    target = os.path.expanduser(raw_dir)
+    if not os.path.isdir(target):
+        return {"ok": False, "error": "La carpeta no existe."}
+
+    query_raw = (args.query or "").strip()
+    if not query_raw:
+        return {"ok": True, "items": [], "truncated": False, "count": 0}
+
+    tokens = [t for t in query_raw.lower().split() if t]
+    if not tokens:
+        return {"ok": True, "items": [], "truncated": False, "count": 0}
+
+    real_root = os.path.realpath(target)
+    show_hidden = bool(args.hidden)
+    limit = max(20, min(int(args.limit), 1000))
+    max_depth = 8
+    deadline = time.monotonic() + 1.8
+
+    items = []
+    truncated = False
+    queue: deque[tuple[str, str, int]] = deque([(real_root, "", 0)])
+
+    while queue:
+        if time.monotonic() > deadline:
+            truncated = True
+            break
+        cur_dir, rel_prefix, depth = queue.popleft()
+        try:
+            with os.scandir(cur_dir) as it:
+                for entry in it:
+                    name = entry.name
+                    if not show_hidden and name.startswith("."):
+                        continue
+
+                    try:
+                        is_symlink = entry.is_symlink()
+                        is_dir_no_follow = entry.is_dir(follow_symlinks=False)
+                        st = entry.stat(follow_symlinks=True)
+                        is_dir = stat.S_ISDIR(st.st_mode)
+                        size = 0 if is_dir else int(st.st_size)
+                        mtime = int(st.st_mtime)
+                    except OSError:
+                        continue
+
+                    full_path = os.path.join(cur_dir, name)
+                    name_low = name.lower()
+
+                    if all(tok in name_low for tok in tokens):
+                        is_exec = False
+                        if not is_dir:
+                            _, ext_low = os.path.splitext(name_low)
+                            is_exec = bool(st.st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)) or (
+                                ext_low in EXECUTABLE_EXTENSIONS
+                            )
+                        cat, ext = categorize_file(name, is_dir)
+                        items.append({
+                            "name": name,
+                            "path": full_path,
+                            "relDir": rel_prefix,
+                            "isDir": is_dir,
+                            "isSymlink": is_symlink,
+                            "isExecutable": is_exec,
+                            "isArchive": (not is_dir) and (cat == "archive"),
+                            "isImage": (not is_dir) and (cat == "image"),
+                            "size": size,
+                            "mtime": mtime,
+                            "extension": ext,
+                            "mimeCategory": cat,
+                        })
+                        if len(items) >= limit:
+                            truncated = True
+                            break
+
+                    # Enqueue real subdirectories (never follow symlinked dirs to avoid cycles)
+                    if is_dir_no_follow and not is_symlink and depth < max_depth:
+                        if full_path in SEARCH_SKIP_SYSTEM_ROOTS:
+                            continue
+                        if not show_hidden and name in SEARCH_NOISE_DIRS and not any(tok in name_low for tok in tokens):
+                            continue
+                        child_rel = name if not rel_prefix else f"{rel_prefix}/{name}"
+                        queue.append((full_path, child_rel, depth + 1))
+        except OSError:
+            continue
+
+        if truncated:
+            break
+
+    # Rank shallower matches first, then folders before files, then alphabetical
+    items.sort(key=lambda x: (x["relDir"].count("/") + (1 if x["relDir"] else 0), 0 if x["isDir"] else 1, x["name"].lower()))
+    return {
+        "ok": True,
+        "path": real_root,
+        "query": query_raw,
+        "truncated": truncated,
+        "count": len(items),
+        "items": items,
+    }
+
+
+# ==============================================================================
 # Subcommands: mkdir, rename, copy, move
 # ==============================================================================
 def cmd_mkdir(args: argparse.Namespace) -> dict:
@@ -1186,9 +1295,23 @@ def cmd_restore_trash(args: argparse.Namespace) -> dict:
                 if ln.startswith("Path="):
                     orig_path = urllib.parse.unquote(ln[5:].strip())
                     break
-        if orig_path and orig_path.startswith("/"):
-            dest_dir = os.path.dirname(orig_path)
-            dest_name = os.path.basename(orig_path)
+        if orig_path and orig_path.startswith("/") and "\x00" not in orig_path:
+            parts_orig = orig_path.split("/")
+            norm_orig = os.path.normpath(orig_path)
+            cand_dir = os.path.dirname(norm_orig)
+            cand_name = os.path.basename(norm_orig)
+            if (
+                ".." not in parts_orig
+                and cand_name
+                and cand_name not in (".", "..")
+                and not is_protected_path(norm_orig)
+                and (cand_dir == home_real() or not is_protected_path(cand_dir))
+            ):
+                dest_dir = cand_dir
+                dest_name = cand_name
+            else:
+                dest_dir = str(Path.home())
+                dest_name = name
         else:
             dest_dir = str(Path.home())
             dest_name = name
@@ -1286,6 +1409,128 @@ def validate_member_relpath(raw_name: str) -> tuple[bool, str, str]:
     if not parts:
         return True, "", ""
     return True, "/".join(parts), ""
+
+
+def _ensure_safe_parent_dir(stage_real: str, rel_path: str) -> str:
+    """Create parent directories under stage_real while rejecting any symlink traversal."""
+    parent_rel = os.path.dirname(rel_path)
+    cur = stage_real
+    if parent_rel:
+        for part in parent_rel.split("/"):
+            if not part or part in (".", ".."):
+                raise ValueError(f"Ruta inválida bloqueada: {rel_path}")
+            cur = os.path.join(cur, part)
+            if os.path.lexists(cur):
+                st = os.lstat(cur)
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                    raise ValueError(f"Recorrido por enlace simbólico bloqueado (Symlink Escape): {rel_path}")
+            else:
+                os.mkdir(cur, 0o755)
+    if os.path.commonpath([stage_real, os.path.realpath(cur)]) != stage_real:
+        raise ValueError(f"Ruta fuera de destino bloqueada: {rel_path}")
+    return cur
+
+
+def _run_external_extractor(
+    cmd: list[str],
+    extract_stage: str,
+    max_written: int,
+    cancelled_ref: dict,
+    stdin_bytes: bytes | None = None,
+    label: str = "",
+) -> tuple[int, str]:
+    """Run an external archive extractor in its own process group with bounded stderr, live Zip-Bomb cap, and SIGTERM cleanup."""
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    if stdin_bytes is not None and proc.stdin is not None:
+        try:
+            proc.stdin.write(stdin_bytes)
+            proc.stdin.flush()
+        except OSError:
+            pass
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    err_fd = proc.stderr.fileno() if proc.stderr is not None else -1
+    if err_fd >= 0:
+        try:
+            fl = fcntl.fcntl(err_fd, fcntl.F_GETFL)
+            fcntl.fcntl(err_fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+        except OSError:
+            pass
+
+    err_buf = bytearray()
+    last_check = 0.0
+
+    def _kill_group() -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=1.5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                pass
+
+    try:
+        while True:
+            if cancelled_ref.get("flag"):
+                _kill_group()
+                raise InterruptedError("cancelled")
+
+            if err_fd >= 0:
+                try:
+                    rlist, _, _ = select.select([err_fd], [], [], 0.25)
+                except (InterruptedError, OSError):
+                    rlist = []
+                if rlist:
+                    try:
+                        chunk = os.read(err_fd, 4096)
+                        if chunk and len(err_buf) < 16384:
+                            err_buf.extend(chunk[: 16384 - len(err_buf)])
+                    except (BlockingIOError, OSError):
+                        pass
+            else:
+                time.sleep(0.25)
+
+            now_t = time.monotonic()
+            if max_written > 0 and (now_t - last_check >= 0.8):
+                last_check = now_t
+                if _dir_size_bytes(extract_stage) > max_written:
+                    _kill_group()
+                    raise ValueError("Extracción abortada: espacio insuficiente o posible Zip Bomb.")
+
+            rc = proc.poll()
+            if rc is not None:
+                if err_fd >= 0:
+                    try:
+                        tail = os.read(err_fd, 4096)
+                        if tail and len(err_buf) < 16384:
+                            err_buf.extend(tail[: 16384 - len(err_buf)])
+                    except (BlockingIOError, OSError):
+                        pass
+                return rc, err_buf.decode("utf-8", errors="replace").strip()
+    finally:
+        if proc.stderr is not None:
+            try:
+                proc.stderr.close()
+            except OSError:
+                pass
 
 
 def validate_link_target(dest_root_real: str, member_rel: str, link_target: str, is_hardlink: bool) -> tuple[bool, str]:
@@ -1536,7 +1781,7 @@ def inspect_archive_entries(archive_path: str, dest_dir: str, split_parts: list[
             return {"ok": False, "error": "No se encontró bsdtar (paquete libarchive) para inspeccionar este formato."}
         try:
             res = subprocess.run(
-                [bsdtar, "-tvf", archive_path],
+                [bsdtar, "--force-local", "-tvf", archive_path],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -1833,6 +2078,7 @@ def run_unrar_extract(
     password_bytes: bytes | None,
     cancelled_ref: dict,
     expected_bytes: int = 0,
+    max_written: int = 0,
 ) -> None:
     """Run `unrar x` over a private PTY so passwords never appear in argv and progress streams live."""
     cmd = [
@@ -1840,6 +2086,7 @@ def run_unrar_extract(
         "x",
         "-y",
         "-o-",
+        "-ol-",
     ]
     if not password_bytes:
         cmd.append("-p-")
@@ -1877,6 +2124,12 @@ def run_unrar_extract(
                 return
             last_emit = now_t
             extracted = _dir_size_bytes(extract_stage)
+            if max_written > 0 and extracted > max_written:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+                raise ValueError("Extracción abortada: espacio insuficiente o posible Zip Bomb.")
             if expected_bytes > 0 and extracted > 0:
                 pct = max(1, min(99, int((extracted * 100) / expected_bytes)))
             else:
@@ -2164,15 +2417,16 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 sevenz = shutil.which("7z")
                 if not sevenz:
                     raise RuntimeError("Este ZIP usa cifrado AES. Instalá el paquete opcional: sudo pacman -S 7zip")
-                pw_str = (password_bytes.decode("utf-8") + "\n") if password_bytes else "\n"
-                proc = subprocess.run(
-                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
-                    input=pw_str,
-                    capture_output=True,
-                    text=True,
-                    check=False,
+                pw_bytes = (password_bytes + b"\n") if password_bytes else b"\n"
+                rc, _ = _run_external_extractor(
+                    [sevenz, "x", "-y", "-snl", f"-o{extract_stage}", "--", arch],
+                    extract_stage,
+                    max_written,
+                    cancelled,
+                    stdin_bytes=pw_bytes,
+                    label=os.path.basename(orig_arch),
                 )
-                if proc.returncode != 0:
+                if rc != 0:
                     raise RuntimeError("Contraseña incorrecta o error al extraer ZIP AES.")
             finally:
                 if use_virtual_stream and hasattr(src_obj, "close"):
@@ -2180,6 +2434,8 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
         elif engine == "tarfile":
             src_obj = MultiPartReader(parts) if use_virtual_stream else None
+            stage_real = os.path.realpath(extract_stage)
+            deferred_symlinks: list[tuple[str, str]] = []
             try:
                 tf_ctx = tarfile.open(fileobj=src_obj, mode="r:*") if src_obj else tarfile.open(arch, "r:*")
                 with tf_ctx as tf:
@@ -2191,33 +2447,36 @@ def cmd_extract(args: argparse.Namespace) -> int:
                             raise ValueError(err)
                         if not rel:
                             continue
-                        out_path = os.path.normpath(os.path.join(extract_stage, rel))
-                        if os.path.commonpath([extract_stage, out_path]) != extract_stage:
-                            raise ValueError("Zip Slip bloqueado.")
                         if m.isdir():
-                            os.makedirs(out_path, exist_ok=True)
+                            _ensure_safe_parent_dir(stage_real, rel + "/_")
                         elif m.issym():
-                            lok, lerr = validate_link_target(extract_stage, rel, m.linkname, is_hardlink=False)
+                            lok, lerr = validate_link_target(stage_real, rel, m.linkname, is_hardlink=False)
                             if not lok:
                                 raise ValueError(lerr)
-                            os.makedirs(os.path.dirname(out_path), exist_ok=True)
-                            if os.path.lexists(out_path):
-                                os.unlink(out_path)
-                            os.symlink(m.linkname, out_path)
+                            deferred_symlinks.append((rel, m.linkname))
                         elif m.islnk():
-                            lok, lerr = validate_link_target(extract_stage, rel, m.linkname, is_hardlink=True)
+                            lok, lerr = validate_link_target(stage_real, rel, m.linkname, is_hardlink=True)
                             if not lok:
                                 raise ValueError(lerr)
-                            link_src = os.path.normpath(os.path.join(extract_stage, m.linkname.replace("\\", "/")))
-                            os.makedirs(os.path.dirname(out_path), exist_ok=True)
-                            if os.path.exists(link_src):
+                            parent_safe = _ensure_safe_parent_dir(stage_real, rel)
+                            out_path = os.path.join(parent_safe, os.path.basename(rel))
+                            link_src = os.path.realpath(os.path.join(stage_real, m.linkname.replace("\\", "/")))
+                            if os.path.commonpath([stage_real, link_src]) != stage_real:
+                                raise ValueError("Hardlink fuera de destino bloqueado.")
+                            if os.path.isfile(link_src) and not os.path.islink(link_src) and not os.path.lexists(out_path):
                                 os.link(link_src, out_path)
                         elif m.isfile():
-                            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                            parent_safe = _ensure_safe_parent_dir(stage_real, rel)
+                            out_path = os.path.join(parent_safe, os.path.basename(rel))
+                            if os.path.lexists(out_path):
+                                if os.path.islink(out_path) or os.path.isdir(out_path):
+                                    raise ValueError("Colisión insegura de archivo bloqueada.")
+                                os.unlink(out_path)
                             cur_base = os.path.basename(rel)
                             src_f = tf.extractfile(m)
                             if src_f is not None:
-                                with src_f, open(out_path, "wb") as dst_f:
+                                fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+                                with src_f, os.fdopen(fd, "wb") as dst_f:
                                     while True:
                                         chunk = src_f.read(STREAM_CHUNK_BYTES)
                                         if not chunk:
@@ -2229,6 +2488,17 @@ def cmd_extract(args: argparse.Namespace) -> int:
                                         report_progress(cur_base)
                         done_entries += 1
                         report_progress(os.path.basename(rel))
+
+                    # Create validated symlinks only after all directories and regular files exist
+                    for rel, link_target in deferred_symlinks:
+                        parent_safe = _ensure_safe_parent_dir(stage_real, rel)
+                        out_path = os.path.join(parent_safe, os.path.basename(rel))
+                        resolved_target = os.path.realpath(os.path.join(parent_safe, link_target.replace("\\", "/")))
+                        if os.path.commonpath([stage_real, resolved_target]) != stage_real:
+                            raise ValueError(f"Enlace fuera de destino bloqueado (Symlink Escape): {link_target}")
+                        if os.path.lexists(out_path):
+                            os.unlink(out_path)
+                        os.symlink(link_target, out_path)
             finally:
                 if src_obj is not None:
                     src_obj.close()
@@ -2238,26 +2508,27 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 sevenz = shutil.which("7z")
                 if not sevenz:
                     raise RuntimeError("Para extraer archivos .7z con contraseña instalá: sudo pacman -S 7zip")
-                proc = subprocess.run(
-                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
-                    input=password_bytes.decode("utf-8") + "\n",
-                    capture_output=True,
-                    text=True,
-                    check=False,
+                rc, _ = _run_external_extractor(
+                    [sevenz, "x", "-y", "-snl", f"-o{extract_stage}", "--", arch],
+                    extract_stage,
+                    max_written,
+                    cancelled,
+                    stdin_bytes=password_bytes + b"\n",
+                    label=os.path.basename(orig_arch),
                 )
-                if proc.returncode != 0:
+                if rc != 0:
                     raise RuntimeError("Contraseña incorrecta o error al extraer con 7z.")
             else:
                 bsdtar = shutil.which("bsdtar")
                 emit({"type": "progress", "percent": 30, "current": os.path.basename(orig_arch)})
-                proc = subprocess.run(
-                    [bsdtar, "-xf", arch, "-C", extract_stage, "--no-same-owner", "--no-same-permissions"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
+                rc, err_txt = _run_external_extractor(
+                    [bsdtar, "--force-local", "-xf", arch, "-C", extract_stage, "--no-same-owner", "--no-same-permissions"],
+                    extract_stage,
+                    max_written,
+                    cancelled,
+                    label=os.path.basename(orig_arch),
                 )
-                if proc.returncode != 0:
-                    err_txt = (proc.stderr or "").strip()
+                if rc != 0:
                     if "passphrase" in err_txt.lower() or "password" in err_txt.lower() or "encrypted" in err_txt.lower():
                         safe_rmtree_no_follow(staging_dir)
                         emit({"type": "error", "needs_password": True, "message": "El archivo está protegido con contraseña."})
@@ -2270,17 +2541,26 @@ def cmd_extract(args: argparse.Namespace) -> int:
             sevenz = shutil.which("7z")
             if unrar:
                 expected_sz = int(meta.get("totalUncompressed") or 0) or archive_size
-                run_unrar_extract(unrar, arch, extract_stage, password_bytes, cancelled, expected_bytes=expected_sz)
-            elif sevenz:
-                pw_str = (password_bytes.decode("utf-8") + "\n") if password_bytes else "\n"
-                proc = subprocess.run(
-                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
-                    input=pw_str,
-                    capture_output=True,
-                    text=True,
-                    check=False,
+                run_unrar_extract(
+                    unrar,
+                    arch,
+                    extract_stage,
+                    password_bytes,
+                    cancelled,
+                    expected_bytes=expected_sz,
+                    max_written=max_written,
                 )
-                if proc.returncode != 0:
+            elif sevenz:
+                pw_bytes = (password_bytes + b"\n") if password_bytes else b"\n"
+                rc, _ = _run_external_extractor(
+                    [sevenz, "x", "-y", "-snl", f"-o{extract_stage}", "--", arch],
+                    extract_stage,
+                    max_written,
+                    cancelled,
+                    stdin_bytes=pw_bytes,
+                    label=os.path.basename(orig_arch),
+                )
+                if rc != 0:
                     raise RuntimeError("Contraseña incorrecta o error al extraer .rar.")
             else:
                 raise RuntimeError("Para extraer .rar instalá el paquete opcional: sudo pacman -S unrar (o 7zip)")
@@ -2471,6 +2751,12 @@ def main() -> None:
     p_co.add_argument("--name", default="")
     p_co.add_argument("paths", nargs="+")
 
+    p_se = sub.add_parser("search")
+    p_se.add_argument("directory", nargs="?", default="")
+    p_se.add_argument("query")
+    p_se.add_argument("--hidden", action="store_true")
+    p_se.add_argument("--limit", type=int, default=300)
+
     sub.add_parser("watch")
 
     args = parser.parse_args()
@@ -2494,6 +2780,8 @@ def main() -> None:
         out = cmd_unmount(args)
     elif args.cmd == "list":
         out = cmd_list(args)
+    elif args.cmd == "search":
+        out = cmd_search(args)
     elif args.cmd == "mkdir":
         out = cmd_mkdir(args)
     elif args.cmd == "rename":

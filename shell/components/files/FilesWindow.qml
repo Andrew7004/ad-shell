@@ -911,12 +911,17 @@ Item {
                                     spacing: 4
 
                                     Rectangle {
-                                        width: 124
+                                        width: (filterInput.activeFocus || filterInput.text.length > 0) ? 204 : 148
                                         height: 26
                                         radius: Theme.bentoRowRadius
                                         color: Theme.surfaceSecondary
                                         border.width: filterInput.activeFocus ? 1.5 : Theme.borderWidth
                                         border.color: filterInput.activeFocus ? Theme.accent : Theme.railModuleBorder
+
+                                        Behavior on width {
+                                            enabled: Theme.motionEnabled
+                                            NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                        }
 
                                         Icon {
                                             id: fIco
@@ -925,7 +930,7 @@ Item {
                                             anchors.verticalCenter: parent.verticalCenter
                                             name: "search"
                                             size: 12
-                                            color: Theme.textMuted
+                                            color: FilesService.searching ? Theme.accent : Theme.textMuted
                                         }
 
                                         UiText {
@@ -942,8 +947,8 @@ Item {
                                             id: filterInput
                                             anchors.left: fIco.right
                                             anchors.leftMargin: 5
-                                            anchors.right: parent.right
-                                            anchors.rightMargin: 6
+                                            anchors.right: filterClearBtn.visible ? filterClearBtn.left : parent.right
+                                            anchors.rightMargin: filterClearBtn.visible ? 2 : 6
                                             anchors.top: parent.top
                                             anchors.bottom: parent.bottom
                                             verticalAlignment: TextInput.AlignVCenter
@@ -960,6 +965,36 @@ Item {
                                                 keyHandler.forceActiveFocus();
                                             }
                                             Keys.onDownPressed: keyHandler.forceActiveFocus()
+                                        }
+
+                                        Rectangle {
+                                            id: filterClearBtn
+                                            visible: filterInput.text.length > 0
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 3
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 18
+                                            height: 18
+                                            radius: 4
+                                            color: filterClearM.containsMouse ? Theme.accentSubtle : "transparent"
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                name: "x"
+                                                size: 11
+                                                color: filterClearM.containsMouse ? Theme.accent : Theme.textMuted
+                                            }
+
+                                            MouseArea {
+                                                id: filterClearM
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    filterInput.text = "";
+                                                    keyHandler.forceActiveFocus();
+                                                }
+                                            }
                                         }
                                     }
 
@@ -1043,9 +1078,11 @@ Item {
                                     UiText {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         role: "body"
-                                        text: FilesService.filterQuery.trim().length > 0
-                                            ? Strings.filesNoMatches
-                                            : Strings.filesEmptyFolder
+                                        text: FilesService.searching
+                                            ? Strings.filesSearching
+                                            : (FilesService.filterQuery.trim().length > 0
+                                                ? Strings.filesNoMatches
+                                                : Strings.filesEmptyFolder)
                                         color: Theme.textMuted
                                     }
                                 }
@@ -1082,8 +1119,10 @@ Item {
                                         readonly property bool selected: FilesService.selectedPaths.indexOf(modelData.path) !== -1
                                         readonly property bool showThumb: modelData.isImage && modelData.size > 0 && modelData.size <= 20 * 1024 * 1024
 
+                                        readonly property bool hasSubPath: Boolean(modelData && modelData.relDir && modelData.relDir.length > 0)
+
                                         width: fileListView.width - (fileListView.scrollable ? 8 : 0)
-                                        height: 34
+                                        height: hasSubPath ? 42 : 34
                                         radius: Theme.bentoRowRadius
                                         color: selected ? Theme.accentSubtle : "transparent"
 
@@ -1106,7 +1145,7 @@ Item {
                                                 id: rowThumb
                                                 anchors.fill: parent
                                                 visible: fRow.showThumb && status === Image.Ready
-                                                source: fRow.showThumb ? ("file://" + fRow.modelData.path) : ""
+                                                source: fRow.showThumb ? FilesService.pathToFileUrl(fRow.modelData.path) : ""
                                                 sourceSize: Qt.size(Math.round(24 * win.dpr), Math.round(24 * win.dpr))
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true
@@ -1125,17 +1164,31 @@ Item {
                                             }
                                         }
 
-                                        UiText {
+                                        Column {
                                             anchors.left: rowIconBox.right
                                             anchors.leftMargin: 8
                                             anchors.right: rowMetaRow.left
                                             anchors.rightMargin: 8
                                             anchors.verticalCenter: parent.verticalCenter
-                                            role: "body"
-                                            font.weight: fRow.modelData.isDir ? Font.DemiBold : Font.Normal
-                                            text: fRow.modelData.name
-                                            color: Theme.textPrimary
-                                            elide: Text.ElideRight
+                                            spacing: 1
+
+                                            UiText {
+                                                width: parent.width
+                                                role: "body"
+                                                font.weight: fRow.modelData.isDir ? Font.DemiBold : Font.Normal
+                                                text: fRow.modelData.name
+                                                color: Theme.textPrimary
+                                                elide: Text.ElideRight
+                                            }
+
+                                            UiText {
+                                                visible: fRow.hasSubPath
+                                                width: parent.width
+                                                role: "micro"
+                                                text: fRow.hasSubPath ? fRow.modelData.relDir : ""
+                                                color: Theme.textMuted
+                                                elide: Text.ElideMiddle
+                                            }
                                         }
 
                                         Row {
@@ -1316,7 +1369,7 @@ Item {
                                                         id: gThumb
                                                         anchors.fill: parent
                                                         visible: gCell.showThumb && status === Image.Ready
-                                                        source: gCell.showThumb ? ("file://" + gCell.modelData.path) : ""
+                                                        source: gCell.showThumb ? FilesService.pathToFileUrl(gCell.modelData.path) : ""
                                                         sourceSize: Qt.size(Math.round(fileGridView.thumbPx * win.dpr), Math.round(fileGridView.thumbPx * win.dpr))
                                                         fillMode: Image.PreserveAspectCrop
                                                         asynchronous: true

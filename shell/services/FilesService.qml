@@ -30,6 +30,11 @@ QtObject {
     property var forwardStack: []
 
     property string filterQuery: ""
+    property bool searching: false
+    property var searchResults: []
+    property bool searchTruncated: false
+    property string _searchForQuery: ""
+    readonly property bool isSearchActive: (root.filterQuery || "").trim().length > 0
     property bool showHidden: false
     property string sortBy: "name" // "name" | "size" | "mtime"
     property bool sortDesc: false
@@ -65,19 +70,121 @@ QtObject {
     }
 
     readonly property var filteredItems: {
-        const list = root.items || [];
         const q = (root.filterQuery || "").trim().toLowerCase();
         if (q.length === 0) {
-            return list;
+            return root.items || [];
         }
+        if (root._searchForQuery === q) {
+            return root.searchResults || [];
+        }
+        // Instant local matches while debounced recursive search runs
+        const list = root.items || [];
+        const tokens = q.split(/\s+/);
         const out = [];
         for (let i = 0; i < list.length; ++i) {
             const it = list[i];
-            if (it && it.name && it.name.toLowerCase().indexOf(q) !== -1) {
+            if (!it || !it.name) {
+                continue;
+            }
+            const low = it.name.toLowerCase();
+            let ok = true;
+            for (let t = 0; t < tokens.length; ++t) {
+                if (tokens[t].length > 0 && low.indexOf(tokens[t]) === -1) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) {
                 out.push(it);
             }
         }
         return out;
+    }
+
+    // Debounced recursive search (0% idle CPU; cancels in-flight process on each keystroke)
+    property Timer searchDebounceTimer: Timer {
+        interval: 220
+        repeat: false
+        running: false
+        onTriggered: root._runSearch()
+    }
+
+    property Process searchProc: Process {
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.searching = false;
+                const activeQ = (root.filterQuery || "").trim().toLowerCase();
+                if (activeQ.length === 0) {
+                    return;
+                }
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    if (d.ok && Array.isArray(d.items) && (d.query || "").trim().toLowerCase() === activeQ) {
+                        root.searchResults = d.items;
+                        root.searchTruncated = Boolean(d.truncated);
+                        root._searchForQuery = activeQ;
+                    }
+                } catch (err) {
+                    // Ignore malformed search output
+                }
+            }
+        }
+        onExited: root.searching = false
+    }
+
+    function _runSearch() {
+        const q = (root.filterQuery || "").trim();
+        if (!root.open || q.length === 0 || root.currentPath.length === 0) {
+            if (searchProc.running) {
+                searchProc.running = false;
+            }
+            root.searching = false;
+            root.searchResults = [];
+            root.searchTruncated = false;
+            root._searchForQuery = "";
+            return;
+        }
+        if (searchProc.running) {
+            searchProc.running = false;
+        }
+        const args = [root.toolPath, "search", "--limit", "300"];
+        if (root.showHidden) {
+            args.push("--hidden");
+        }
+        args.push("--", root.currentPath, q);
+        root.searching = true;
+        searchProc.command = args;
+        searchProc.running = true;
+    }
+
+    onFilterQueryChanged: {
+        const q = (root.filterQuery || "").trim();
+        if (q.length === 0) {
+            searchDebounceTimer.stop();
+            if (searchProc.running) {
+                searchProc.running = false;
+            }
+            root.searching = false;
+            root.searchResults = [];
+            root.searchTruncated = false;
+            root._searchForQuery = "";
+        } else {
+            searchDebounceTimer.restart();
+        }
+    }
+
+    onOpenChanged: {
+        if (!root.open) {
+            searchDebounceTimer.stop();
+            if (searchProc.running) {
+                searchProc.running = false;
+            }
+            root.searching = false;
+            root.filterQuery = "";
+            root.searchResults = [];
+            root.searchTruncated = false;
+            root._searchForQuery = "";
+        }
     }
 
     property Timer feedbackHideTimer: Timer {
@@ -616,13 +723,14 @@ QtObject {
         if (listProc.running) {
             listProc.running = false;
         }
-        const args = [root.toolPath, "list", targetDir, "--sort", root.sortBy];
+        const args = [root.toolPath, "list", "--sort", root.sortBy];
         if (root.showHidden) {
             args.push("--hidden");
         }
         if (root.sortDesc) {
             args.push("--desc");
         }
+        args.push("--", targetDir);
         root._silentListRefresh = Boolean(silent);
         if (!silent) {
             root.loading = true;
@@ -690,6 +798,10 @@ QtObject {
     function toggleHidden() {
         root.showHidden = !root.showHidden;
         refresh();
+        if (root.isSearchActive) {
+            root._searchForQuery = "";
+            root._runSearch();
+        }
     }
 
     function setSort(key) {
@@ -981,8 +1093,9 @@ QtObject {
     function cancelTask() {
         if (taskProc.running) {
             taskProc.signal(15);
+        } else {
+            root.taskBusy = false;
         }
-        root.taskBusy = false;
     }
 
     function formatSize(bytes) {
@@ -1002,6 +1115,15 @@ QtObject {
         const hr = d.getHours() < 10 ? ("0" + d.getHours()) : String(d.getHours());
         const mn = d.getMinutes() < 10 ? ("0" + d.getMinutes()) : String(d.getMinutes());
         return day + "/" + mon + " " + hr + ":" + mn;
+    }
+
+    function pathToFileUrl(p) {
+        if (!p || p.length === 0 || !String(p).startsWith("/")) {
+            return "";
+        }
+        return "file://" + String(p).split("/").map(function(seg) {
+            return encodeURIComponent(seg);
+        }).join("/");
     }
 
     function iconForCategory(cat) {
