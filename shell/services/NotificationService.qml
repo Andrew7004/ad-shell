@@ -334,7 +334,11 @@ QtObject {
         } else if (entry.openFilesDir && entry.openFilesDir.length > 0) {
             FilesService.openWindow(entry.openFilesDir);
         } else if (entry.openPath && entry.openPath.length > 0 && entry.openPath.charAt(0) === "/") {
-            Quickshell.execDetached(["xdg-open", entry.openPath]);
+            if (MediaService.isSupportedMediaPath(entry.openPath)) {
+                MediaService.openMedia(entry.openPath, null);
+            } else {
+                Quickshell.execDetached(["xdg-open", entry.openPath]);
+            }
         } else {
             // Invoke live DBus "default" action when still tracked (opens specific tab/chat)
             if (entry.notification && entry.notification.actions) {

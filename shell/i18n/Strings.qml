@@ -88,6 +88,12 @@ QtObject {
     readonly property string filesExecWarnTitle: tr("Executable file", "Archivo ejecutable")
     readonly property string filesExecWarnDesc: tr("For security, scripts and binaries are not executed directly. Open it with the associated app anyway?", "Por seguridad, no se ejecutan scripts ni binarios directamente. ¿Deseás abrirlo igualmente con la app asociada?")
     readonly property string filesExecOpenAnyway: tr("Open anyway", "Abrir igualmente")
+
+    // Built-in Media Viewer (MediaViewerWindow)
+    readonly property string mediaViewerTitle: tr("Gallery", "Galería")
+    readonly property string mediaOpenExternal: tr("Open externally", "Abrir externamente")
+    readonly property string mediaLoadError: tr("Unable to load file", "No se pudo cargar el archivo")
+    readonly property string mediaVideoMissingBackend: tr("Install qt6-multimedia and qt6-multimedia-ffmpeg to play videos natively.", "Instalá qt6-multimedia y qt6-multimedia-ffmpeg para reproducir videos de forma nativa.")
     readonly property string filesEmptyTrashBtn: tr("Empty Trash", "Vaciar papelera")
     readonly property string filesEmptyTrashTitle: tr("Empty Trash", "Vaciar papelera")
     readonly property string filesEmptyTrashDesc: tr("All items in Trash will be permanently deleted.", "Se eliminarán permanentemente todos los elementos en la papelera.")

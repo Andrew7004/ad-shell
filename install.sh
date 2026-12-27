@@ -120,7 +120,8 @@ install_user_config() {
 # 1. Official Arch Linux dependencies
 OFFICIAL_PKGS=(
     umbriel quickshell python
-    qt6-base qt6-declarative qt6-wayland qt6-svg
+    qt6-base qt6-declarative qt6-wayland qt6-svg qt6-imageformats
+    qt6-multimedia qt6-multimedia-ffmpeg ffmpeg
     ttf-ibm-plex
     networkmanager bluez bluez-utils
     pipewire wireplumber pipewire-pulse pipewire-alsa

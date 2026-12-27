@@ -243,6 +243,20 @@ shadow = false
 blur = false
 focus_on_activate = true
 
+[[window_rule]]
+match.app_id = "^org\\.quickshell$"
+match.title = "^(Galería|Gallery)( · .*)?$"
+default_floating = true
+default_floating_size_px = { width = 960, height = 640 }
+default_position = { x = 0, y = 0, anchor = "center" }
+border_width = 0
+outer_border_width = 0
+corner_radius = 14
+title_bar = "off"
+shadow = false
+blur = false
+focus_on_activate = true
+
 # ==============================================================================
 # Layer Rules (UI-only alpha-masked ceramic frost blur)
 # ==============================================================================

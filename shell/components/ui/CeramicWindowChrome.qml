@@ -12,6 +12,7 @@ Rectangle {
     property string iconName: ""
     property bool showMinimize: true
     property bool showMaximize: true
+    property bool frameless: false
     property int bezelPadding: 5
     property int chromeSpacing: 5
     property int titleBarHeight: 32
@@ -23,7 +24,7 @@ Rectangle {
     signal maximizeRequested()
     signal closeRequested()
 
-    radius: 14
+    radius: frameless ? 0 : 14
     color: Theme.windowBezelBg
     antialiasing: true
 
@@ -32,6 +33,7 @@ Rectangle {
     }
 
     CrispBorder {
+        visible: !root.frameless
         radius: root.radius
         borderWidth: Theme.borderWidth
         borderColor: Theme.windowBezelBorder
@@ -41,6 +43,7 @@ Rectangle {
     // Full-width elevated ceramic title pill
     Rectangle {
         id: titlePill
+        visible: !root.frameless
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -244,11 +247,11 @@ Rectangle {
         id: bodySlot
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: titlePill.bottom
+        anchors.top: root.frameless ? parent.top : titlePill.bottom
         anchors.bottom: parent.bottom
-        anchors.leftMargin: root.bezelPadding
-        anchors.rightMargin: root.bezelPadding
-        anchors.topMargin: root.chromeSpacing
-        anchors.bottomMargin: root.bezelPadding
+        anchors.leftMargin: root.frameless ? 0 : root.bezelPadding
+        anchors.rightMargin: root.frameless ? 0 : root.bezelPadding
+        anchors.topMargin: root.frameless ? 0 : root.chromeSpacing
+        anchors.bottomMargin: root.frameless ? 0 : root.bezelPadding
     }
 }
