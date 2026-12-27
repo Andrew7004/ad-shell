@@ -10,7 +10,7 @@ Column {
     id: root
 
     width: parent ? parent.width : 0
-    spacing: 10
+    spacing: Theme.bentoSpacing
 
     Component.onCompleted: SettingsService.refreshSystemInfo(false)
 
@@ -129,10 +129,10 @@ Column {
                 height: 30
                 implicitWidth: copyRow.implicitWidth + 18
                 radius: Theme.radiusControl
-                color: SettingsService.summaryCopied ? Theme.surfaceActive : Theme.surfaceSecondary
+                color: SettingsService.summaryCopied ? Theme.accentSubtle : Theme.surfaceSecondary
                 border.width: Theme.borderWidth
                 border.color: SettingsService.summaryCopied
-                    ? Theme.surfaceActive
+                    ? Theme.accentBorder
                     : (copyMouse.containsMouse ? Theme.borderHover : Theme.railModuleBorder)
 
                 Behavior on border.color {
@@ -160,7 +160,7 @@ Column {
                         anchors.verticalCenter: parent.verticalCenter
                         name: SettingsService.summaryCopied ? "check" : "copy"
                         size: 14
-                        color: SettingsService.summaryCopied ? Theme.textOnActive : Theme.textSecondary
+                        color: SettingsService.summaryCopied ? Theme.accent : Theme.textSecondary
                     }
 
                     UiText {
@@ -168,7 +168,7 @@ Column {
                         role: "caption"
                         font.weight: Font.Medium
                         text: SettingsService.summaryCopied ? Strings.settingsCopied : Strings.settingsCopySpecs
-                        color: SettingsService.summaryCopied ? Theme.textOnActive : Theme.textPrimary
+                        color: SettingsService.summaryCopied ? Theme.accent : Theme.textPrimary
                     }
                 }
 
@@ -189,8 +189,8 @@ Column {
     GridLayout {
         width: parent.width
         columns: 2
-        columnSpacing: 10
-        rowSpacing: 10
+        columnSpacing: Theme.bentoSpacing
+        rowSpacing: Theme.bentoSpacing
 
         Repeater {
             model: [
@@ -249,8 +249,7 @@ Column {
                 implicitHeight: Math.max(96, cardCol.implicitHeight + 24)
                 radius: Theme.bentoCardRadius
                 color: Theme.railModuleBg
-                border.width: Theme.borderWidth
-                border.color: Theme.railModuleBorder
+                border.width: 0
 
                 Behavior on color {
                     ColorAnimation { duration: Theme.animPopoverIn; easing.type: Easing.OutCubic }

@@ -67,6 +67,7 @@ QtObject {
     readonly property string filesCtxRename: tr("Rename", "Renombrar")
     readonly property string filesCtxCopyPath: tr("Copy path", "Copiar ruta")
     readonly property string filesCtxRestore: tr("Restore", "Restaurar")
+    readonly property string filesTrash: tr("Trash", "Papelera")
     readonly property string filesCtxTrash: tr("Move to Trash", "Mover a la papelera")
     readonly property string filesNewFolderTitle: tr("New folder", "Nueva carpeta")
     readonly property string filesNewFolderPlaceholder: tr("Folder name...", "Nombre de la carpeta...")

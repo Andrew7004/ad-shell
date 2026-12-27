@@ -459,7 +459,7 @@ Column {
                         anchors.verticalCenter: parent.verticalCenter
                         height: 4
                         radius: 2
-                        color: Theme.surfaceSecondary
+                        color: Theme.surfaceTrack
 
                         Rectangle {
                             width: Math.round(parent.width * sdrTrack.ratio)

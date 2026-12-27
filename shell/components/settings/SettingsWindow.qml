@@ -281,33 +281,18 @@ Item {
                     anchors.fill: parent
                 }
 
-                // Unified opaque rounded body (sidebar tone + 1px vertical hairline + right panel)
-                Rectangle {
+                // Direct Ceramic Bento two-pane body on windowBezelBg (zero nested outer borders)
+                Row {
                     anchors.fill: parent
-                    radius: Theme.bentoCardRadius
-                    color: Theme.surfacePrimary
-                    border.width: Theme.borderWidth
-                    border.color: Theme.borderHairline
-                    clip: true
+                    spacing: Theme.bentoSpacing
 
-                    Row {
-                        anchors.fill: parent
-                        spacing: 0
-
-                        // ========================================================
-                        // LEFT SIDEBAR (196px)
-                        // ========================================================
-                        Rectangle {
-                            id: sidebarCard
-                            width: 196
-                            height: parent.height
-                            radius: 0
-                            color: Theme.surfaceBase
-                            border.width: 0
-
-                            Behavior on color {
-                                ColorAnimation { duration: Theme.animPopoverIn; easing.type: Easing.OutCubic }
-                            }
+                    // ========================================================
+                    // LEFT SIDEBAR (196px, sits directly on ceramic bezel)
+                    // ========================================================
+                    Item {
+                        id: sidebarCard
+                        width: 196
+                        height: parent.height
 
                         // Global setting search input
                         Rectangle {
@@ -315,9 +300,9 @@ Item {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.top: parent.top
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
-                            anchors.topMargin: 8
+                            anchors.leftMargin: 3
+                            anchors.rightMargin: 3
+                            anchors.topMargin: 2
                             height: 28
                             radius: Theme.bentoRowRadius
                             color: Theme.surfaceSecondary
@@ -450,8 +435,8 @@ Item {
                             anchors.right: parent.right
                             anchors.top: searchBox.bottom
                             anchors.bottom: feedbackPill.top
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
+                            anchors.leftMargin: 3
+                            anchors.rightMargin: 3
                             anchors.topMargin: 10
                             anchors.bottomMargin: 8
 
@@ -573,9 +558,9 @@ Item {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            anchors.bottomMargin: 10
+                            anchors.leftMargin: 5
+                            anchors.rightMargin: 5
+                            anchors.bottomMargin: 4
                             height: 22
                             opacity: SettingsService.feedbackVisible ? 0.0 : 0.85
                             visible: opacity > 0.01
@@ -638,7 +623,9 @@ Item {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            anchors.margins: 8
+                            anchors.leftMargin: 3
+                            anchors.rightMargin: 3
+                            anchors.bottomMargin: 2
                             height: 26
                             radius: Theme.bentoRowRadius
                             color: isError
@@ -708,25 +695,12 @@ Item {
                         }
                     }
 
-                        // Single 1px vertical hairline separating sidebar and content panel
-                        Rectangle {
-                            width: 1
-                            height: parent.height
-                            color: Theme.borderHairline
-                        }
-
-                        // ========================================================
-                        // RIGHT CONTENT PANEL (flex: 1, lazy single-tab Loader + Global Search)
-                        // ========================================================
-                        Column {
-                            width: parent.width - sidebarCard.width - 1
-                            height: parent.height
-                            spacing: Theme.bentoSpacing
-
-                        // Content area: Global Search Results OR Lazy Active Tab with ceramic ScrollBar
-                        Item {
-                            width: parent.width
-                            height: parent.height
+                    // ========================================================
+                    // RIGHT CONTENT PANEL (flex: 1, lazy single-tab Loader + Global Search)
+                    // ========================================================
+                    Item {
+                        width: parent.width - sidebarCard.width - Theme.bentoSpacing
+                        height: parent.height
 
                             // Global Search Results view (shown while searchQuery is non-empty)
                             Rectangle {
@@ -834,16 +808,16 @@ Item {
                                 }
                             }
 
-                            // Scrollable tab container with inner lazy Loader + ceramic ScrollBar
-                            Flickable {
-                                id: tabFlickable
-                                visible: !overlayWindow.isSearching
-                                anchors.fill: parent
-                                readonly property bool needsScroll: contentHeight > height + 2
-                                contentWidth: width - (needsScroll ? 10 : 0)
-                                contentHeight: activeTabLoader.implicitHeight + 6
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
+                                // Scrollable tab container with inner lazy Loader + ceramic ScrollBar
+                                Flickable {
+                                    id: tabFlickable
+                                    visible: !overlayWindow.isSearching
+                                    anchors.fill: parent
+                                    readonly property bool needsScroll: contentHeight > height + 2
+                                    contentWidth: width - (needsScroll ? 10 : 0)
+                                    contentHeight: activeTabLoader.implicitHeight + 2
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
 
                                 onContentHeightChanged: {
                                     if (contentY > Math.max(0, contentHeight - height)) {
@@ -919,9 +893,9 @@ Item {
                                     visible: opacity > 0.01
                                     opacity: 0.0
                                     radius: Theme.radiusControl
-                                    color: Qt.rgba(Theme.stateTint.r, Theme.stateTint.g, Theme.stateTint.b, 0.14)
+                                    color: Theme.accentSubtle
                                     border.width: 1
-                                    border.color: Theme.surfaceActive
+                                    border.color: Theme.accentBorder
                                     z: 20
 
                                     SequentialAnimation {
@@ -955,15 +929,15 @@ Item {
                                 gradient: Gradient {
                                     GradientStop {
                                         position: 0.0
-                                        color: Qt.rgba(Theme.railBg.r, Theme.railBg.g, Theme.railBg.b, 0.94)
+                                        color: Qt.rgba(Theme.surfaceBase.r, Theme.surfaceBase.g, Theme.surfaceBase.b, 0.94)
                                     }
                                     GradientStop {
                                         position: 0.5
-                                        color: Qt.rgba(Theme.railBg.r, Theme.railBg.g, Theme.railBg.b, 0.48)
+                                        color: Qt.rgba(Theme.surfaceBase.r, Theme.surfaceBase.g, Theme.surfaceBase.b, 0.48)
                                     }
                                     GradientStop {
                                         position: 1.0
-                                        color: Qt.rgba(Theme.railBg.r, Theme.railBg.g, Theme.railBg.b, 0.0)
+                                        color: Qt.rgba(Theme.surfaceBase.r, Theme.surfaceBase.g, Theme.surfaceBase.b, 0.0)
                                     }
                                 }
                             }
@@ -981,20 +955,18 @@ Item {
                                 gradient: Gradient {
                                     GradientStop {
                                         position: 0.0
-                                        color: Qt.rgba(Theme.surfacePrimary.r, Theme.surfacePrimary.g, Theme.surfacePrimary.b, 0.0)
+                                        color: Qt.rgba(Theme.surfaceBase.r, Theme.surfaceBase.g, Theme.surfaceBase.b, 0.0)
                                     }
                                     GradientStop {
                                         position: 0.5
-                                        color: Qt.rgba(Theme.surfacePrimary.r, Theme.surfacePrimary.g, Theme.surfacePrimary.b, 0.48)
+                                        color: Qt.rgba(Theme.surfaceBase.r, Theme.surfaceBase.g, Theme.surfaceBase.b, 0.48)
                                     }
                                     GradientStop {
                                         position: 1.0
-                                        color: Qt.rgba(Theme.surfacePrimary.r, Theme.surfacePrimary.g, Theme.surfacePrimary.b, 0.94)
+                                        color: Qt.rgba(Theme.surfaceBase.r, Theme.surfaceBase.g, Theme.surfaceBase.b, 0.94)
                                     }
                                 }
                             }
-                        }
-                    }
                     }
                 }
             }

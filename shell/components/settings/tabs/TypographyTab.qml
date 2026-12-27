@@ -99,7 +99,7 @@ Column {
                         activeSurface: root.showAllUiFonts
                     }
                     border.width: Theme.borderWidth
-                    border.color: root.showAllUiFonts ? Theme.surfaceActive : Theme.railModuleBorder
+                    border.color: root.showAllUiFonts ? Theme.borderActive : Theme.railModuleBorder
 
                     Row {
                         id: allUiRow
@@ -161,7 +161,7 @@ Column {
                             activeSurface: active
                         }
                         border.width: Theme.borderWidth
-                        border.color: active ? Theme.surfaceActive : Theme.railModuleBorder
+                        border.color: active ? Theme.borderActive : Theme.railModuleBorder
 
                         UiText {
                             id: uiChipTxt
@@ -315,7 +315,7 @@ Column {
                         activeSurface: root.showAllMonoFonts
                     }
                     border.width: Theme.borderWidth
-                    border.color: root.showAllMonoFonts ? Theme.surfaceActive : Theme.railModuleBorder
+                    border.color: root.showAllMonoFonts ? Theme.borderActive : Theme.railModuleBorder
 
                     Row {
                         id: allMonoRow
@@ -376,7 +376,7 @@ Column {
                             activeSurface: active
                         }
                         border.width: Theme.borderWidth
-                        border.color: active ? Theme.surfaceActive : Theme.railModuleBorder
+                        border.color: active ? Theme.borderActive : Theme.railModuleBorder
 
                         UiText {
                             id: monoChipTxt

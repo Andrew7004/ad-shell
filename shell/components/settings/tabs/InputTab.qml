@@ -244,7 +244,7 @@ Column {
                             activeSurface: isPrimary
                         }
                         border.width: Theme.borderWidth
-                        border.color: isPrimary ? Theme.surfaceActive : Theme.railModuleBorder
+                        border.color: isPrimary ? Theme.borderActive : Theme.railModuleBorder
 
                         Row {
                             id: layChipRow
@@ -318,7 +318,7 @@ Column {
                         activeSurface: root.showAddLayout
                     }
                     border.width: Theme.borderWidth
-                    border.color: root.showAddLayout ? Theme.surfaceActive : Theme.railModuleBorder
+                    border.color: root.showAddLayout ? Theme.borderActive : Theme.railModuleBorder
 
                     UiText {
                         id: addTxt
@@ -555,13 +555,13 @@ Column {
                         anchors.verticalCenter: parent.verticalCenter
                         height: 4
                         radius: 2
-                        color: Theme.surfaceSecondary
+                        color: Theme.surfaceTrack
 
                         Rectangle {
                             width: Math.round(parent.width * delayTrack.ratio)
                             height: parent.height
                             radius: 2
-                            color: Theme.surfaceActive
+                            color: Theme.accent
 
                             Behavior on width {
                                 enabled: !delayMouse.pressed && Theme.motionEnabled
@@ -597,7 +597,7 @@ Column {
                         Rectangle {
                             anchors.fill: parent
                             radius: 5
-                            color: Theme.surfaceActive
+                            color: Theme.accent
                             transformOrigin: Item.Center
                             scale: Theme.motionEnabled
                                 ? (delayMouse.pressed ? 1.32 : (delayMouse.containsMouse ? 1.18 : 1.0))
@@ -669,13 +669,13 @@ Column {
                         anchors.verticalCenter: parent.verticalCenter
                         height: 4
                         radius: 2
-                        color: Theme.surfaceSecondary
+                        color: Theme.surfaceTrack
 
                         Rectangle {
                             width: Math.round(parent.width * rateTrack.ratio)
                             height: parent.height
                             radius: 2
-                            color: Theme.surfaceActive
+                            color: Theme.accent
 
                             Behavior on width {
                                 enabled: !rateMouse.pressed && Theme.motionEnabled
@@ -711,7 +711,7 @@ Column {
                         Rectangle {
                             anchors.fill: parent
                             radius: 5
-                            color: Theme.surfaceActive
+                            color: Theme.accent
                             transformOrigin: Item.Center
                             scale: Theme.motionEnabled
                                 ? (rateMouse.pressed ? 1.32 : (rateMouse.containsMouse ? 1.18 : 1.0))
@@ -839,13 +839,13 @@ Column {
                         anchors.verticalCenter: parent.verticalCenter
                         height: 4
                         radius: 2
-                        color: Theme.surfaceSecondary
+                        color: Theme.surfaceTrack
 
                         Rectangle {
                             width: Math.round(parent.width * sensTrack.ratio)
                             height: parent.height
                             radius: 2
-                            color: Theme.surfaceActive
+                            color: Theme.accent
 
                             Behavior on width {
                                 enabled: !sensMouse.pressed && Theme.motionEnabled
@@ -881,7 +881,7 @@ Column {
                         Rectangle {
                             anchors.fill: parent
                             radius: 5
-                            color: Theme.surfaceActive
+                            color: Theme.accent
                             transformOrigin: Item.Center
                             scale: Theme.motionEnabled
                                 ? (sensMouse.pressed ? 1.32 : (sensMouse.containsMouse ? 1.18 : 1.0))

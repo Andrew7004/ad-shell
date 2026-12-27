@@ -402,8 +402,8 @@ Column {
                     height: 26
                     radius: Theme.bentoRowRadius
                     color: Theme.surfaceSecondary
-                    border.width: Theme.borderWidth
-                    border.color: kbSearchInput.activeFocus ? Theme.surfaceActive : Theme.railModuleBorder
+                    border.width: kbSearchInput.activeFocus ? 1.5 : Theme.borderWidth
+                    border.color: kbSearchInput.activeFocus ? Theme.accent : Theme.railModuleBorder
 
                     UiText {
                         visible: kbSearchInput.text.length === 0
@@ -450,7 +450,7 @@ Column {
             border.width: Theme.borderWidth
             border.color: root.conflictAction.length > 0
                 ? Theme.dangerBorder
-                : (SettingsService.recordingKeybind ? Theme.surfaceActive : Theme.railModuleBorder)
+                : (SettingsService.recordingKeybind ? Theme.accent : Theme.railModuleBorder)
             opacity: root.editorOpen ? 1.0 : 0.0
 
             property real animY: 0
@@ -493,7 +493,7 @@ Column {
                     border.width: Theme.borderWidth
                     border.color: root.conflictAction.length > 0
                         ? Theme.dangerBorder
-                        : (SettingsService.recordingKeybind ? Theme.surfaceActive : Theme.borderFrosted)
+                        : (SettingsService.recordingKeybind ? Theme.accent : Theme.borderFrosted)
 
                     MouseArea {
                         anchors.fill: parent
@@ -519,9 +519,9 @@ Column {
                                 height: 22
                                 implicitWidth: heldTxt.implicitWidth + 10
                                 radius: 5
-                                color: Theme.surfaceActive
+                                color: Theme.accentSubtle
                                 border.width: Theme.borderWidth
-                                border.color: Theme.surfaceActive
+                                border.color: Theme.accentBorder
 
                                 UiText {
                                     id: heldTxt
@@ -529,7 +529,7 @@ Column {
                                     role: "micro"
                                     font.weight: Font.DemiBold
                                     text: modelData
-                                    color: Theme.textOnActive
+                                    color: Theme.accent
                                 }
                             }
                         }

@@ -75,7 +75,7 @@ Item {
             readonly property var breadcrumbs: {
                 const p = FilesService.currentPath || "/";
                 if (FilesService.isTrash) {
-                    return [{ label: "Papelera", path: p }];
+                    return [{ label: Strings.filesTrash, path: p }];
                 }
                 if (p === "/") return [{ label: "/", path: "/" }];
                 const parts = p.split("/").filter(function(seg) { return seg.length > 0; });
@@ -408,29 +408,18 @@ Item {
                     onMaximizeRequested: Quickshell.execDetached(["umbriel", "msg", "window-toggle-maximize"])
                     onCloseRequested: FilesService.closeWindow()
 
-                    // Unified opaque rounded window body (sidebar + 1px hairline + right panel)
-                    Rectangle {
+                    // Direct Ceramic Bento two-pane body on windowBezelBg (zero corner clipping or duplicate borders)
+                    Row {
                         anchors.fill: parent
-                        radius: Theme.bentoCardRadius
-                        color: Theme.surfacePrimary
-                        border.width: Theme.borderWidth
-                        border.color: Theme.borderHairline
-                        clip: true
+                        spacing: Theme.bentoSpacing
 
-                        Row {
-                            anchors.fill: parent
-                            spacing: 0
-
-                            // ====================================================
-                            // LEFT SIDEBAR (196px): Places, Devices, Feedback Pill
-                            // ====================================================
-                            Rectangle {
-                                id: sidebarCard
-                                width: 196
-                                height: parent.height
-                                radius: 0
-                                color: Theme.surfaceBase
-                                border.width: 0
+                        // ====================================================
+                        // LEFT SIDEBAR (196px): Places, Devices, Feedback Pill
+                        // ====================================================
+                        Item {
+                            id: sidebarCard
+                            width: 196
+                            height: parent.height
 
                             // Places & Devices scrollable list
                             Flickable {
@@ -438,9 +427,9 @@ Item {
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.bottom: feedbackSlot.top
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                anchors.topMargin: 8
+                                anchors.leftMargin: 3
+                                anchors.rightMargin: 3
+                                anchors.topMargin: 2
                                 anchors.bottomMargin: 6
                                 contentWidth: width
                                 contentHeight: sideCol.implicitHeight
@@ -566,6 +555,20 @@ Item {
                                             height: 30
                                             radius: Theme.bentoRowRadius
                                             color: active ? Theme.surfaceActive : "transparent"
+                                            border.width: active ? Theme.borderWidth : 0
+                                            border.color: Theme.borderActive
+
+                                            // Surgical 3px Coral active indicator bar
+                                            Rectangle {
+                                                visible: devRow.active
+                                                anchors.left: parent.left
+                                                anchors.leftMargin: 2
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 3
+                                                height: 16
+                                                radius: 1.5
+                                                color: Theme.accent
+                                            }
 
                                             StateOverlay {
                                                 hovered: devMouse.containsMouse
@@ -575,7 +578,7 @@ Item {
 
                                             Row {
                                                 anchors.left: parent.left
-                                                anchors.leftMargin: 8
+                                                anchors.leftMargin: 9
                                                 anchors.right: parent.right
                                                 anchors.rightMargin: 8
                                                 anchors.verticalCenter: parent.verticalCenter
@@ -585,7 +588,7 @@ Item {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     name: "hard-drive"
                                                     size: 14
-                                                    color: devRow.active ? Theme.textOnActive : Theme.textSecondary
+                                                    color: devRow.active ? Theme.accent : Theme.textSecondary
                                                 }
 
                                                 UiText {
@@ -594,7 +597,7 @@ Item {
                                                     role: "body"
                                                     font.weight: devRow.active ? Font.DemiBold : Font.Medium
                                                     text: devRow.modelData ? devRow.modelData.label : ""
-                                                    color: devRow.active ? Theme.textOnActive : Theme.textPrimary
+                                                    color: Theme.textPrimary
                                                     elide: Text.ElideRight
                                                 }
                                             }
@@ -622,7 +625,9 @@ Item {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
-                                anchors.margins: 8
+                                anchors.leftMargin: 3
+                                anchors.rightMargin: 3
+                                anchors.bottomMargin: 2
                                 height: 26
 
                                 Rectangle {
@@ -659,19 +664,19 @@ Item {
                             }
                         }
 
-                            // Single 1px vertical hairline separating sidebar and right panel
-                            Rectangle {
-                                width: 1
-                                height: parent.height
-                                color: Theme.borderHairline
-                            }
+                        // ====================================================
+                        // RIGHT PANEL: Elevated rounded card (Toolbar + Content + Status)
+                        // ====================================================
+                        Rectangle {
+                            width: parent.width - sidebarCard.width - Theme.bentoSpacing
+                            height: parent.height
+                            radius: Theme.bentoCardRadius
+                            color: Theme.railModuleBg
+                            border.width: Theme.borderWidth
+                            border.color: Theme.borderHairline
 
-                            // ====================================================
-                            // RIGHT PANEL: Toolbar (40px) + Content + Integrated Status (30px)
-                            // ====================================================
                             Column {
-                                width: parent.width - sidebarCard.width - 1
-                                height: parent.height
+                                anchors.fill: parent
                                 spacing: 0
 
                                 // 40px Toolbar (integrated top band with 1px bottom hairline)
@@ -915,9 +920,11 @@ Item {
                                     // Toggle hidden files
                                     Rectangle {
                                         width: 26; height: 26; radius: Theme.bentoRowRadius
-                                        color: FilesService.showHidden ? Theme.surfaceActive : "transparent"
+                                        color: FilesService.showHidden ? Theme.accentSubtle : "transparent"
+                                        border.width: FilesService.showHidden ? Theme.borderWidth : 0
+                                        border.color: Theme.accentBorder
                                         StateOverlay { hovered: hidM.containsMouse; pressed: hidM.pressed; activeSurface: FilesService.showHidden }
-                                        Icon { anchors.centerIn: parent; name: FilesService.showHidden ? "eye" : "eye-off"; size: 14; color: FilesService.showHidden ? Theme.textOnActive : Theme.textSecondary }
+                                        Icon { anchors.centerIn: parent; name: FilesService.showHidden ? "eye" : "eye-off"; size: 14; color: FilesService.showHidden ? Theme.accent : Theme.textSecondary }
                                         MouseArea { id: hidM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: FilesService.toggleHidden() }
                                     }
 
@@ -1087,14 +1094,16 @@ Item {
                                                 height: 18
                                                 width: archBadgeTxt.implicitWidth + 10
                                                 radius: 4
-                                                color: fRow.selected ? Theme.stateTint : Theme.surfaceSecondary
+                                                color: fRow.selected ? Theme.accentSubtle : Theme.surfaceSecondary
+                                                border.width: fRow.selected ? Theme.borderWidth : 0
+                                                border.color: Theme.accentBorder
 
                                                 UiText {
                                                     id: archBadgeTxt
                                                     anchors.centerIn: parent
                                                     role: "micro"
                                                     text: Strings.filesArchiveBadge
-                                                    color: fRow.selected ? Theme.textOnActiveMuted : Theme.textMuted
+                                                    color: fRow.selected ? Theme.accent : Theme.textMuted
                                                 }
                                             }
 

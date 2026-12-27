@@ -43,7 +43,7 @@ Column {
                 color: Theme.surfaceSecondary
                 border.width: !Theme.isDark ? 2 : Theme.borderWidth
                 border.color: !Theme.isDark
-                    ? Theme.surfaceActive
+                    ? Theme.accent
                     : (lightCardMouse.containsMouse ? Theme.borderHover : Theme.railModuleBorder)
 
                 Behavior on border.color {
@@ -130,7 +130,7 @@ Column {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             role: "micro"
-                            text: "#F8F9FA"
+                            text: "#F7F7F7"
                             color: Theme.textMuted
                         }
                     }
@@ -154,7 +154,7 @@ Column {
                 color: Theme.surfaceSecondary
                 border.width: Theme.isDark ? 2 : Theme.borderWidth
                 border.color: Theme.isDark
-                    ? Theme.surfaceActive
+                    ? Theme.accent
                     : (darkCardMouse.containsMouse ? Theme.borderHover : Theme.railModuleBorder)
 
                 Behavior on border.color {
@@ -241,7 +241,7 @@ Column {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             role: "micro"
-                            text: "#212529"
+                            text: "#141414"
                             color: Theme.textMuted
                         }
                     }
@@ -331,7 +331,7 @@ Column {
                             activeSurface: active
                         }
                         border.width: Theme.borderWidth
-                        border.color: active ? Theme.surfaceActive : Theme.railModuleBorder
+                        border.color: active ? Theme.borderActive : Theme.railModuleBorder
 
                         UiText {
                             id: gtkChipTxt
@@ -393,7 +393,7 @@ Column {
                             activeSurface: active
                         }
                         border.width: Theme.borderWidth
-                        border.color: active ? Theme.surfaceActive : Theme.railModuleBorder
+                        border.color: active ? Theme.borderActive : Theme.railModuleBorder
 
                         UiText {
                             id: curChipTxt
@@ -537,7 +537,7 @@ Column {
                     tabular: true
                     text: {
                         const qtInfo = (SettingsService.qt6ctInstalled && SettingsService.qtSyncEnabled)
-                            ? ("Qt " + SettingsService.qtStyle + " (" + (Theme.isDark ? "Oscuro" : "Claro") + ")")
+                            ? ("Qt " + SettingsService.qtStyle + " (" + (Theme.isDark ? Strings.themeDark : Strings.themeLight) + ")")
                             : Strings.settingsQtInactive;
                         return SettingsService.cursorPack + " " + SettingsService.cursorSize + " px · " + qtInfo;
                     }
