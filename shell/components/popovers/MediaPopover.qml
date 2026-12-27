@@ -331,6 +331,7 @@ Loader {
                                         id: popTitleLead
                                         role: "title"
                                         font.weight: Font.DemiBold
+                                        renderType: popTitleViewport.shouldScroll ? Text.QtRendering : Theme.fontRenderType
                                         text: MprisService.displayTitle || Strings.mediaPlayerNoTrack
                                         color: Theme.textPrimary
                                     }
@@ -339,8 +340,38 @@ Loader {
                                         visible: popTitleViewport.shouldScroll
                                         role: "title"
                                         font.weight: Font.DemiBold
+                                        renderType: Text.QtRendering
                                         text: MprisService.displayTitle || Strings.mediaPlayerNoTrack
                                         color: Theme.textPrimary
+                                    }
+                                }
+
+                                // Subtle edge fades matching BentoCard surface
+                                Rectangle {
+                                    visible: popTitleTrack.scrollX < -1
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: 6
+                                    z: 2
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0; color: Theme.surfaceCard }
+                                        GradientStop { position: 1.0; color: "transparent" }
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: popTitleViewport.textW > popTitleViewport.width
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: 8
+                                    z: 2
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0; color: "transparent" }
+                                        GradientStop { position: 1.0; color: Theme.surfaceCard }
                                     }
                                 }
                             }

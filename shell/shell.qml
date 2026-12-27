@@ -8,6 +8,9 @@ import "components/files"
 import "components/media"
 
 ShellRoot {
+    // Ensure idle/power monitors and auto-theme schedule stay instantiated for the full session
+    readonly property var _powerServiceAnchor: PowerService
+
     IpcHandler {
         target: "launcher"
 

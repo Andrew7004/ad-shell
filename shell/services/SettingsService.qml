@@ -28,7 +28,8 @@ QtObject {
     readonly property string umbrielConfigPath: (Quickshell.env("HOME") || "") + "/.config/umbriel/config.toml"
 
     // Phase 1 persisted settings (defaults preserve existing kj-shell behavior)
-    property string motionLevel: "spring" // "spring" | "reduced" | "off"
+    property string motionLevel: "spring" // legacy derived field
+    property real animationSpeed: 1.0     // 1.6 (Slow) .. 1.0 (Normal) .. 0.6 (Fast) .. 0.0 (Instant)
     property string gtkTheme: "Adwaita"
     property string cursorPack: "Adwaita"
     property int cursorSize: 24
@@ -60,6 +61,16 @@ QtObject {
     property real soundVolume: 0.60
     property bool soundCapture: true
     property bool soundNotifications: true
+
+    // Persisted power / idle management & auto-theme schedule
+    property int powerScreenOffMin: 0         // 0 = Never | 2 | 5 | 10 | 15 | 30
+    property int powerLockMin: 0              // 0 = Never | 2 | 5 | 10 | 15 | 30
+    property int powerSuspendMin: 0           // 0 = Never | 10 | 15 | 30 | 60
+    property bool powerLockBeforeSuspend: true
+    property bool powerRespectInhibitors: true
+    property bool autoThemeEnabled: false
+    property int autoThemeLightHour: 7        // 0..23
+    property int autoThemeDarkHour: 20        // 0..23
 
     // Reactive save status for sidebar footer: "saved" | "saving" | "applied"
     property string saveState: "saved"
@@ -237,7 +248,7 @@ QtObject {
     }
 
     function applyMotionToTheme() {
-        Theme.setMotionLevel(root.motionLevel);
+        Theme.setAnimationSpeed(root.animationSpeed);
     }
 
     function applyTypographyToTheme() {
@@ -291,13 +302,25 @@ QtObject {
         scheduleSave();
     }
 
-    function setMotionLevel(level) {
-        if (level !== "spring" && level !== "reduced" && level !== "off") {
+    function setAnimationSpeed(scaleVal) {
+        const clamped = Math.max(0.0, Math.min(2.0, Math.round(Number(scaleVal) * 100) / 100));
+        if (isNaN(clamped) || clamped === animationSpeed) {
             return;
         }
-        motionLevel = level;
+        animationSpeed = clamped;
+        motionLevel = clamped <= 0.01 ? "off" : (clamped <= 0.65 ? "reduced" : "spring");
         applyMotionToTheme();
         scheduleSave();
+    }
+
+    function setMotionLevel(level) {
+        if (level === "off") {
+            setAnimationSpeed(0.0);
+        } else if (level === "reduced") {
+            setAnimationSpeed(0.6);
+        } else if (level === "spring") {
+            setAnimationSpeed(1.0);
+        }
     }
 
     function setGtkTheme(themeName) {
@@ -499,6 +522,56 @@ QtObject {
         scheduleSave();
     }
 
+    function setPowerScreenOffMin(mins) {
+        const v = Math.max(0, Math.min(120, Math.round(Number(mins) || 0)));
+        if (v === powerScreenOffMin) return;
+        powerScreenOffMin = v;
+        scheduleSave();
+    }
+
+    function setPowerLockMin(mins) {
+        const v = Math.max(0, Math.min(120, Math.round(Number(mins) || 0)));
+        if (v === powerLockMin) return;
+        powerLockMin = v;
+        scheduleSave();
+    }
+
+    function setPowerSuspendMin(mins) {
+        const v = Math.max(0, Math.min(240, Math.round(Number(mins) || 0)));
+        if (v === powerSuspendMin) return;
+        powerSuspendMin = v;
+        scheduleSave();
+    }
+
+    function setPowerLockBeforeSuspend(enabled) {
+        powerLockBeforeSuspend = Boolean(enabled);
+        scheduleSave();
+    }
+
+    function setPowerRespectInhibitors(enabled) {
+        powerRespectInhibitors = Boolean(enabled);
+        scheduleSave();
+    }
+
+    function setAutoThemeEnabled(enabled) {
+        autoThemeEnabled = Boolean(enabled);
+        scheduleSave();
+    }
+
+    function setAutoThemeLightHour(hour) {
+        const h = ((Math.round(Number(hour)) % 24) + 24) % 24;
+        if (h === autoThemeLightHour) return;
+        autoThemeLightHour = h;
+        scheduleSave();
+    }
+
+    function setAutoThemeDarkHour(hour) {
+        const h = ((Math.round(Number(hour)) % 24) + 24) % 24;
+        if (h === autoThemeDarkHour) return;
+        autoThemeDarkHour = h;
+        scheduleSave();
+    }
+
     function resetTypography() {
         uiFont = "IBM Plex Sans";
         monoFont = "JetBrains Mono";
@@ -520,6 +593,7 @@ QtObject {
         return JSON.stringify({
             theme: Theme.mode,
             motionLevel: root.motionLevel,
+            animationSpeed: root.animationSpeed,
             gtkTheme: root.gtkTheme,
             cursorPack: root.cursorPack,
             cursorSize: root.cursorSize,
@@ -546,7 +620,15 @@ QtObject {
             systemSoundsEnabled: root.systemSoundsEnabled,
             soundVolume: root.soundVolume,
             soundCapture: root.soundCapture,
-            soundNotifications: root.soundNotifications
+            soundNotifications: root.soundNotifications,
+            powerScreenOffMin: root.powerScreenOffMin,
+            powerLockMin: root.powerLockMin,
+            powerSuspendMin: root.powerSuspendMin,
+            powerLockBeforeSuspend: root.powerLockBeforeSuspend,
+            powerRespectInhibitors: root.powerRespectInhibitors,
+            autoThemeEnabled: root.autoThemeEnabled,
+            autoThemeLightHour: root.autoThemeLightHour,
+            autoThemeDarkHour: root.autoThemeDarkHour
         }, null, 2) + "\n";
     }
 
@@ -614,8 +696,13 @@ QtObject {
             if (d.theme === "light" || d.theme === "dark") {
                 Theme.setMode(d.theme);
             }
-            if (d.motionLevel === "spring" || d.motionLevel === "reduced" || d.motionLevel === "off") {
+            if (typeof d.animationSpeed === "number" && d.animationSpeed >= 0.0 && d.animationSpeed <= 2.0) {
+                animationSpeed = Math.round(d.animationSpeed * 100) / 100;
+                motionLevel = animationSpeed <= 0.01 ? "off" : (animationSpeed <= 0.65 ? "reduced" : "spring");
+                applyMotionToTheme();
+            } else if (d.motionLevel === "spring" || d.motionLevel === "reduced" || d.motionLevel === "off") {
                 motionLevel = d.motionLevel;
+                animationSpeed = d.motionLevel === "off" ? 0.0 : (d.motionLevel === "reduced" ? 0.6 : 1.0);
                 applyMotionToTheme();
             }
             if (typeof d.gtkTheme === "string" && d.gtkTheme.trim().length > 0) {
@@ -713,6 +800,30 @@ QtObject {
             }
             if (d.qtStyle === "Fusion" || d.qtStyle === "Breeze") {
                 qtStyle = d.qtStyle;
+            }
+            if (typeof d.powerScreenOffMin === "number" && d.powerScreenOffMin >= 0 && d.powerScreenOffMin <= 120) {
+                powerScreenOffMin = Math.round(d.powerScreenOffMin);
+            }
+            if (typeof d.powerLockMin === "number" && d.powerLockMin >= 0 && d.powerLockMin <= 120) {
+                powerLockMin = Math.round(d.powerLockMin);
+            }
+            if (typeof d.powerSuspendMin === "number" && d.powerSuspendMin >= 0 && d.powerSuspendMin <= 240) {
+                powerSuspendMin = Math.round(d.powerSuspendMin);
+            }
+            if (typeof d.powerLockBeforeSuspend === "boolean") {
+                powerLockBeforeSuspend = d.powerLockBeforeSuspend;
+            }
+            if (typeof d.powerRespectInhibitors === "boolean") {
+                powerRespectInhibitors = d.powerRespectInhibitors;
+            }
+            if (typeof d.autoThemeEnabled === "boolean") {
+                autoThemeEnabled = d.autoThemeEnabled;
+            }
+            if (typeof d.autoThemeLightHour === "number" && d.autoThemeLightHour >= 0 && d.autoThemeLightHour <= 23) {
+                autoThemeLightHour = Math.round(d.autoThemeLightHour);
+            }
+            if (typeof d.autoThemeDarkHour === "number" && d.autoThemeDarkHour >= 0 && d.autoThemeDarkHour <= 23) {
+                autoThemeDarkHour = Math.round(d.autoThemeDarkHour);
             }
             applyTypographyToTheme();
         } catch (err) {

@@ -280,14 +280,26 @@ QtObject {
     readonly property int authCardWidth: 380
     readonly property int borderWidth: 1
 
-    // Motion tokens (macOS Sequoia subtle spring profile calibrated for 180Hz, 0 idle cost)
-    property string motionLevel: "spring" // "spring" | "reduced" | "off"
-    readonly property bool motionEnabled: motionLevel !== "off"
-    readonly property real motionScale: motionLevel === "off" ? 0.0 : (motionLevel === "reduced" ? 0.5 : 1.0)
+    // Motion tokens (calibrated for high-refresh Wayland displays; 0 idle cost)
+    // Scale multiplier: 1.6 (Slow) -> 1.25 (Relaxed) -> 1.0 (Normal) -> 0.6 (Fast) -> 0.0 (Instant)
+    property real motionScale: 1.0
+    readonly property string motionLevel: motionScale <= 0.01 ? "off" : (motionScale <= 0.65 ? "reduced" : "spring")
+    readonly property bool motionEnabled: motionScale > 0.01
+
+    function setAnimationSpeed(scaleVal) {
+        const clamped = Math.max(0.0, Math.min(2.0, Number(scaleVal)));
+        if (!isNaN(clamped)) {
+            motionScale = clamped;
+        }
+    }
 
     function setMotionLevel(level) {
-        if (level === "spring" || level === "reduced" || level === "off") {
-            motionLevel = level;
+        if (level === "off") {
+            motionScale = 0.0;
+        } else if (level === "reduced") {
+            motionScale = 0.6;
+        } else if (level === "spring") {
+            motionScale = 1.0;
         }
     }
 
@@ -299,21 +311,21 @@ QtObject {
     readonly property int animOsd: Math.round(140 * motionScale)
     readonly property int animDrawerIn: Math.round(260 * motionScale)
     readonly property int animDrawerOut: Math.round(140 * motionScale)
-    readonly property int animViewPush: motionLevel === "off" ? 0 : (motionLevel === "reduced" ? 110 : 200)
-    readonly property int animViewPop: motionLevel === "off" ? 0 : (motionLevel === "reduced" ? 100 : 170)
-    readonly property int animTabSwitch: motionLevel === "off" ? 0 : (motionLevel === "reduced" ? 95 : 150)
-    readonly property int animInlineSwap: motionLevel === "off" ? 0 : (motionLevel === "reduced" ? 90 : 145)
-    readonly property int animPillSlide: motionLevel === "off" ? 0 : (motionLevel === "reduced" ? 100 : 175)
-    readonly property int animPress: motionLevel === "off" ? 0 : (motionLevel === "reduced" ? 60 : 85)
-    readonly property int animThumb: motionLevel === "off" ? 0 : (motionLevel === "reduced" ? 80 : 120)
-    readonly property real pressScaleButton: motionLevel === "off" ? 1.0 : 0.975
-    readonly property real pressScaleCard: motionLevel === "off" ? 1.0 : 0.988
-    readonly property int animPushDistance: motionLevel === "spring" ? 24 : 0
-    readonly property int animDepthRetreat: motionLevel === "spring" ? 14 : 0
-    readonly property int animTabSlide: motionLevel === "spring" ? 10 : 0
-    readonly property int animSpringEasing: motionLevel === "spring" ? Easing.OutBack : Easing.OutCubic
-    readonly property real animSpringOvershoot: motionLevel === "spring" ? 0.65 : 0.0
-    readonly property real animDrawerOvershoot: motionLevel === "spring" ? 0.9 : 0.0
+    readonly property int animViewPush: Math.round(200 * motionScale)
+    readonly property int animViewPop: Math.round(170 * motionScale)
+    readonly property int animTabSwitch: Math.round(150 * motionScale)
+    readonly property int animInlineSwap: Math.round(145 * motionScale)
+    readonly property int animPillSlide: Math.round(175 * motionScale)
+    readonly property int animPress: Math.round(85 * motionScale)
+    readonly property int animThumb: Math.round(120 * motionScale)
+    readonly property real pressScaleButton: motionEnabled ? 0.975 : 1.0
+    readonly property real pressScaleCard: motionEnabled ? 0.988 : 1.0
+    readonly property int animPushDistance: motionEnabled ? 24 : 0
+    readonly property int animDepthRetreat: motionEnabled ? 14 : 0
+    readonly property int animTabSlide: motionEnabled ? 10 : 0
+    readonly property int animSpringEasing: motionEnabled ? Easing.OutBack : Easing.OutCubic
+    readonly property real animSpringOvershoot: motionEnabled ? 0.65 : 0.0
+    readonly property real animDrawerOvershoot: motionEnabled ? 0.9 : 0.0
     readonly property real animBlurOpacityFloor: 0.42
 
     // Formal typography scale (reactive via SettingsService, integer-rounded for crisp 1:1 QHD)

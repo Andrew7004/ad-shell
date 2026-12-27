@@ -257,23 +257,276 @@ Column {
             }
         }
 
-        // Motion level segmented control
+        // Automatic Light / Dark theme by time of day
+        SettingsRow {
+            objectName: "app-auto-theme"
+            showDivider: true
+            title: Strings.settingsAutoThemeLabel
+            description: Strings.settingsAutoThemeDesc
+
+            KjSwitch {
+                checked: SettingsService.autoThemeEnabled
+                onToggled: function(val) { SettingsService.setAutoThemeEnabled(val); }
+            }
+        }
+
+        // Schedule hours (Light start / Dark start) — visible only when auto-theme is enabled
+        RowLayout {
+            visible: SettingsService.autoThemeEnabled
+            width: parent.width
+            spacing: Theme.space2
+
+            // Light from stepper
+            Rectangle {
+                Layout.fillWidth: true
+                height: 36
+                radius: Theme.radiusControl
+                color: Theme.surfaceSecondary
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "sun"
+                        size: 13
+                        color: Theme.accent
+                    }
+
+                    UiText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "caption"
+                        text: Strings.settingsAutoThemeLightAt
+                        color: Theme.textSecondary
+                    }
+                }
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+
+                    Rectangle {
+                        width: 24; height: 24; radius: 6; color: Theme.surfaceCard
+                        border.width: Theme.borderWidth; border.color: Theme.borderHairline
+                        StateOverlay { hovered: lightDecM.containsMouse; pressed: lightDecM.pressed }
+                        UiText { anchors.centerIn: parent; role: "body"; text: "−"; color: Theme.textPrimary }
+                        MouseArea {
+                            id: lightDecM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: SettingsService.setAutoThemeLightHour(SettingsService.autoThemeLightHour - 1)
+                        }
+                    }
+
+                    UiText {
+                        width: 40
+                        horizontalAlignment: Text.AlignHCenter
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "caption"
+                        tabular: true
+                        font.weight: Font.DemiBold
+                        text: Strings.padTwo(SettingsService.autoThemeLightHour) + ":00"
+                        color: Theme.textPrimary
+                    }
+
+                    Rectangle {
+                        width: 24; height: 24; radius: 6; color: Theme.surfaceCard
+                        border.width: Theme.borderWidth; border.color: Theme.borderHairline
+                        StateOverlay { hovered: lightIncM.containsMouse; pressed: lightIncM.pressed }
+                        UiText { anchors.centerIn: parent; role: "body"; text: "+"; color: Theme.textPrimary }
+                        MouseArea {
+                            id: lightIncM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: SettingsService.setAutoThemeLightHour(SettingsService.autoThemeLightHour + 1)
+                        }
+                    }
+                }
+            }
+
+            // Dark from stepper
+            Rectangle {
+                Layout.fillWidth: true
+                height: 36
+                radius: Theme.radiusControl
+                color: Theme.surfaceSecondary
+
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "moon"
+                        size: 13
+                        color: Theme.accent
+                    }
+
+                    UiText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "caption"
+                        text: Strings.settingsAutoThemeDarkAt
+                        color: Theme.textSecondary
+                    }
+                }
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+
+                    Rectangle {
+                        width: 24; height: 24; radius: 6; color: Theme.surfaceCard
+                        border.width: Theme.borderWidth; border.color: Theme.borderHairline
+                        StateOverlay { hovered: darkDecM.containsMouse; pressed: darkDecM.pressed }
+                        UiText { anchors.centerIn: parent; role: "body"; text: "−"; color: Theme.textPrimary }
+                        MouseArea {
+                            id: darkDecM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: SettingsService.setAutoThemeDarkHour(SettingsService.autoThemeDarkHour - 1)
+                        }
+                    }
+
+                    UiText {
+                        width: 40
+                        horizontalAlignment: Text.AlignHCenter
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "caption"
+                        tabular: true
+                        font.weight: Font.DemiBold
+                        text: Strings.padTwo(SettingsService.autoThemeDarkHour) + ":00"
+                        color: Theme.textPrimary
+                    }
+
+                    Rectangle {
+                        width: 24; height: 24; radius: 6; color: Theme.surfaceCard
+                        border.width: Theme.borderWidth; border.color: Theme.borderHairline
+                        StateOverlay { hovered: darkIncM.containsMouse; pressed: darkIncM.pressed }
+                        UiText { anchors.centerIn: parent; role: "body"; text: "+"; color: Theme.textPrimary }
+                        MouseArea {
+                            id: darkIncM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: SettingsService.setAutoThemeDarkHour(SettingsService.autoThemeDarkHour + 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Plasma-style animation speed slider (Slow -> Relaxed -> Normal -> Fast -> Instant)
         SettingsRow {
             objectName: "app-motion"
             showDivider: true
             title: Strings.settingsMotionLabel
             description: Strings.settingsMotionDesc
 
-            SegmentedControl {
-                model: [
-                    { value: "spring", label: Strings.settingsMotionSpring },
-                    { value: "reduced", label: Strings.settingsMotionReduced },
-                    { value: "off", label: Strings.settingsMotionOff }
+            Row {
+                spacing: 10
+                anchors.verticalCenter: parent.verticalCenter
+
+                readonly property var speedStops: [1.6, 1.25, 1.0, 0.6, 0.0]
+                readonly property var speedLabels: [
+                    Strings.settingsAnimSlow,
+                    Strings.settingsAnimRelaxed,
+                    Strings.settingsAnimNormal,
+                    Strings.settingsAnimFast,
+                    Strings.settingsAnimInstant
                 ]
-                currentValue: SettingsService.motionLevel
-                textRole: "caption"
-                horizontalPad: 7
-                onSelected: function(val) { SettingsService.setMotionLevel(val); }
+                readonly property int activeStopIndex: {
+                    const cur = SettingsService.animationSpeed;
+                    let bestIdx = 2;
+                    let bestDiff = 999;
+                    for (let i = 0; i < speedStops.length; ++i) {
+                        const d = Math.abs(speedStops[i] - cur);
+                        if (d < bestDiff) {
+                            bestDiff = d;
+                            bestIdx = i;
+                        }
+                    }
+                    return bestIdx;
+                }
+
+                Item {
+                    id: animSlider
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 156
+                    height: 24
+
+                    readonly property real ratio: parent.activeStopIndex / 4.0
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 4
+                        radius: 2
+                        color: Theme.surfaceTrack
+
+                        Rectangle {
+                            width: Math.round(parent.width * animSlider.ratio)
+                            height: parent.height
+                            radius: 2
+                            color: Theme.accent
+                        }
+                    }
+
+                    // 5 subtle Plasma-style tick notches
+                    Repeater {
+                        model: 5
+                        delegate: Rectangle {
+                            required property int index
+                            width: 2
+                            height: 6
+                            radius: 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: Math.round((parent.width - 12) * (index / 4.0)) + 5
+                            color: index <= animSlider.parent.activeStopIndex ? Theme.accent : Theme.borderHover
+                            opacity: 0.55
+                        }
+                    }
+
+                    // Coral thumb
+                    Rectangle {
+                        width: 12
+                        height: 12
+                        radius: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Math.round((parent.width - width) * animSlider.ratio)
+                        color: Theme.accent
+                        scale: animSliderMouse.pressed ? 1.18 : (animSliderMouse.containsMouse ? 1.1 : 1.0)
+                        Behavior on scale {
+                            enabled: Theme.motionEnabled
+                            NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+                        }
+                    }
+
+                    MouseArea {
+                        id: animSliderMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        cursorShape: Qt.PointingHandCursor
+                        function applyX(mx) {
+                            const frac = Math.max(0, Math.min(1, (mx - 6) / Math.max(1, width - 12)));
+                            const idx = Math.round(frac * 4);
+                            SettingsService.setAnimationSpeed(animSlider.parent.speedStops[idx]);
+                        }
+                        onPressed: function(mouse) { applyX(mouse.x); }
+                        onPositionChanged: function(mouse) { if (pressed) applyX(mouse.x); }
+                    }
+                }
+
+                UiText {
+                    width: 72
+                    horizontalAlignment: Text.AlignRight
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "caption"
+                    font.weight: Font.Medium
+                    text: parent.speedLabels[parent.activeStopIndex]
+                    color: Theme.textPrimary
+                }
             }
         }
     }

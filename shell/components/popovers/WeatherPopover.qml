@@ -605,7 +605,7 @@ Loader {
                 }
 
                 // ============================================================
-                // RIGHT COLUMN: Monthly Calendar (248px fixed, macOS Spring)
+                // RIGHT COLUMN: Monthly Calendar (248px fixed)
                 // ============================================================
                 Item {
                     id: calendarMask

@@ -17,3 +17,4 @@ singleton SoundService 1.0 SoundService.qml
 singleton MediaService 1.0 MediaService.qml
 singleton MprisService 1.0 MprisService.qml
 singleton SystemMonitorService 1.0 SystemMonitorService.qml
+singleton PowerService 1.0 PowerService.qml

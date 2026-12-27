@@ -1036,6 +1036,7 @@ PanelWindow {
                                             id: marqueeLead
                                             role: "caption"
                                             font.weight: Font.Medium
+                                            renderType: marqueeViewport.shouldScroll ? Text.QtRendering : Theme.fontRenderType
                                             text: MprisService.displayTitle
                                             color: mediaSlot.isMediaOpen ? Theme.accent : Theme.textPrimary
                                         }
@@ -1044,8 +1045,42 @@ PanelWindow {
                                             visible: marqueeViewport.shouldScroll
                                             role: "caption"
                                             font.weight: Font.Medium
+                                            renderType: Text.QtRendering
                                             text: MprisService.displayTitle
                                             color: mediaSlot.isMediaOpen ? Theme.accent : Theme.textPrimary
+                                        }
+                                    }
+
+                                    // Subtle edge fades so marquee glyphs dissolve smoothly instead of hard-clipping
+                                    readonly property color fadeEdgeColor: mediaSlot.isMediaOpen
+                                        ? Qt.tint(Theme.railModuleBg, Theme.accentSubtle)
+                                        : Theme.railModuleBg
+
+                                    Rectangle {
+                                        visible: marqueeTrack.scrollX < -1
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        width: 6
+                                        z: 2
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0.0; color: marqueeViewport.fadeEdgeColor }
+                                            GradientStop { position: 1.0; color: "transparent" }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        visible: marqueeViewport.textW > marqueeViewport.maxW
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        width: 8
+                                        z: 2
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0.0; color: "transparent" }
+                                            GradientStop { position: 1.0; color: marqueeViewport.fadeEdgeColor }
                                         }
                                     }
                                 }
@@ -1452,18 +1487,31 @@ PanelWindow {
 
                 Rectangle {
                     id: monitorBtn
+                    // Latch natural max width (with integer pixel centering) so fluctuating digits never jitter or vibrate the island
+                    property int latchedContentWidth: 0
+                    readonly property int rawContentWidth: Math.ceil(monitorMetricsRow.implicitWidth)
+                    onRawContentWidthChanged: {
+                        if (monitorBlock.showInline && rawContentWidth > latchedContentWidth) {
+                            latchedContentWidth = rawContentWidth;
+                        }
+                    }
+
+                    Connections {
+                        target: Theme
+                        function onFontSizeCaptionChanged() {
+                            monitorBtn.latchedContentWidth = 0;
+                        }
+                    }
+
                     anchors.centerIn: parent
                     height: Theme.barControlHeight
-                    implicitWidth: monitorBlock.showInline ? (monitorMetricsRow.implicitWidth + 12) : 24
+                    implicitWidth: monitorBlock.showInline
+                        ? (Math.max(rawContentWidth, latchedContentWidth) + 12)
+                        : 24
                     radius: Theme.radiusRailControl
                     color: "transparent"
                     border.width: (monitorBlock.isOpen || monitorMouse.containsMouse) ? Theme.borderWidth : 0
                     border.color: monitorBlock.isOpen ? Theme.accentBorder : Theme.borderHairline
-
-                    Behavior on implicitWidth {
-                        enabled: Theme.motionEnabled
-                        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
-                    }
 
                     Rectangle {
                         anchors.fill: parent
@@ -1481,8 +1529,9 @@ PanelWindow {
                         activeSurface: monitorBlock.isOpen
                     }
 
+                    // Avoid scaling wide NativeRendering metric text on press (prevents glyph/icon subpixel jitter)
                     transformOrigin: Item.Center
-                    scale: monitorMouse.pressed ? Theme.pressScaleButton : 1.0
+                    scale: (!monitorBlock.showInline && monitorMouse.pressed) ? Theme.pressScaleButton : 1.0
                     Behavior on scale {
                         NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
                     }
@@ -1496,11 +1545,12 @@ PanelWindow {
                         color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
                     }
 
-                    // Compact live inline metrics (CPU + Temp + RAM + Net)
+                    // Compact live inline metrics (CPU + Temp + RAM + Net) anchored on exact integer pixels
                     Row {
                         id: monitorMetricsRow
                         visible: monitorBlock.showInline
-                        anchors.centerIn: parent
+                        x: Math.round((parent.width - implicitWidth) / 2)
+                        anchors.verticalCenter: parent.verticalCenter
                         spacing: 7
 
                         // CPU

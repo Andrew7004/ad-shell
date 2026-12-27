@@ -30,6 +30,18 @@ QtObject {
 
     signal authFailed()
 
+    // Single-shot timer to let WlSessionLock commit its opaque frame before freezing via systemctl suspend
+    property Timer suspendDelayTimer: Timer {
+        interval: 350
+        repeat: false
+        running: false
+        onTriggered: {
+            if (root.locked) {
+                root.suspend();
+            }
+        }
+    }
+
     // Single-shot timer to let the unlock exit animation finish before releasing WlSessionLock
     property Timer unlockFinishTimer: Timer {
         interval: 165
@@ -98,8 +110,12 @@ QtObject {
     }
 
     function lockAndSuspend() {
+        if (locked) {
+            suspend();
+            return;
+        }
         lock();
-        suspend();
+        suspendDelayTimer.restart();
     }
 
     function submitPassword(rawPassword) {
