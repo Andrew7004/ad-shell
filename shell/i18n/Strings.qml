@@ -484,6 +484,19 @@ QtObject {
     readonly property string mediaPlayerFallbackApp: tr("Media", "Multimedia")
     readonly property string mediaPlayerNoTrack: tr("Nothing playing", "Sin reproducción")
 
+    // System Monitor (TopBar & SystemMonitorPopover)
+    readonly property string monitorTitle: tr("System Monitor", "Monitor del sistema")
+    readonly property string monitorBarToggleLabel: tr("Live metrics in top bar", "Métricas en vivo en la barra")
+    readonly property string monitorBarToggleDesc: tr("Show CPU, temperature, RAM, and network speed", "Mostrar CPU, temperatura, RAM y velocidad de red")
+    readonly property string monitorCpu: tr("CPU", "CPU")
+    readonly property string monitorMemory: tr("Memory", "Memoria")
+    readonly property string monitorTemperature: tr("Temperature", "Temperatura")
+    readonly property string monitorNetwork: tr("Network", "Red")
+    readonly property string monitorDownload: tr("Download", "Bajada")
+    readonly property string monitorUpload: tr("Upload", "Subida")
+    readonly property string monitorTopProcesses: tr("Active processes", "Procesos activos")
+    readonly property string monitorThreads: tr("threads", "hilos")
+
     function formatShortDate(date) {
         if (!date || isNaN(date.getTime())) {
             return "";

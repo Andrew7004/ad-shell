@@ -505,12 +505,24 @@ PanelWindow {
                                 }
                             }
 
+                            readonly property bool isHovered: winPillMouse.containsMouse || winCloseMouse.containsMouse
+                            readonly property color pillSurfaceBg: winPill.isFocused
+                                ? Theme.barActiveBg
+                                : (winPill.isMinimized ? Theme.surfaceSecondary : Theme.railModuleBg)
+
                             MouseArea {
+                                id: winPillMouse
                                 anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
+                                onClicked: function(mouse) {
                                     ControlCenterService.hide();
                                     if (!winPill.winData || !winPill.winData.id) {
+                                        return;
+                                    }
+                                    if (mouse.button === Qt.MiddleButton) {
+                                        UmbrielService.closeWindow(winPill.winData.id);
                                         return;
                                     }
                                     if (winPill.isMinimized) {
@@ -627,6 +639,90 @@ PanelWindow {
                                     name: "minus"
                                     size: 12
                                     color: Theme.textMuted
+                                }
+                            }
+
+                            // Hover-revealed lateral close button (closes window directly without focusing or unminimizing)
+                            Item {
+                                id: winCloseOverlay
+                                visible: !winPill.isCompactIconOnly
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.margins: 1
+                                width: 32
+                                z: 5
+                                opacity: winPill.isHovered ? 1.0 : 0.0
+                                enabled: winPill.isHovered
+
+                                Behavior on opacity {
+                                    enabled: Theme.motionEnabled
+                                    NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                                }
+
+                                // Soft fade mask so elided title text transitions cleanly behind the close button
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: 12
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0; color: "transparent" }
+                                        GradientStop { position: 1.0; color: winPill.pillSurfaceBg }
+                                    }
+                                }
+
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 12
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    radius: Math.max(0, Theme.radiusRailModule - 1)
+                                    color: winPill.pillSurfaceBg
+                                }
+
+                                Rectangle {
+                                    id: winCloseBtn
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18
+                                    height: 18
+                                    radius: 5
+                                    color: winCloseMouse.containsMouse ? Theme.accentSubtle : "transparent"
+                                    scale: winCloseMouse.pressed ? 0.88 : (winPill.isHovered ? 1.0 : 0.85)
+
+                                    Behavior on color {
+                                        ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                    }
+                                    Behavior on scale {
+                                        enabled: Theme.motionEnabled
+                                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                    }
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: "x"
+                                        size: 11
+                                        color: winCloseMouse.containsMouse
+                                            ? Theme.accent
+                                            : (winPill.isFocused ? Theme.textOnActiveMuted : Theme.textSecondary)
+                                    }
+
+                                    MouseArea {
+                                        id: winCloseMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            ControlCenterService.hide();
+                                            if (winPill.winData && winPill.winData.id) {
+                                                UmbrielService.closeWindow(winPill.winData.id);
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1329,6 +1425,186 @@ PanelWindow {
             id: rightRow
             anchors.centerIn: parent
             spacing: Theme.bentoSpacing
+
+            // System Monitor Capsule (compact live metrics OR icon-only 0% idle CPU -> opens SystemMonitorPopover)
+            Rectangle {
+                id: monitorBlock
+                readonly property bool isOpen: ControlCenterService.activePopover === "monitor"
+                readonly property bool showInline: SettingsService.showBarMetrics
+                readonly property int activeTemp: SystemMonitorService.cpuTemp >= 0
+                    ? SystemMonitorService.cpuTemp
+                    : SystemMonitorService.gpuTemp
+                readonly property color tempColor: activeTemp >= 85
+                    ? Theme.danger
+                    : (activeTemp >= 75 ? Theme.warning : (isOpen ? Theme.accent : Theme.textPrimary))
+
+                height: Theme.barModuleHeight
+                implicitWidth: monitorBtn.implicitWidth + 6
+                radius: Theme.radiusRailModule
+                color: Theme.railModuleBg
+                border.width: Theme.borderWidth
+                border.color: Theme.railModuleBorder
+
+                Behavior on color {
+                    ColorAnimation { duration: Theme.animPopoverIn; easing.type: Easing.OutCubic }
+                }
+
+                Rectangle {
+                    id: monitorBtn
+                    anchors.centerIn: parent
+                    height: Theme.barControlHeight
+                    implicitWidth: monitorBlock.showInline ? (monitorMetricsRow.implicitWidth + 12) : 24
+                    radius: Theme.radiusRailControl
+                    color: "transparent"
+                    border.width: (monitorBlock.isOpen || monitorMouse.containsMouse) ? Theme.borderWidth : 0
+                    border.color: monitorBlock.isOpen ? Theme.accentBorder : Theme.borderHairline
+
+                    Behavior on implicitWidth {
+                        enabled: Theme.motionEnabled
+                        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: Theme.accentSubtle
+                        opacity: monitorBlock.isOpen ? 1.0 : 0.0
+                        Behavior on opacity {
+                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                        }
+                    }
+
+                    StateOverlay {
+                        hovered: monitorMouse.containsMouse
+                        pressed: monitorMouse.pressed
+                        activeSurface: monitorBlock.isOpen
+                    }
+
+                    transformOrigin: Item.Center
+                    scale: monitorMouse.pressed ? Theme.pressScaleButton : 1.0
+                    Behavior on scale {
+                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                    }
+
+                    // Icon-only fallback when inline metrics are turned off (0% idle CPU)
+                    Icon {
+                        visible: !monitorBlock.showInline
+                        anchors.centerIn: parent
+                        name: "activity"
+                        size: 14
+                        color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
+                    }
+
+                    // Compact live inline metrics (CPU + Temp + RAM + Net)
+                    Row {
+                        id: monitorMetricsRow
+                        visible: monitorBlock.showInline
+                        anchors.centerIn: parent
+                        spacing: 7
+
+                        // CPU
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 3
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "cpu"
+                                size: 13
+                                color: Theme.accent
+                            }
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                tabular: true
+                                font.weight: Font.Medium
+                                text: SystemMonitorService.hasData ? (SystemMonitorService.cpuPct + "%") : "--"
+                                color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
+                            }
+                        }
+
+                        // Temperature (CPU / GPU)
+                        Row {
+                            visible: monitorBlock.activeTemp >= 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "thermometer"
+                                size: 13
+                                color: monitorBlock.activeTemp >= 75 ? monitorBlock.tempColor : Theme.accent
+                            }
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                tabular: true
+                                font.weight: Font.Medium
+                                text: monitorBlock.activeTemp + "°"
+                                color: monitorBlock.tempColor
+                            }
+                        }
+
+                        // RAM
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 3
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "memory-stick"
+                                size: 13
+                                color: Theme.accent
+                            }
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                tabular: true
+                                font.weight: Font.Medium
+                                text: SystemMonitorService.hasData
+                                    ? (SystemMonitorService.ramUsedGib.toFixed(1) + "G")
+                                    : "--"
+                                color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
+                            }
+                        }
+
+                        // Network download speed
+                        Row {
+                            visible: SystemMonitorService.hasData && SystemMonitorService.netIface.length > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                font.weight: Font.DemiBold
+                                text: "↓"
+                                color: Theme.accent
+                            }
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                tabular: true
+                                font.weight: Font.Medium
+                                text: SystemMonitorService.formatSpeed(SystemMonitorService.netDownBps, true)
+                                color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        id: monitorMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: ControlCenterService.togglePopover("monitor")
+                    }
+                }
+            }
 
             // Quick Utilities Capsule ([ folder  settings  theme ]) — grouped with airy padding
             Rectangle {

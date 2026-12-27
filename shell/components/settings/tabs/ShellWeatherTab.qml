@@ -317,6 +317,21 @@ Column {
             }
         }
 
+        // Live System Metrics in TopBar (off = icon-only 0% idle CPU)
+        SettingsRow {
+            objectName: "shell-metrics"
+            showDivider: true
+            title: Strings.monitorBarToggleLabel
+            description: Strings.monitorBarToggleDesc
+
+            KjSwitch {
+                checked: SettingsService.showBarMetrics
+                onToggled: function(nextVal) {
+                    SettingsService.setShowBarMetrics(nextVal);
+                }
+            }
+        }
+
         // SystemTray visible limit (3 | 4 | 5)
         SettingsRow {
             objectName: "shell-tray"

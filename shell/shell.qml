@@ -58,6 +58,10 @@ ShellRoot {
         function bluetooth(): void {
             ControlCenterService.toggle("bluetooth");
         }
+
+        function monitor(): void {
+            ControlCenterService.togglePopover("monitor");
+        }
     }
 
     IpcHandler {
@@ -192,6 +196,7 @@ ShellRoot {
     ControlCenterPopover {}
     WeatherPopover {}
     MediaPopover {}
+    SystemMonitorPopover {}
     NotificationsPopover {}
     TrayContextMenu {}
     SettingsWindow {}

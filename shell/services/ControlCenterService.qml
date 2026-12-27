@@ -5,7 +5,7 @@ import Quickshell
 QtObject {
     id: root
 
-    // Active centered popover: "" | "control" | "weather" | "notifications" | "media"
+    // Active centered popover: "" | "control" | "weather" | "notifications" | "media" | "monitor"
     property string activePopover: ""
     // Active inline sub-view inside ControlCenterPopover: "" | "wifi" | "bluetooth" | "audio"
     property string activeSubView: ""
@@ -33,7 +33,7 @@ QtObject {
     readonly property bool open: activePopover.length > 0
 
     function showPopover(name, subView) {
-        if (name !== "control" && name !== "weather" && name !== "notifications" && name !== "media") {
+        if (name !== "control" && name !== "weather" && name !== "notifications" && name !== "media" && name !== "monitor") {
             return;
         }
         const prevPopover = activePopover;

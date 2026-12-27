@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Ultra-lightweight kernel telemetry streamer for kj-shell (SystemMonitorService).
+
+Reads directly from /proc and /sys/class/hwmon using Python 3 stdlib only:
+- Zero external subprocesses, zero shell invocations, zero polling when closed.
+- Adaptive mode over stdin ("compact" = 2.5s bar-only, "detail" = 1.5s + top 3 processes).
+- Exits cleanly on stdin EOF, SIGTERM, SIGINT, or BrokenPipeError (zero orphans).
+"""
+
+import fcntl
+import glob
+import json
+import os
+import select
+import signal
+import sys
+import time
+
+
+CPU_HWMON_NAMES = ("k10temp", "coretemp", "zenpower", "cpu_thermal", "x86_pkg_temp", "acpitz")
+GPU_HWMON_NAMES = ("amdgpu", "nouveau", "radeon", "i915", "xe")
+IGNORED_IFACE_PREFIXES = ("lo", "docker", "br-", "veth", "virbr", "wg", "tun", "tap")
+
+
+def emit(obj: dict) -> None:
+    print(json.dumps(obj, ensure_ascii=False), flush=True)
+
+
+def read_text(path: str) -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def read_cpu_jiffies() -> tuple[int, int]:
+    line = read_text("/proc/stat").split("\n", 1)[0]
+    parts = line.split()
+    if len(parts) < 5 or parts[0] != "cpu":
+        return 0, 0
+    vals = [int(x) for x in parts[1:9] if x.isdigit()]
+    total = sum(vals)
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+    return total, idle
+
+
+def read_cpu_ghz() -> float:
+    khz_str = read_text("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")
+    if khz_str.isdigit():
+        return round(int(khz_str) / 1_000_000.0, 2)
+    try:
+        with open("/proc/cpuinfo", "r", encoding="utf-8", errors="ignore") as fh:
+            for ln in fh:
+                if ln.startswith("cpu MHz"):
+                    mhz = float(ln.split(":", 1)[1].strip())
+                    return round(mhz / 1000.0, 2)
+    except (OSError, ValueError):
+        pass
+    return 0.0
+
+
+def read_memory() -> tuple[float, float, int]:
+    total_kb = 0
+    avail_kb = 0
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8", errors="ignore") as fh:
+            for ln in fh:
+                if ln.startswith("MemTotal:"):
+                    total_kb = int(ln.split()[1])
+                elif ln.startswith("MemAvailable:"):
+                    avail_kb = int(ln.split()[1])
+                if total_kb and avail_kb:
+                    break
+    except (OSError, ValueError):
+        return 0.0, 0.0, 0
+    used_kb = max(0, total_kb - avail_kb)
+    total_gib = round(total_kb / (1024.0 * 1024.0), 1)
+    used_gib = round(used_kb / (1024.0 * 1024.0), 1)
+    pct = int(round((used_kb * 100.0) / total_kb)) if total_kb > 0 else 0
+    return used_gib, total_gib, max(0, min(100, pct))
+
+
+def discover_thermal_paths() -> tuple[str, str]:
+    cpu_path = ""
+    gpu_path = ""
+    hwmon_dirs = sorted(glob.glob("/sys/class/hwmon/hwmon*"))
+    by_name: list[tuple[str, str]] = []
+    for d in hwmon_dirs:
+        nm = read_text(os.path.join(d, "name")).lower()
+        if nm:
+            by_name.append((nm, d))
+
+    for target in CPU_HWMON_NAMES:
+        for nm, d in by_name:
+            if nm == target:
+                cand = os.path.join(d, "temp1_input")
+                if os.path.isfile(cand):
+                    cpu_path = cand
+                    break
+        if cpu_path:
+            break
+
+    # For GPUs (e.g. multiple amdgpu nodes), prefer the one with temp2_input (discrete GPU) or first temp1_input
+    for target in GPU_HWMON_NAMES:
+        candidates = [d for nm, d in by_name if nm == target]
+        best = ""
+        for d in candidates:
+            t1 = os.path.join(d, "temp1_input")
+            t2 = os.path.join(d, "temp2_input")
+            if os.path.isfile(t1):
+                if os.path.isfile(t2):
+                    best = t1
+                    break
+                if not best:
+                    best = t1
+        if best:
+            gpu_path = best
+            break
+
+    return cpu_path, gpu_path
+
+
+def read_temp_c(path: str) -> int:
+    if not path:
+        return -1
+    raw = read_text(path)
+    if raw.lstrip("-").isdigit():
+        val = int(raw)
+        return int(round(val / 1000.0)) if val > 200 else val
+    return -1
+
+
+def read_net_totals() -> dict[str, tuple[int, int]]:
+    out: dict[str, tuple[int, int]] = {}
+    try:
+        with open("/proc/net/dev", "r", encoding="utf-8", errors="ignore") as fh:
+            lines = fh.readlines()[2:]
+        for ln in lines:
+            if ":" not in ln:
+                continue
+            iface, rest = ln.split(":", 1)
+            iface = iface.strip()
+            if not iface or iface.startswith(IGNORED_IFACE_PREFIXES):
+                continue
+            cols = rest.split()
+            if len(cols) >= 9:
+                out[iface] = (int(cols[0]), int(cols[8]))
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def read_proc_snapshot() -> dict[int, tuple[str, int, int]]:
+    """Return {pid: (comm, cpu_ticks, rss_bytes)} for active userspace processes."""
+    page_size = os.sysconf("SC_PAGE_SIZE")
+    snap: dict[int, tuple[str, int, int]] = {}
+    try:
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            pid = int(entry.name)
+            try:
+                with open(f"/proc/{pid}/stat", "r", encoding="utf-8", errors="ignore") as fh:
+                    raw = fh.read()
+                lpar = raw.find("(")
+                rpar = raw.rfind(")")
+                if lpar < 0 or rpar <= lpar:
+                    continue
+                comm = raw[lpar + 1 : rpar].strip()
+                fields = raw[rpar + 2 :].split()
+                if len(fields) < 22:
+                    continue
+                utime = int(fields[11])
+                stime = int(fields[12])
+                rss_pages = int(fields[21])
+                if rss_pages <= 0:
+                    continue
+                snap[pid] = (comm, utime + stime, rss_pages * page_size)
+            except (OSError, ValueError):
+                continue
+    except OSError:
+        pass
+    return snap
+
+
+def main() -> int:
+    stop_flag = False
+
+    def _on_sig(_signum, _frame):
+        nonlocal stop_flag
+        stop_flag = True
+
+    signal.signal(signal.SIGTERM, _on_sig)
+    signal.signal(signal.SIGINT, _on_sig)
+
+    stdin_fd = sys.stdin.fileno()
+    try:
+        fl = fcntl.fcntl(stdin_fd, fcntl.F_GETFL)
+        fcntl.fcntl(stdin_fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+    except OSError:
+        pass
+
+    cpu_temp_path, gpu_temp_path = discover_thermal_paths()
+    threads = os.cpu_count() or 1
+    mode = "compact"  # "compact" (2.5s, bar-only) | "detail" (1.5s, + top 3 procs)
+    stdin_buf = b""
+
+    prev_total, prev_idle = read_cpu_jiffies()
+    prev_net = read_net_totals()
+    prev_time = time.monotonic()
+    prev_procs: dict[int, tuple[str, int, int]] = {}
+
+    # Tiny initial baseline pause so the very first sample already has a valid CPU/net delta
+    time.sleep(0.18)
+
+    while not stop_flag:
+        now = time.monotonic()
+        dt = max(0.1, now - prev_time)
+
+        cur_total, cur_idle = read_cpu_jiffies()
+        d_total = max(1, cur_total - prev_total)
+        d_idle = max(0, cur_idle - prev_idle)
+        cpu_pct = max(0, min(100, int(round(((d_total - d_idle) * 100.0) / d_total))))
+        prev_total, prev_idle = cur_total, cur_idle
+
+        ram_used, ram_total, ram_pct = read_memory()
+        cpu_temp = read_temp_c(cpu_temp_path)
+        gpu_temp = read_temp_c(gpu_temp_path)
+
+        cur_net = read_net_totals()
+        best_iface = ""
+        best_rx = 0.0
+        best_tx = 0.0
+        best_score = -1.0
+        for iface, (rx, tx) in cur_net.items():
+            prx, ptx = prev_net.get(iface, (rx, tx))
+            drx = max(0.0, (rx - prx) / dt)
+            dtx = max(0.0, (tx - ptx) / dt)
+            score = drx + dtx + (1.0 if rx > 0 else 0.0)
+            if score > best_score:
+                best_score = score
+                best_iface = iface
+                best_rx = drx
+                best_tx = dtx
+        prev_net = cur_net
+        prev_time = now
+
+        top_procs: list[dict] = []
+        cpu_ghz = 0.0
+        if mode == "detail":
+            cpu_ghz = read_cpu_ghz()
+            cur_procs = read_proc_snapshot()
+            scored: list[tuple[float, int, str]] = []
+            # Aggregate by process name so multi-process apps (firefox/chromium) show cleanly.
+            # On the first detail sample (no prev_procs yet), rank immediately by RSS so the
+            # popover renders Active Processes on frame 1 with zero 1.5s pop-in delay.
+            agg: dict[str, list[float]] = {}
+            for pid, (comm, ticks, rss) in cur_procs.items():
+                if prev_procs:
+                    prev_entry = prev_procs.get(pid)
+                    dticks = max(0, ticks - prev_entry[1]) if prev_entry else 0
+                    pct = (dticks * 100.0) / d_total if d_total > 0 else 0.0
+                else:
+                    pct = 0.0
+                slot = agg.get(comm)
+                if slot is None:
+                    agg[comm] = [pct, float(rss)]
+                else:
+                    slot[0] += pct
+                    slot[1] += float(rss)
+            for comm, (pct, rss_sum) in agg.items():
+                scored.append((pct, int(rss_sum), comm))
+            scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            for pct, rss_sum, comm in scored[:3]:
+                top_procs.append({
+                    "name": comm,
+                    "cpuPct": round(min(100.0, pct), 1),
+                    "ramMb": int(round(rss_sum / (1024.0 * 1024.0))),
+                })
+            prev_procs = cur_procs
+        else:
+            prev_procs = {}
+
+        try:
+            emit({
+                "cpuPct": cpu_pct,
+                "cpuGhz": cpu_ghz,
+                "threads": threads,
+                "ramUsedGib": ram_used,
+                "ramTotalGib": ram_total,
+                "ramPct": ram_pct,
+                "cpuTemp": cpu_temp,
+                "gpuTemp": gpu_temp,
+                "netIface": best_iface,
+                "netDownBps": int(round(best_rx)),
+                "netUpBps": int(round(best_tx)),
+                "topProcs": top_procs,
+            })
+        except BrokenPipeError:
+            break
+
+        interval = 1.5 if mode == "detail" else 2.5
+        wait_until = time.monotonic() + interval
+        while not stop_flag:
+            rem = wait_until - time.monotonic()
+            if rem <= 0:
+                break
+            try:
+                ready, _, _ = select.select([stdin_fd], [], [], rem)
+            except (InterruptedError, OSError):
+                stop_flag = True
+                break
+            if not ready:
+                break
+            try:
+                chunk = os.read(stdin_fd, 1024)
+            except BlockingIOError:
+                continue
+            except OSError:
+                stop_flag = True
+                break
+            if not chunk:
+                stop_flag = True
+                break
+            stdin_buf += chunk
+            if len(stdin_buf) > 4096:
+                stdin_buf = b""
+                continue
+            mode_changed = False
+            while b"\n" in stdin_buf:
+                line_b, stdin_buf = stdin_buf.split(b"\n", 1)
+                cmd = line_b.decode("utf-8", errors="ignore").strip().lower()
+                if cmd in ("compact", "detail") and cmd != mode:
+                    mode = cmd
+                    mode_changed = True
+            if mode_changed:
+                # Immediately emit a fresh detail/compact sample when popover opens
+                break
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

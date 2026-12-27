@@ -39,6 +39,7 @@ QtObject {
     property int weatherRefreshMin: 30 // 15 | 30 | 60
     property bool clock24h: true
     property bool showActiveWindow: true
+    property bool showBarMetrics: true
     property int trayVisibleLimit: 3 // 3 | 4 | 5
     property int toastDurationSec: 5 // 3 | 5 | 8
 
@@ -359,6 +360,11 @@ QtObject {
         scheduleSave();
     }
 
+    function setShowBarMetrics(enabled) {
+        showBarMetrics = Boolean(enabled);
+        scheduleSave();
+    }
+
     function setTrayVisibleLimit(limit) {
         trayVisibleLimit = (limit === 4 || limit === 5) ? limit : 3;
         scheduleSave();
@@ -524,6 +530,7 @@ QtObject {
             weatherRefreshMin: root.weatherRefreshMin,
             clock24h: root.clock24h,
             showActiveWindow: root.showActiveWindow,
+            showBarMetrics: root.showBarMetrics,
             trayVisibleLimit: root.trayVisibleLimit,
             toastDurationSec: root.toastDurationSec,
             uiFont: root.uiFont,
@@ -641,6 +648,9 @@ QtObject {
             }
             if (typeof d.showActiveWindow === "boolean") {
                 showActiveWindow = d.showActiveWindow;
+            }
+            if (typeof d.showBarMetrics === "boolean") {
+                showBarMetrics = d.showBarMetrics;
             }
             if (d.trayVisibleLimit === 3 || d.trayVisibleLimit === 4 || d.trayVisibleLimit === 5) {
                 trayVisibleLimit = d.trayVisibleLimit;
