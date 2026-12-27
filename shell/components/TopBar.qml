@@ -1181,6 +1181,67 @@ PanelWindow {
                         }
                     }
 
+                    // Safe Shell + Umbriel reload button
+                    Rectangle {
+                        id: reloadQuickBtn
+                        property bool reloading: false
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: Theme.barControlHeight
+                        width: 24
+                        radius: Theme.radiusRailControl
+                        color: reloading ? Theme.accentSubtle : "transparent"
+                        border.width: reloading ? Theme.borderWidth : 0
+                        border.color: Theme.accentBorder
+
+                        StateOverlay {
+                            hovered: reloadQuickMouse.containsMouse
+                            pressed: reloadQuickMouse.pressed
+                            activeSurface: reloadQuickBtn.reloading
+                        }
+
+                        transformOrigin: Item.Center
+                        scale: reloadQuickMouse.pressed ? Theme.pressScaleButton : 1.0
+                        Behavior on scale {
+                            NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                        }
+
+                        Icon {
+                            id: reloadQuickIcon
+                            anchors.centerIn: parent
+                            name: "refresh-cw"
+                            size: 14
+                            color: reloadQuickBtn.reloading ? Theme.accent : Theme.textPrimary
+
+                            RotationAnimation on rotation {
+                                from: 0
+                                to: 360
+                                duration: 700
+                                loops: Animation.Infinite
+                                running: reloadQuickBtn.reloading && Theme.motionEnabled
+                            }
+                        }
+
+                        MouseArea {
+                            id: reloadQuickMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: !reloadQuickBtn.reloading
+                            cursorShape: reloadQuickBtn.reloading ? Qt.ArrowCursor : Qt.PointingHandCursor
+                            onClicked: {
+                                reloadQuickBtn.reloading = true;
+                                ControlCenterService.hide();
+                                LauncherService.hide();
+                                CaptureService.close();
+                                Quickshell.execDetached([
+                                    SettingsService.helperPath,
+                                    "reload-shell",
+                                    SettingsService.umbrielConfigPath
+                                ]);
+                            }
+                        }
+                    }
+
                     // Inline Theme Switcher (Light / Dark) grouped in the same capsule
                     ThemeTogglerButton {
                         anchors.verticalCenter: parent.verticalCenter

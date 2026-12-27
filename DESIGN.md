@@ -87,10 +87,11 @@ Visual source of truth for `shell/` (Quickshell QML/Qt6). All design tokens live
 ## 5. Top Bar (`TopBar.qml`)
 
 - **Geometry:** `barHeight: 40 px`, `barTopMargin: 8 px`, `barSideMargin: 14 px`, `barModuleHeight: 28 px`, `barControlHeight: 22 px`, `popoverTopOffset: 58 px`.
-- **Quick Utilities Capsule (right):** groups three controls inside one `quickAppsBlock` capsule (`radiusRailModule: 10`, `implicitWidth: quickAppsRow.implicitWidth + 12`, `spacing: 6`) with uniform spacing:
+- **Quick Utilities Capsule (right):** groups four controls inside one `quickAppsBlock` capsule (`radiusRailModule: 10`, `implicitWidth: quickAppsRow.implicitWidth + 12`, `spacing: 6`) with uniform spacing:
   1. **Files** (`folder`, `24 × 22 px`),
   2. **Settings** (`settings`, `24 × 22 px`),
-  3. **Theme Switcher** (`ThemeTogglerButton { compactInline: true }`).
+  3. **Reload Shell & Umbriel** (`refresh-cw`, `24 × 22 px`),
+  4. **Theme Switcher** (`ThemeTogglerButton { compactInline: true }`).
   Active states use `accentSubtle` + `accentBorder` + `Theme.accent` icon tint.
 - **Center Pill (active windows):** `.desktop` icon (`16 × 16 px`) + app name (`DemiBold`, `textOnActive` focused / `textPrimary` unfocused / `textMuted` minimized) + `·` separator and distinct window title with progressive elision (`leftMargin: 7`, `rightMargin: 7`, `spacing: 6`), preserving high contrast and clean breathing room around the badge/icon in both themes.
 
