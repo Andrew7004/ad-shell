@@ -344,7 +344,7 @@ Loader {
                                 width: parent.width
                                 spacing: Theme.bentoSpacing
 
-                                // Row 1: Network (Ethernet / Wi-Fi)
+                                // Row 1: Network (split tile: left toggles Wi-Fi, right 42x46 zone opens submenu)
                                 Rectangle {
                                     id: netTile
                                     width: parent.width
@@ -353,37 +353,33 @@ Loader {
                                     color: Theme.surfaceSecondary
                                     border.width: 0
 
-                                    StateOverlay {
-                                        hovered: netToggleMouse.containsMouse
-                                        pressed: netToggleMouse.pressed
-                                    }
-
-                                    transformOrigin: Item.Center
-                                    scale: netToggleMouse.pressed ? Theme.pressScaleCard : 1.0
-                                    Behavior on scale {
-                                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
-                                    }
-
                                     readonly property bool isOn: NetworkService.connectionType !== "none" || NetworkService.wifiEnabled
 
                                     Row {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 6
-                                        anchors.rightMargin: 4
-                                        spacing: 4
+                                        spacing: 0
 
-                                        Item {
-                                            width: parent.width - 26
+                                        // Left toggle zone
+                                        Rectangle {
+                                            width: parent.width - 43
                                             height: parent.height
+                                            radius: Theme.radiusControl
+                                            color: "transparent"
+
+                                            StateOverlay {
+                                                hovered: netToggleMouse.containsMouse
+                                                pressed: netToggleMouse.pressed
+                                            }
 
                                             Rectangle {
                                                 id: netTileBadge
                                                 anchors.left: parent.left
+                                                anchors.leftMargin: 8
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: 26
                                                 height: 26
                                                 radius: Theme.bentoRowRadius
-                                                color: parent.parent.parent.isOn
+                                                color: netTile.isOn
                                                     ? Theme.accentSubtle
                                                     : Theme.iconBadgeIdleBg
 
@@ -393,7 +389,7 @@ Loader {
                                                         ? "network"
                                                         : (NetworkService.wifiEnabled ? "wifi" : "wifi-off")
                                                     size: 16
-                                                    color: parent.parent.parent.parent.isOn
+                                                    color: netTile.isOn
                                                         ? Theme.accent
                                                         : Theme.textSecondary
                                                 }
@@ -401,8 +397,9 @@ Loader {
 
                                             Column {
                                                 anchors.left: netTileBadge.right
-                                                anchors.leftMargin: 7
+                                                anchors.leftMargin: 8
                                                 anchors.right: parent.right
+                                                anchors.rightMargin: 6
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 0
 
@@ -447,11 +444,19 @@ Loader {
                                             }
                                         }
 
+                                        // Subtle vertical hairline separating toggle from submenu trigger
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: 22
-                                            height: 28
-                                            radius: Theme.bentoRowRadius
+                                            width: 1
+                                            height: 22
+                                            color: Theme.borderHairline
+                                        }
+
+                                        // Generous 42x46 right chevron zone
+                                        Rectangle {
+                                            width: 42
+                                            height: parent.height
+                                            radius: Theme.radiusControl
                                             color: "transparent"
 
                                             StateOverlay {
@@ -462,11 +467,11 @@ Loader {
                                             Icon {
                                                 anchors.centerIn: parent
                                                 name: "chevron-right"
-                                                size: 14
-                                                color: (netToggleMouse.containsMouse || netArrowMouse.containsMouse) ? Theme.textPrimary : Theme.textMuted
+                                                size: 15
+                                                color: netArrowMouse.containsMouse ? Theme.accent : Theme.textMuted
 
                                                 transform: Translate {
-                                                    x: (netToggleMouse.containsMouse || netArrowMouse.containsMouse) ? 2 : 0
+                                                    x: netArrowMouse.containsMouse ? 2 : 0
                                                     Behavior on x {
                                                         NumberAnimation {
                                                             duration: Theme.motionEnabled ? Math.round(115 * Theme.motionScale) : 0
@@ -487,7 +492,7 @@ Loader {
                                     }
                                 }
 
-                                // Row 2: Bluetooth
+                                // Row 2: Bluetooth (split tile: left toggles power, right 42x46 zone opens submenu)
                                 Rectangle {
                                     id: btTile
                                     width: parent.width
@@ -496,37 +501,33 @@ Loader {
                                     color: Theme.surfaceSecondary
                                     border.width: 0
 
-                                    StateOverlay {
-                                        hovered: btToggleMouse.containsMouse
-                                        pressed: btToggleMouse.pressed
-                                    }
-
-                                    transformOrigin: Item.Center
-                                    scale: btToggleMouse.pressed ? Theme.pressScaleCard : 1.0
-                                    Behavior on scale {
-                                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
-                                    }
-
                                     readonly property bool isOn: BluetoothService.available && BluetoothService.powered
 
                                     Row {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 6
-                                        anchors.rightMargin: 4
-                                        spacing: 4
+                                        spacing: 0
 
-                                        Item {
-                                            width: parent.width - 26
+                                        // Left toggle zone
+                                        Rectangle {
+                                            width: parent.width - 43
                                             height: parent.height
+                                            radius: Theme.radiusControl
+                                            color: "transparent"
+
+                                            StateOverlay {
+                                                hovered: btToggleMouse.containsMouse
+                                                pressed: btToggleMouse.pressed
+                                            }
 
                                             Rectangle {
                                                 id: btTileBadge
                                                 anchors.left: parent.left
+                                                anchors.leftMargin: 8
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: 26
                                                 height: 26
                                                 radius: Theme.bentoRowRadius
-                                                color: parent.parent.parent.isOn
+                                                color: btTile.isOn
                                                     ? Theme.accentSubtle
                                                     : Theme.iconBadgeIdleBg
 
@@ -536,7 +537,7 @@ Loader {
                                                         ? "bluetooth-off"
                                                         : (BluetoothService.hasConnectedDevice ? "bluetooth-connected" : "bluetooth")
                                                     size: 16
-                                                    color: parent.parent.parent.parent.isOn
+                                                    color: btTile.isOn
                                                         ? Theme.accent
                                                         : Theme.textSecondary
                                                 }
@@ -544,8 +545,9 @@ Loader {
 
                                             Column {
                                                 anchors.left: btTileBadge.right
-                                                anchors.leftMargin: 7
+                                                anchors.leftMargin: 8
                                                 anchors.right: parent.right
+                                                anchors.rightMargin: 6
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 0
 
@@ -585,11 +587,19 @@ Loader {
                                             }
                                         }
 
+                                        // Subtle vertical hairline separating toggle from submenu trigger
                                         Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: 22
-                                            height: 28
-                                            radius: Theme.bentoRowRadius
+                                            width: 1
+                                            height: 22
+                                            color: Theme.borderHairline
+                                        }
+
+                                        // Generous 42x46 right chevron zone
+                                        Rectangle {
+                                            width: 42
+                                            height: parent.height
+                                            radius: Theme.radiusControl
                                             color: "transparent"
 
                                             StateOverlay {
@@ -600,11 +610,11 @@ Loader {
                                             Icon {
                                                 anchors.centerIn: parent
                                                 name: "chevron-right"
-                                                size: 14
-                                                color: (btToggleMouse.containsMouse || btArrowMouse.containsMouse) ? Theme.textPrimary : Theme.textMuted
+                                                size: 15
+                                                color: btArrowMouse.containsMouse ? Theme.accent : Theme.textMuted
 
                                                 transform: Translate {
-                                                    x: (btToggleMouse.containsMouse || btArrowMouse.containsMouse) ? 2 : 0
+                                                    x: btArrowMouse.containsMouse ? 2 : 0
                                                     Behavior on x {
                                                         NumberAnimation {
                                                             duration: Theme.motionEnabled ? Math.round(115 * Theme.motionScale) : 0
