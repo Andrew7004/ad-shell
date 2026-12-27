@@ -41,16 +41,20 @@ ShellRoot {
         id: lastUserFile
         path: "/var/cache/kj-shell/last-user"
         preload: true
+        blockLoading: true
         blockWrites: true
         atomicWrites: true
         printErrors: false
 
-        onLoaded: {
+        function _syncFromText() {
             const candidate = root.sanitizeUsername(text());
             if (candidate.length > 0) {
                 root.rememberedUser = candidate;
             }
         }
+
+        Component.onCompleted: _syncFromText()
+        onLoaded: _syncFromText()
     }
 
     // Detected Wayland sessions from /usr/share/wayland-sessions (with safe fallback)
@@ -483,11 +487,13 @@ ShellRoot {
 
                         Component.onCompleted: {
                             if (greeterWindow.isPrimary) {
-                                if (root.rememberedUser.length > 0) {
-                                    applyRememberedUser();
-                                } else {
-                                    userField.focusInput();
-                                }
+                                Qt.callLater(function() {
+                                    if (root.rememberedUser.length > 0) {
+                                        loginCard.applyRememberedUser();
+                                    } else {
+                                        userField.focusInput();
+                                    }
+                                });
                             }
                         }
 
