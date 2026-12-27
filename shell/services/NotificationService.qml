@@ -149,7 +149,7 @@ QtObject {
 
         for (let i = 0; i < root.toasts.length; ++i) {
             const item = root.toasts[i];
-            if (item && !item.absorbing && item.expiresAt > 0) {
+            if (item && !item.absorbing && !item.paused && item.expiresAt > 0) {
                 const remaining = item.expiresAt - now;
                 if (remaining <= 0) {
                     pruneExpired();
@@ -166,6 +166,40 @@ QtObject {
             expiryTimer.restart();
         } else {
             expiryTimer.stop();
+        }
+    }
+
+    function pauseToast(entryId) {
+        const now = Date.now();
+        let changed = false;
+        for (let i = 0; i < root.toasts.length; ++i) {
+            const item = root.toasts[i];
+            if (item && item.id === entryId && !item.absorbing && !item.paused && item.expiresAt > 0) {
+                item.remainingMs = Math.max(400, item.expiresAt - now);
+                item.paused = true;
+                item.expiresAt = 0;
+                changed = true;
+                break;
+            }
+        }
+        if (changed) {
+            scheduleNextExpiry();
+        }
+    }
+
+    function resumeToast(entryId) {
+        let changed = false;
+        for (let i = 0; i < root.toasts.length; ++i) {
+            const item = root.toasts[i];
+            if (item && item.id === entryId && !item.absorbing && item.paused) {
+                item.paused = false;
+                item.expiresAt = Date.now() + Math.max(400, item.remainingMs || root.defaultTimeoutMs);
+                changed = true;
+                break;
+            }
+        }
+        if (changed) {
+            scheduleNextExpiry();
         }
     }
 

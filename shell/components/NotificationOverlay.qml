@@ -88,15 +88,36 @@ Loader {
                         property bool absorbing: false
                         property string pendingEndAction: ""
 
-                        // Animated shell properties for entrance, dismissal, and water-drop absorption
-                        property real shellW: fullW
-                        property real shellH: fullH
-                        property real shellRadius: Theme.radiusPanel
+                        readonly property bool isHovered: toastHover.hovered
+                        readonly property int toastDurationMs: (modelData && modelData.expiresAt > 0)
+                            ? Math.max(600, modelData.expiresAt - Date.now())
+                            : NotificationService.defaultTimeoutMs
+
+                        // Animated shell properties for entrance, hover micro-lift, and clean slide-right archive
                         property real offsetX: 0
                         property real offsetY: Theme.motionEnabled ? -12 : 0
-                        property real dropRot: 0
-                        property real targetDx: 0
-                        property real targetDy: -40
+                        property real hoverY: isHovered && !exiting && !absorbing ? -2 : 0
+                        property real progressRatio: 1.0
+
+                        Behavior on hoverY {
+                            enabled: Theme.motionEnabled
+                            NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                        }
+
+                        onIsHoveredChanged: {
+                            if (!modelData || exiting || absorbing) {
+                                return;
+                            }
+                            if (isHovered) {
+                                progressAnim.pause();
+                                NotificationService.pauseToast(modelData.id);
+                            } else {
+                                NotificationService.resumeToast(modelData.id);
+                                if (progressAnim.paused) {
+                                    progressAnim.resume();
+                                }
+                            }
+                        }
 
                         function triggerExit(action) {
                             if (exiting || absorbing) {
@@ -104,6 +125,7 @@ Loader {
                             }
                             exiting = true;
                             pendingEndAction = action;
+                            progressAnim.stop();
                             enterAnim.stop();
                             exitAnim.restart();
                         }
@@ -113,16 +135,29 @@ Loader {
                                 return;
                             }
                             absorbing = true;
+                            progressAnim.stop();
                             enterAnim.stop();
-                            // Compute vector from this toast's center to TopBar's bell center
-                            const centerInWin = toastSlot.mapToItem(overlayWindow.contentItem, toastSlot.width / 2, toastSlot.height / 2);
-                            targetDx = overlayWindow.localBellX - centerInWin.x;
-                            targetDy = overlayWindow.localBellY - centerInWin.y;
-                            dropRot = targetDx >= 0 ? 18 : -18;
                             absorbAnim.restart();
                         }
 
-                        Component.onCompleted: enterAnim.restart()
+                        Component.onCompleted: {
+                            enterAnim.restart();
+                            if (!isCritical && modelData && modelData.expiresAt > 0) {
+                                progressAnim.duration = toastDurationMs;
+                                progressAnim.restart();
+                            }
+                        }
+
+                        // Smooth 2px Coral countdown bar (pauses automatically on hover)
+                        NumberAnimation {
+                            id: progressAnim
+                            target: toastSlot
+                            property: "progressRatio"
+                            from: 1.0
+                            to: 0.0
+                            duration: NotificationService.defaultTimeoutMs
+                            easing.type: Easing.Linear
+                        }
 
                         Connections {
                             target: NotificationService
@@ -177,102 +212,75 @@ Loader {
                             }
                         }
 
-                        // Water-drop absorption choreography: Phase 1 Condensation (105ms) -> Phase 2 Arc Flight (220ms)
-                        SequentialAnimation {
+                        // Clean slide-right archive transition (paired with Coral bell ping in TopBar)
+                        ParallelAnimation {
                             id: absorbAnim
                             onFinished: {
                                 if (toastSlot.modelData) {
                                     NotificationService.completeAbsorption(toastSlot.modelData.id);
                                 }
                             }
-
-                            // Phase 1: Text fades fast (75ms) while card condenses into a 14x18 ceramic water-drop (105ms)
-                            ParallelAnimation {
-                                NumberAnimation {
-                                    target: toastBento; property: "opacity"
-                                    to: 0.0; duration: Math.round(75 * Theme.motionScale)
-                                    easing.type: Easing.InCubic
-                                }
-                                NumberAnimation {
-                                    target: toastSlot; property: "shellW"
-                                    to: 14; duration: Math.round(105 * Theme.motionScale)
-                                    easing.type: Easing.InCubic
-                                }
-                                NumberAnimation {
-                                    target: toastSlot; property: "shellH"
-                                    to: 18; duration: Math.round(105 * Theme.motionScale)
-                                    easing.type: Easing.InCubic
-                                }
-                                NumberAnimation {
-                                    target: toastSlot; property: "shellRadius"
-                                    to: 9; duration: Math.round(105 * Theme.motionScale)
-                                    easing.type: Easing.InCubic
-                                }
-                                NumberAnimation {
-                                    target: toastSlot; property: "offsetY"
-                                    to: -6; duration: Math.round(105 * Theme.motionScale)
-                                    easing.type: Easing.InCubic
-                                }
+                            NumberAnimation {
+                                target: toastSlot; property: "offsetX"
+                                to: 34
+                                duration: Theme.motionEnabled ? Math.round(180 * Theme.motionScale) : 0
+                                easing.type: Easing.InCubic
                             }
-
-                            // Phase 2: Curved arc flight into bell center (OutCubic X + InQuad Y -> organic arc)
-                            ParallelAnimation {
-                                NumberAnimation {
-                                    target: toastSlot; property: "offsetX"
-                                    to: toastSlot.targetDx
-                                    duration: Math.round(220 * Theme.motionScale)
-                                    easing.type: Easing.OutCubic
-                                }
-                                NumberAnimation {
-                                    target: toastSlot; property: "offsetY"
-                                    to: toastSlot.targetDy
-                                    duration: Math.round(220 * Theme.motionScale)
-                                    easing.type: Easing.InQuad
-                                }
-                                NumberAnimation {
-                                    target: toastCard; property: "rotation"
-                                    to: toastSlot.dropRot
-                                    duration: Math.round(180 * Theme.motionScale)
-                                    easing.type: Easing.OutCubic
-                                }
-                                NumberAnimation {
-                                    target: toastSlot; property: "shellW"
-                                    to: 8; duration: Math.round(220 * Theme.motionScale)
-                                    easing.type: Easing.InCubic
-                                }
-                                NumberAnimation {
-                                    target: toastSlot; property: "shellH"
-                                    to: 10; duration: Math.round(220 * Theme.motionScale)
-                                    easing.type: Easing.InCubic
-                                }
-                                NumberAnimation {
-                                    target: toastCard; property: "opacity"
-                                    to: 0.2; duration: Math.round(220 * Theme.motionScale)
-                                    easing.type: Easing.InQuad
-                                }
+                            NumberAnimation {
+                                target: toastCard; property: "opacity"
+                                to: 0.0
+                                duration: Theme.motionEnabled ? Math.round(160 * Theme.motionScale) : 0
+                                easing.type: Easing.InCubic
                             }
                         }
 
-                        // 1-layer ceramic toast (radius 13, elevated surface + crisp 1px border)
+                        // 1-layer ceramic toast (radius 13, elevated surface + Coral hover border + 2px Coral timer bar)
                         Rectangle {
                             id: toastCard
                             anchors.centerIn: parent
-                            width: toastSlot.shellW
-                            height: toastSlot.shellH
-                            radius: toastSlot.absorbing ? toastSlot.shellRadius : 13
-                            color: toastSlot.absorbing ? Theme.accent : Theme.surfaceCard
+                            width: toastSlot.fullW
+                            height: toastSlot.fullH
+                            radius: 13
+                            color: Theme.surfaceCard
                             border.width: Theme.borderWidth
-                            border.color: toastSlot.absorbing ? Theme.accent : Theme.borderFrosted
+                            border.color: toastSlot.isCritical
+                                ? Theme.dangerBorder
+                                : (toastSlot.isHovered ? Theme.accentBorder : Theme.borderFrosted)
                             clip: true
                             opacity: Theme.motionEnabled ? 0.0 : 1.0
-                            transformOrigin: Item.Center
                             transform: Translate {
                                 x: toastSlot.offsetX
-                                y: toastSlot.offsetY
+                                y: toastSlot.offsetY + toastSlot.hoverY
                             }
 
-                            Behavior on color {
-                                ColorAnimation { duration: Math.round(90 * Theme.motionScale); easing.type: Easing.OutCubic }
+                            Behavior on border.color {
+                                ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                            }
+
+                            HoverHandler {
+                                id: toastHover
+                            }
+
+                            StateOverlay {
+                                hovered: toastSlot.isHovered
+                            }
+
+                            // 2px Coral countdown bar along bottom edge (hidden for persistent critical toasts)
+                            Rectangle {
+                                visible: !toastSlot.isCritical && !toastSlot.absorbing && !toastSlot.exiting
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 2
+                                color: Theme.surfaceTrack
+
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: Math.max(0, Math.round(parent.width * toastSlot.progressRatio))
+                                    color: Theme.accent
+                                }
                             }
 
                             Item {
@@ -367,7 +375,7 @@ Loader {
                                                     anchors.centerIn: parent
                                                     name: "x"
                                                     size: 12
-                                                    color: closeMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                                                    color: (closeMouse.containsMouse || toastSlot.isHovered) ? Theme.textPrimary : Theme.textMuted
                                                 }
 
                                                 MouseArea {

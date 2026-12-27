@@ -884,7 +884,7 @@ PanelWindow {
                         NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
                     }
 
-                    // Concentric absorption ripple
+                    // Concentric Coral ping ring (on toast archive & periodic unread reminder)
                     Rectangle {
                         id: bellRipple
                         anchors.centerIn: parent
@@ -892,8 +892,8 @@ PanelWindow {
                         height: 12
                         radius: width / 2
                         color: "transparent"
-                        border.width: 1
-                        border.color: bellButton.isNotifOpen ? Theme.textOnActive : Theme.textPrimary
+                        border.width: 1.5
+                        border.color: Theme.accent
                         opacity: 0.0
                         visible: opacity > 0.01
 
@@ -901,17 +901,17 @@ PanelWindow {
                             id: rippleAnim
                             NumberAnimation {
                                 target: bellRipple; property: "width"
-                                from: 12; to: 30; duration: Theme.motionEnabled ? Math.round(240 * Theme.motionScale) : 0
+                                from: 12; to: 32; duration: Theme.motionEnabled ? Math.round(340 * Theme.motionScale) : 0
                                 easing.type: Easing.OutCubic
                             }
                             NumberAnimation {
                                 target: bellRipple; property: "height"
-                                from: 12; to: 30; duration: Theme.motionEnabled ? Math.round(240 * Theme.motionScale) : 0
+                                from: 12; to: 32; duration: Theme.motionEnabled ? Math.round(340 * Theme.motionScale) : 0
                                 easing.type: Easing.OutCubic
                             }
                             NumberAnimation {
                                 target: bellRipple; property: "opacity"
-                                from: 0.45; to: 0.0; duration: Theme.motionEnabled ? Math.round(240 * Theme.motionScale) : 0
+                                from: 0.78; to: 0.0; duration: Theme.motionEnabled ? Math.round(340 * Theme.motionScale) : 0
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -983,13 +983,14 @@ PanelWindow {
                         }
                     }
 
-                    // 12s reminder strictly running: false when unread === 0 (0.00% idle CPU)
+                    // 15s unread reminder strictly running: false when unread === 0 (0.00% idle CPU)
                     Timer {
-                        interval: 12000
+                        interval: 15000
                         repeat: true
                         running: bellButton.unread > 0 && Theme.motionLevel !== "off" && !bellButton.isNotifOpen
                         onTriggered: {
                             if (!hoverSwingAnim.running && !absorbSwingAnim.running) {
+                                rippleAnim.restart();
                                 reminderSwingAnim.restart();
                             }
                         }
