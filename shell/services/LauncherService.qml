@@ -62,6 +62,7 @@ QtObject {
     }
 
     function show() {
+        SwitcherService.cancel();
         refreshApps(false);
         open = true;
     }
@@ -72,6 +73,7 @@ QtObject {
 
     function toggle() {
         if (!open) {
+            SwitcherService.cancel();
             refreshApps(false);
         }
         open = !open;

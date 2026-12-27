@@ -370,18 +370,7 @@ QtObject {
             const h = root.history[i];
             if (h && h.id === entry.id && !h.read) {
                 histChanged = true;
-                nextHist.push({
-                    id: h.id,
-                    notification: h.notification || null,
-                    appName: h.appName,
-                    desktopEntry: h.desktopEntry || "",
-                    summary: h.summary,
-                    body: h.body,
-                    critical: h.critical,
-                    openPath: h.openPath,
-                    timestamp: h.timestamp,
-                    read: true
-                });
+                nextHist.push(Object.assign({}, h, { read: true }));
             } else if (h) {
                 nextHist.push(h);
             }
@@ -425,16 +414,7 @@ QtObject {
         for (let i = 0; i < root.history.length; ++i) {
             const h = root.history[i];
             if (h) {
-                updated.push({
-                    id: h.id,
-                    appName: h.appName,
-                    summary: h.summary,
-                    body: h.body,
-                    critical: h.critical,
-                    openPath: h.openPath,
-                    timestamp: h.timestamp,
-                    read: true
-                });
+                updated.push(Object.assign({}, h, { read: true }));
             }
         }
         root.history = updated;

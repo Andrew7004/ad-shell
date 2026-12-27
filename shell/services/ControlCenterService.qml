@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import "../i18n"
 
 QtObject {
     id: root
@@ -10,14 +9,14 @@ QtObject {
     property string activePopover: ""
     // Active inline sub-view inside ControlCenterPopover: "" | "wifi" | "bluetooth" | "audio"
     property string activeSubView: ""
-    // SystemTray overflow menu, tray context menu & kj quick menu state (shared with PopoverBackdrop)
+    // SystemTray overflow menu & tray context menu state (shared with PopoverBackdrop)
     property bool trayOverflowOpen: false
+    property var trayOverflowScreen: null
     property bool trayMenuOpen: false
     property var trayMenuHandle: null
     property string trayMenuTitle: ""
     property real trayMenuAnchorX: 0
     property var trayMenuScreen: null
-    property bool kjMenuOpen: false
     // SettingsWindow state (840x600 centered modal with transient blurred backdrop)
     property bool settingsOpen: false
     property string settingsTab: "system"
@@ -45,9 +44,10 @@ QtObject {
 
         LauncherService.hide();
         CaptureService.close();
+        SwitcherService.cancel();
         trayOverflowOpen = false;
+        trayOverflowScreen = null;
         closeTrayMenu();
-        kjMenuOpen = false;
 
         if (prevPopover === "control" && prevSubView === "bluetooth" && (name !== "control" || nextSub !== "bluetooth")) {
             BluetoothService.stopScan();
@@ -100,8 +100,18 @@ QtObject {
         activeSubView = "";
         activePopover = "";
         trayOverflowOpen = false;
+        trayOverflowScreen = null;
         closeTrayMenu();
-        kjMenuOpen = false;
+    }
+
+    function toggleTrayOverflow(screenObj) {
+        const nextOpen = !trayOverflowOpen;
+        hide();
+        LauncherService.hide();
+        CaptureService.close();
+        SwitcherService.cancel();
+        trayOverflowScreen = nextOpen ? (screenObj || null) : null;
+        trayOverflowOpen = nextOpen;
     }
 
     function openTrayMenu(trayItem, anchorX, screenObj) {
@@ -115,6 +125,7 @@ QtObject {
         hide();
         LauncherService.hide();
         CaptureService.close();
+        SwitcherService.cancel();
         trayMenuHandle = trayItem.menu;
         trayMenuTitle = (trayItem.title || trayItem.tooltipTitle || trayItem.id || "").trim();
         trayMenuAnchorX = anchorX;
@@ -129,18 +140,11 @@ QtObject {
         trayMenuScreen = null;
     }
 
-    function toggleKjMenu() {
-        const next = !kjMenuOpen;
-        hide();
-        LauncherService.hide();
-        CaptureService.close();
-        kjMenuOpen = next;
-    }
-
     function closeAllPopovers() {
         hide();
         CaptureService.close();
         LauncherService.hide();
+        SwitcherService.cancel();
     }
 
     function toggle(subView) {
@@ -151,6 +155,7 @@ QtObject {
         hide();
         LauncherService.hide();
         CaptureService.close();
+        SwitcherService.cancel();
         if (tabName && tabName.length > 0) {
             settingsTab = tabName;
         } else if (!settingsTab || settingsTab.length === 0) {

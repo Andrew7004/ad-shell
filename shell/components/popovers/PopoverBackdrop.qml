@@ -13,7 +13,6 @@ Loader {
     readonly property bool anyPopoverOpen: ControlCenterService.open
         || ControlCenterService.trayOverflowOpen
         || ControlCenterService.trayMenuOpen
-        || ControlCenterService.kjMenuOpen
         || CaptureService.captureOpen
         || LauncherService.open
 

@@ -1269,12 +1269,18 @@ PanelWindow {
                         height: Theme.barControlHeight
                         width: 24
                         radius: Theme.radiusRailControl
-                        color: (reloading || reloadQuickMouse.containsMouse) ? Theme.accentSubtle : "transparent"
+                        color: "transparent"
                         border.width: (reloading || reloadQuickMouse.containsMouse) ? Theme.borderWidth : 0
                         border.color: Theme.accentBorder
 
-                        Behavior on color {
-                            ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: Theme.accentSubtle
+                            opacity: (reloadQuickBtn.reloading || reloadQuickMouse.containsMouse) ? 1.0 : 0.0
+                            Behavior on opacity {
+                                NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                            }
                         }
 
                         StateOverlay {
@@ -1457,12 +1463,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    const nextOpen = !ControlCenterService.trayOverflowOpen;
-                                    ControlCenterService.hide();
-                                    CaptureService.close();
-                                    ControlCenterService.trayOverflowOpen = nextOpen;
-                                }
+                                onClicked: ControlCenterService.toggleTrayOverflow(barWindow.screen)
                             }
                         }
                     }
@@ -1608,7 +1609,9 @@ PanelWindow {
 
     // Lazy overflow popover for SystemTray items beyond the visible limit (aligned under Island 3)
     Loader {
-        active: ControlCenterService.trayOverflowOpen && barWindow.overflowTrayItems.length > 0
+        active: ControlCenterService.trayOverflowOpen
+            && (!ControlCenterService.trayOverflowScreen || ControlCenterService.trayOverflowScreen === barWindow.screen)
+            && barWindow.overflowTrayItems.length > 0
         sourceComponent: Component {
             PanelWindow {
                 screen: barWindow.screen
@@ -1640,10 +1643,11 @@ PanelWindow {
                     bento: true
                     anchors.fill: parent
 
-                    BentoCard {
+                    Rectangle {
                         anchors.fill: parent
                         anchors.margins: Theme.bentoPadding
-                        pad: 4
+                        radius: Theme.bentoCardRadius
+                        color: Theme.railModuleBg
 
                         Row {
                             id: overflowRow

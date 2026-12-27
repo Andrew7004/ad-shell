@@ -69,6 +69,9 @@ QtObject {
         unlockFinishTimer.stop();
         LauncherService.hide();
         ControlCenterService.hide();
+        CaptureService.cancelOverlay();
+        CaptureService.close();
+        SwitcherService.cancel();
         pendingPassword = "";
         authenticating = false;
         unlocking = false;

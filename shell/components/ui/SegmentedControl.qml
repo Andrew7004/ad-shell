@@ -154,13 +154,6 @@ Rectangle {
                             name: optIcon
                             size: 14
                             color: active ? Theme.textOnActive : Theme.textSecondary
-
-                            Behavior on color {
-                                ColorAnimation {
-                                    duration: Theme.motionEnabled ? Math.round(120 * Theme.motionScale) : 0
-                                    easing.type: Easing.OutCubic
-                                }
-                            }
                         }
 
                         UiText {

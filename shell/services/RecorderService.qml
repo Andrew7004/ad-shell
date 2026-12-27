@@ -98,6 +98,7 @@ QtObject {
     }
 
     property Process actionProc: Process {
+        onExited: root.busy = false
         stdout: StdioCollector {
             onStreamFinished: {
                 root.busy = false;
