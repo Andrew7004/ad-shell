@@ -156,6 +156,12 @@ QtObject {
                 expiresAt: now + timeoutMs
             };
 
+            // While locked, archive directly to history without mounting toasts or running expiryTimer
+            if (LockService.locked) {
+                root._archiveEntry(entry, false);
+                return;
+            }
+
             const next = root.toasts.filter(function(item) {
                 return item.id !== entry.id;
             });

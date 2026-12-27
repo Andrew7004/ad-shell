@@ -597,6 +597,7 @@ def _xdg_app_dirs() -> list[Path]:
     candidates.extend([
         Path.home() / ".local" / "share" / "flatpak" / "exports" / "share" / "applications",
         Path("/var/lib/flatpak/exports/share/applications"),
+        Path("/var/lib/snapd/desktop/applications"),
     ])
     seen = set()
     out = []
@@ -632,6 +633,7 @@ def _xdg_icon_search_dirs() -> list[Path]:
         Path("/usr/share/icons"),
         Path.home() / ".local" / "share" / "flatpak" / "exports" / "share" / "icons",
         Path("/var/lib/flatpak/exports/share/icons"),
+        Path("/var/lib/snapd/desktop/icons"),
     ]
     themes = []
     active = _active_icon_theme()

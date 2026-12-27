@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Services.Pam
 import "../theme"
 import "../i18n"
@@ -13,6 +14,19 @@ QtObject {
     property bool authenticating: false
     property string statusMessage: ""
     property string pendingPassword: ""
+    property string pamConfig: "login"
+
+    // Prefer dedicated /etc/pam.d/kj-lock (safe on Ubuntu & Arch) when installed, fallback to "login"
+    property FileView pamProfileProbe: FileView {
+        path: "/etc/pam.d/kj-lock"
+        preload: true
+        printErrors: false
+        onLoaded: {
+            if ((text() || "").trim().length > 0) {
+                root.pamConfig = "kj-lock";
+            }
+        }
+    }
 
     signal authFailed()
 
@@ -27,7 +41,7 @@ QtObject {
     }
 
     property PamContext pam: PamContext {
-        config: "login"
+        config: root.pamConfig
 
         onPamMessage: {
             if (responseRequired) {

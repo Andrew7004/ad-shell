@@ -1841,7 +1841,7 @@ def inspect_archive_entries(archive_path: str, dest_dir: str, split_parts: list[
 
     elif engine == "rar":
         unrar = shutil.which("unrar")
-        sevenz = shutil.which("7z")
+        sevenz = (shutil.which("7z") or shutil.which("7zz"))
         if not unrar and not sevenz:
             return {
                 "ok": False,
@@ -2414,7 +2414,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
             except NotImplementedError:
                 if use_virtual_stream:
                     raise RuntimeError("Este ZIP multi-parte usa cifrado AES. Instalá 7zip (sudo pacman -S 7zip) para extraerlo.")
-                sevenz = shutil.which("7z")
+                sevenz = (shutil.which("7z") or shutil.which("7zz"))
                 if not sevenz:
                     raise RuntimeError("Este ZIP usa cifrado AES. Instalá el paquete opcional: sudo pacman -S 7zip")
                 pw_bytes = (password_bytes + b"\n") if password_bytes else b"\n"
@@ -2505,7 +2505,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
         elif engine == "bsdtar":
             if password_bytes:
-                sevenz = shutil.which("7z")
+                sevenz = (shutil.which("7z") or shutil.which("7zz"))
                 if not sevenz:
                     raise RuntimeError("Para extraer archivos .7z con contraseña instalá: sudo pacman -S 7zip")
                 rc, _ = _run_external_extractor(
@@ -2538,7 +2538,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
         elif engine == "rar":
             unrar = shutil.which("unrar")
-            sevenz = shutil.which("7z")
+            sevenz = (shutil.which("7z") or shutil.which("7zz"))
             if unrar:
                 expected_sz = int(meta.get("totalUncompressed") or 0) or archive_size
                 run_unrar_extract(

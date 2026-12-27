@@ -194,14 +194,18 @@ install_deps_debian() {
     )
     [[ "$SKIP_GREETD" -eq 0 ]]    && APT_PKGS+=(greetd)
     [[ "$WITH_KITTY" -eq 1 ]]     && APT_PKGS+=(kitty)
-    [[ "$WITH_ARCHIVES" -eq 1 ]]  && APT_PKGS+=(7zip unrar)
+    [[ "$WITH_ARCHIVES" -eq 1 ]]  && APT_PKGS+=(7zip)
     [[ "$WITH_RECORDER" -eq 1 ]]  && APT_PKGS+=(wf-recorder)
 
     log "Updating APT package index and installing base packages (${#APT_PKGS[@]})..."
     run_cmd sudo apt-get update
     run_cmd sudo apt-get install -y "${APT_PKGS[@]}"
 
-    # 1a. Umbriel via official Noctalia signed APT repository (https://pkg.noctalia.dev/deb)
+    if [[ "$WITH_ARCHIVES" -eq 1 ]]; then
+        run_cmd sudo apt-get install -y unrar || warn "Could not install 'unrar' (enable Ubuntu multiverse repo if you need .rar extraction)."
+    fi
+
+    # 1a. Umbriel via official Noctalia signed APT repository (extract keyring GPG only; never run dpkg -i as root)
     if ! command -v umbriel >/dev/null 2>&1 && ! apt-cache show umbriel >/dev/null 2>&1; then
         local NOCTALIA_SUITE="unstable"
         if [[ "$DISTRO_CODENAME" == "trixie" ]]; then
@@ -209,16 +213,23 @@ install_deps_debian() {
         fi
         log "Adding official Noctalia APT repository for Umbriel (suite: $NOCTALIA_SUITE)..."
         if [[ "$DRY_RUN" -eq 1 ]]; then
-            printf '[dry-run] download & install https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb\n'
+            printf '[dry-run] fetch keyring GPG from https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb (dpkg-deb extract only)\n'
             printf '[dry-run] write /etc/apt/sources.list.d/noctalia.list (%s)\n' "$NOCTALIA_SUITE"
             printf '[dry-run] sudo apt-get update && sudo apt-get install -y umbriel\n'
         else
-            local KEYRING_DEB
+            local KEYRING_DEB KEYRING_GPG
             KEYRING_DEB="$(mktemp --suffix=.deb)"
+            KEYRING_GPG="$(mktemp --suffix=.gpg)"
+            trap 'rm -f -- "${KEYRING_DEB:-}" "${KEYRING_GPG:-}"' RETURN
             curl -fsSL --proto '=https' --tlsv1.2 \
                 "https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb" -o "$KEYRING_DEB"
-            sudo dpkg -i "$KEYRING_DEB"
-            rm -f -- "$KEYRING_DEB"
+            dpkg-deb --fsys-tarfile "$KEYRING_DEB" \
+                | tar -xO ./usr/share/keyrings/nickh-archive-keyring.gpg > "$KEYRING_GPG"
+            if [[ ! -s "$KEYRING_GPG" ]]; then
+                echo "Error: extracted Noctalia GPG keyring is empty." >&2
+                exit 1
+            fi
+            sudo install -Dm644 "$KEYRING_GPG" /usr/share/keyrings/nickh-archive-keyring.gpg
             printf 'deb [signed-by=/usr/share/keyrings/nickh-archive-keyring.gpg] https://pkg.noctalia.dev/deb %s main\n' "$NOCTALIA_SUITE" \
                 | sudo tee /etc/apt/sources.list.d/noctalia.list >/dev/null
             sudo apt-get update
@@ -228,17 +239,35 @@ install_deps_debian() {
         run_cmd sudo apt-get install -y umbriel
     fi
 
-    # 1b. Quickshell: prefer official Debian/Ubuntu Universe repo; fallback to quickshell.org documented PPA on Ubuntu
+    # 1b. Quickshell: prefer official Debian/Ubuntu Universe repo; fallback to pinned PPA on Ubuntu with confirmation
     if ! command -v qs >/dev/null 2>&1; then
         if apt-cache show quickshell >/dev/null 2>&1; then
             log "Installing quickshell from official APT repository..."
             run_cmd sudo apt-get install -y quickshell
         elif [[ "$DISTRO_ID" == "ubuntu" || "$DISTRO_ID_LIKE" == *"ubuntu"* ]]; then
-            log "Quickshell not found in Ubuntu official repos; adding quickshell.org documented PPA (ppa:avengemedia/danklinux)..."
-            run_cmd sudo apt-get install -y software-properties-common
-            run_cmd sudo add-apt-repository -y ppa:avengemedia/danklinux
-            run_cmd sudo apt-get update
-            run_cmd sudo apt-get install -y quickshell
+            log "Quickshell is not in this Ubuntu release's official repos."
+            if [[ "$DRY_RUN" -eq 1 ]]; then
+                printf '[dry-run] prompt confirmation to add pinned ppa:avengemedia/danklinux (quickshell only) and install quickshell\n'
+            else
+                read -r -p "Add community PPA ppa:avengemedia/danklinux (pinned strictly to 'quickshell')? [y/N]: " ppa_ans
+                if [[ "${ppa_ans,,}" == "y" || "${ppa_ans,,}" == "s" ]]; then
+                    sudo apt-get install -y software-properties-common
+                    sudo add-apt-repository -y ppa:avengemedia/danklinux
+                    cat << 'EOF' | sudo tee /etc/apt/preferences.d/kj-quickshell-ppa.pref >/dev/null
+Package: *
+Pin: release o=LP-PPA-avengemedia-danklinux
+Pin-Priority: 100
+
+Package: quickshell
+Pin: release o=LP-PPA-avengemedia-danklinux
+Pin-Priority: 500
+EOF
+                    sudo apt-get update
+                    sudo apt-get install -y quickshell
+                else
+                    warn "Skipped Quickshell PPA. Install Quickshell manually from https://quickshell.org before starting kj-shell."
+                fi
+            fi
         else
             warn "Quickshell package not found in APT repositories. See https://quickshell.org for Debian/manual installation."
         fi
@@ -333,6 +362,23 @@ if command -v umbriel >/dev/null 2>&1; then
     run_cmd umbriel config validate -c "$REPO_DIR/compositor/greeter.toml"
 fi
 
+# Install dedicated minimal PAM profile for LockScreen (safe on both Ubuntu/Debian and Arch)
+if [[ ! -f /etc/pam.d/kj-lock ]]; then
+    log "Installing dedicated PAM profile /etc/pam.d/kj-lock..."
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        printf '[dry-run] install /etc/pam.d/kj-lock (%s)\n' "$DISTRO_FAMILY"
+    else
+        PAM_TMP="$(mktemp)"
+        if [[ "$DISTRO_FAMILY" == "debian" ]]; then
+            printf '# Minimal PAM auth profile for kj-shell LockScreen\n@include common-auth\n' > "$PAM_TMP"
+        else
+            printf '# Minimal PAM auth profile for kj-shell LockScreen\nauth include system-auth\n' > "$PAM_TMP"
+        fi
+        sudo install -Dm644 "$PAM_TMP" /etc/pam.d/kj-lock
+        rm -f -- "$PAM_TMP"
+    fi
+fi
+
 # 3. Enable NetworkManager, Bluetooth, and PipeWire/WirePlumber services
 log "Enabling NetworkManager and Bluetooth services..."
 run_cmd sudo systemctl enable --now NetworkManager.service
@@ -364,9 +410,19 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
     done
 
     # Detect distro greetd user (Arch: 'greeter', Debian/Ubuntu: '_greetd')
-    GREETD_USER="greeter"
-    if ! id -u greeter >/dev/null 2>&1 && id -u _greetd >/dev/null 2>&1; then
+    if id -u greeter >/dev/null 2>&1; then
+        GREETD_USER="greeter"
+    elif id -u _greetd >/dev/null 2>&1; then
         GREETD_USER="_greetd"
+    elif [[ "$DISTRO_FAMILY" == "debian" ]]; then
+        GREETD_USER="_greetd"
+    else
+        GREETD_USER="greeter"
+    fi
+
+    if [[ "$DRY_RUN" -eq 0 ]] && ! id -u "$GREETD_USER" >/dev/null 2>&1; then
+        echo "Error: greetd user '${GREETD_USER}' does not exist. Ensure the 'greetd' package is installed." >&2
+        exit 1
     fi
 
     run_cmd sudo mkdir -p /usr/local/share/kj-shell /etc/greetd
@@ -382,7 +438,7 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
         GREETD_TMP="$(mktemp)"
         trap 'rm -f -- "$TMPFILES_TMP" "$GREETD_TMP"' EXIT
         TARGET_USER="$(id -un)"
-        sed -e "s/__USER__/${TARGET_USER}/g" -e "s/greeter/${GREETD_USER}/g" \
+        sed -e "s/__USER__/${TARGET_USER}/g" -e "s/__GREETD_USER__/${GREETD_USER}/g" \
             "$REPO_DIR/greetd/tmpfiles-kj-shell.conf" > "$TMPFILES_TMP"
         sudo install -Dm644 "$TMPFILES_TMP" /etc/tmpfiles.d/kj-shell.conf
         if command -v systemd-tmpfiles >/dev/null 2>&1; then
@@ -394,7 +450,7 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
             cp -- "$XDG_CFG/kj-shell/theme" /var/cache/kj-shell/theme
         fi
 
-        sed "s/user = \"greeter\"/user = \"${GREETD_USER}\"/g" "$REPO_DIR/greetd/config.toml" > "$GREETD_TMP"
+        sed "s/__GREETD_USER__/${GREETD_USER}/g" "$REPO_DIR/greetd/config.toml" > "$GREETD_TMP"
         if [[ -f /etc/greetd/config.toml ]] && ! cmp -s /etc/greetd/config.toml "$GREETD_TMP"; then
             log "Backing up /etc/greetd/config.toml -> /etc/greetd/config.toml.bak.${STAMP}"
             sudo cp -- /etc/greetd/config.toml "/etc/greetd/config.toml.bak.${STAMP}"
