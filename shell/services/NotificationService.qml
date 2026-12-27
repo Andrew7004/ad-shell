@@ -57,6 +57,8 @@ QtObject {
             body: entry.body || "",
             critical: Boolean(entry.critical),
             openPath: entry.openPath || "",
+            openFilesDir: entry.openFilesDir || "",
+            openFilesDevice: entry.openFilesDevice || "",
             timestamp: entry.timestamp || Date.now(),
             read: Boolean(markRead)
         };
@@ -295,6 +297,7 @@ QtObject {
             critical: isCritical,
             openPath: opts.openPath || "",
             openFilesDir: opts.openFilesDir || "",
+            openFilesDevice: opts.openFilesDevice || "",
             timestamp: now,
             absorbing: false,
             expiresAt: now + timeoutMs
@@ -326,7 +329,9 @@ QtObject {
         if (!entry) {
             return;
         }
-        if (entry.openFilesDir && entry.openFilesDir.length > 0) {
+        if (entry.openFilesDevice && entry.openFilesDevice.length > 0) {
+            FilesService.openDeviceByPath(entry.openFilesDevice);
+        } else if (entry.openFilesDir && entry.openFilesDir.length > 0) {
             FilesService.openWindow(entry.openFilesDir);
         } else if (entry.openPath && entry.openPath.length > 0 && entry.openPath.charAt(0) === "/") {
             Quickshell.execDetached(["xdg-open", entry.openPath]);

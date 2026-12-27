@@ -2,8 +2,9 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../i18n"
 
-// Lazy file manager service (0% idle CPU, zero processes/timers until FilesWindow is opened)
+// Lazy file manager service (0% idle CPU; event-driven udevadm block hotplug watcher)
 QtObject {
     id: root
 
@@ -18,6 +19,9 @@ QtObject {
 
     property var places: []
     property var devices: []
+    property string busyDevice: ""
+    property bool _devicesInitialized: false
+    property var _knownDevices: ({})
     property var items: []
     property var selectedPaths: []
     property int focusIndex: -1
@@ -83,6 +87,246 @@ QtObject {
         onTriggered: root.feedbackVisible = false
     }
 
+    // Coalesces rapid udev block events (multi-partition USB sticks) into a single refresh
+    property Timer deviceDebounceTimer: Timer {
+        interval: 450
+        repeat: false
+        running: false
+        onTriggered: root.refreshDevices(false)
+    }
+
+    // Kernel-event-driven hotplug watcher (sleeps in kernel at 0.00% idle CPU)
+    property Process udevWatcherProc: Process {
+        command: ["udevadm", "monitor", "--udev", "--subsystem-match=block"]
+        running: true
+        stdout: SplitParser {
+            onRead: function(line) {
+                const s = (line || "").toLowerCase();
+                if (s.indexOf(" add ") !== -1 || s.indexOf(" remove ") !== -1 || s.indexOf(" change ") !== -1) {
+                    root.deviceDebounceTimer.restart();
+                }
+            }
+        }
+    }
+
+    property bool _devicesSilentScan: true
+    property Process devicesProc: Process {
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    if (d.ok && Array.isArray(d.devices)) {
+                        root._applyDevicesSnapshot(d.devices, root._devicesSilentScan);
+                    }
+                } catch (err) {
+                    // Ignore parse errors
+                }
+            }
+        }
+    }
+
+    property string _mountOpKind: "" // "mount" | "unmount"
+    property string _mountOpDev: ""
+    property string _mountOpLabel: ""
+    property bool _mountOpNavigate: false
+    property Process mountProc: Process {
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const kind = root._mountOpKind;
+                const lbl = root._mountOpLabel;
+                const navAfter = root._mountOpNavigate;
+                root.busyDevice = "";
+                root._mountOpKind = "";
+                root._mountOpDev = "";
+                root._mountOpLabel = "";
+                root._mountOpNavigate = false;
+
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    if (d.ok) {
+                        if (kind === "mount") {
+                            root.showFeedback(Strings.filesDeviceMounted, "success");
+                            root.refreshDevices(true);
+                            if (navAfter && d.mountPoint) {
+                                if (!root.open) {
+                                    root.openWindow(d.mountPoint);
+                                } else {
+                                    root.navigate(d.mountPoint, true);
+                                }
+                            }
+                        } else if (kind === "unmount") {
+                            const msg = d.ejected ? Strings.filesDeviceEjected : Strings.filesDeviceUnmounted;
+                            root.showFeedback(msg, "success");
+                            NotificationService.notify(
+                                Strings.filesTitle,
+                                lbl || Strings.filesDevices,
+                                msg
+                            );
+                            root.refreshDevices(true);
+                        }
+                    } else if (d.error) {
+                        root.showFeedback(d.error, "error");
+                        NotificationService.notify(
+                            Strings.filesTitle,
+                            lbl || Strings.filesDevices,
+                            d.error,
+                            { critical: true }
+                        );
+                    }
+                } catch (err) {
+                    root.showFeedback("Error en la operación del dispositivo.", "error");
+                }
+            }
+        }
+    }
+
+    Component.onCompleted: refreshDevices(true)
+
+    function _isInsidePath(curPath, basePath) {
+        if (!curPath || !basePath) {
+            return false;
+        }
+        const b = basePath.length > 1 && basePath.endsWith("/") ? basePath.slice(0, -1) : basePath;
+        return curPath === b || curPath.indexOf(b + "/") === 0;
+    }
+
+    function _applyDevicesSnapshot(nextList, silent) {
+        const prevMap = root._knownDevices || {};
+        const nextMap = {};
+        for (let i = 0; i < nextList.length; ++i) {
+            const dev = nextList[i];
+            if (dev && dev.devPath) {
+                nextMap[dev.devPath] = dev;
+            }
+        }
+
+        if (root._devicesInitialized && !silent) {
+            // Detect newly connected removable drives
+            for (let j = 0; j < nextList.length; ++j) {
+                const cur = nextList[j];
+                if (cur && cur.devPath && cur.removable && !prevMap[cur.devPath]) {
+                    const detail = cur.sizeText ? (cur.label + " · " + cur.sizeText) : cur.label;
+                    NotificationService.notify(
+                        Strings.filesTitle,
+                        Strings.filesDeviceConnectedTitle,
+                        detail,
+                        { openFilesDevice: cur.devPath }
+                    );
+                }
+            }
+
+            // Detect removed drives and rescue currentPath if browsing inside one
+            const prevKeys = Object.keys(prevMap);
+            for (let k = 0; k < prevKeys.length; ++k) {
+                const pDev = prevMap[prevKeys[k]];
+                if (pDev && !nextMap[pDev.devPath]) {
+                    if (root.open && pDev.path && root._isInsidePath(root.currentPath, pDev.path)) {
+                        root.navigate(root.homePath, false);
+                    }
+                    if (pDev.removable) {
+                        NotificationService.notify(
+                            Strings.filesTitle,
+                            Strings.filesDeviceRemovedTitle,
+                            pDev.label || pDev.devPath
+                        );
+                    }
+                }
+            }
+        }
+
+        root._knownDevices = nextMap;
+        root._devicesInitialized = true;
+        root.devices = nextList;
+    }
+
+    function refreshDevices(silent) {
+        if (devicesProc.running) {
+            return;
+        }
+        root._devicesSilentScan = Boolean(silent);
+        devicesProc.command = [root.toolPath, "devices"];
+        devicesProc.running = true;
+    }
+
+    function openDevice(dev) {
+        if (!dev || !dev.devPath) {
+            return;
+        }
+        if (dev.mounted && dev.path && dev.path.length > 0) {
+            if (!root.open) {
+                root.openWindow(dev.path);
+            } else {
+                root.navigate(dev.path, true);
+            }
+            return;
+        }
+        mountDevice(dev.devPath, dev.label || dev.devPath, true);
+    }
+
+    function openDeviceByPath(devPath) {
+        if (!devPath) {
+            return;
+        }
+        const list = root.devices || [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i] && list[i].devPath === devPath) {
+                openDevice(list[i]);
+                return;
+            }
+        }
+        mountDevice(devPath, devPath, true);
+    }
+
+    function mountDevice(devPath, label, navigateAfter) {
+        if (!devPath || mountProc.running) {
+            return;
+        }
+        root.busyDevice = devPath;
+        root._mountOpKind = "mount";
+        root._mountOpDev = devPath;
+        root._mountOpLabel = label || devPath;
+        root._mountOpNavigate = Boolean(navigateAfter);
+        root.showFeedback(Strings.filesDeviceMounting, "info");
+        mountProc.command = [root.toolPath, "mount", "--device", devPath];
+        mountProc.running = true;
+    }
+
+    function mountIso(isoPath, label) {
+        if (!isoPath || mountProc.running) {
+            return;
+        }
+        root.busyDevice = isoPath;
+        root._mountOpKind = "mount";
+        root._mountOpDev = isoPath;
+        root._mountOpLabel = label || isoPath;
+        root._mountOpNavigate = true;
+        root.showFeedback(Strings.filesDeviceMounting, "info");
+        mountProc.command = [root.toolPath, "mount-iso", "--path", isoPath];
+        mountProc.running = true;
+    }
+
+    function ejectDevice(dev) {
+        if (!dev || !dev.devPath || mountProc.running) {
+            return;
+        }
+        // Leave the mountpoint before unmounting so FilesWindow never holds it busy
+        if (root.open && dev.path && root._isInsidePath(root.currentPath, dev.path)) {
+            root.navigate(root.homePath, false);
+        }
+        root.busyDevice = dev.devPath;
+        root._mountOpKind = "unmount";
+        root._mountOpDev = dev.devPath;
+        root._mountOpLabel = dev.label || dev.devPath;
+        root._mountOpNavigate = false;
+        root.showFeedback(Strings.filesDeviceUnmounting, "info");
+        const args = [root.toolPath, "unmount", "--device", dev.devPath];
+        if (dev.removable) {
+            args.push("--eject");
+        }
+        mountProc.command = args;
+        mountProc.running = true;
+    }
+
     function showFeedback(text, kind) {
         root.feedbackText = text || "";
         root.feedbackKind = kind || "success";
@@ -137,7 +381,9 @@ QtObject {
                         if (d.home) root.homePath = d.home;
                         if (d.trashPath) root.trashPath = d.trashPath;
                         root.places = Array.isArray(d.places) ? d.places : [];
-                        root.devices = Array.isArray(d.devices) ? d.devices : [];
+                        if (Array.isArray(d.devices)) {
+                            root._applyDevicesSnapshot(d.devices, true);
+                        }
                     }
                 } catch (err) {
                     // Ignore parse errors

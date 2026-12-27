@@ -125,7 +125,7 @@ OFFICIAL_PKGS=(
     networkmanager bluez bluez-utils
     pipewire wireplumber pipewire-pulse pipewire-alsa
     xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
-    xdg-user-dirs xdg-utils libnotify
+    xdg-user-dirs xdg-utils libnotify udisks2
     grim slurp wl-clipboard glib2 libarchive util-linux
 )
 [[ "$SKIP_GREETD" -eq 0 ]]    && OFFICIAL_PKGS+=(greetd)

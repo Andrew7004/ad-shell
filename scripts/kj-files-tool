@@ -391,53 +391,384 @@ def cmd_places() -> dict:
         "isTrash": True,
     })
 
-    # External mounted drives via findmnt
-    devices = []
-    if shutil.which("findmnt"):
+    devices = _list_block_devices()
+    return {"ok": True, "home": str(home), "trashPath": str(t_files), "places": places, "devices": devices}
+
+
+DEV_PATH_RE = re.compile(r"^/dev/[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+
+def _is_real_block_device(dev_path: str) -> bool:
+    if not dev_path or not DEV_PATH_RE.match(dev_path):
+        return False
+    try:
+        st = os.lstat(dev_path)
+        return stat.S_ISBLK(st.st_mode)
+    except OSError:
+        return False
+
+
+def _system_root_disks() -> set[str]:
+    """Return parent block devices hosting critical OS mounts (never eligible for power-off)."""
+    protected: set[str] = set()
+    if not shutil.which("lsblk"):
+        return protected
+    try:
+        res = subprocess.run(
+            ["lsblk", "-J", "-o", "PATH,MOUNTPOINT,PKNAME"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return protected
+        data = json.loads(res.stdout)
+    except Exception:
+        return protected
+
+    os_mounts = {"/", "/boot", "/boot/efi", "/efi", "/home", "/var"}
+
+    def walk(nodes, parent_path=""):
+        for n in nodes or []:
+            if not isinstance(n, dict):
+                continue
+            p = (n.get("path") or "").strip()
+            mp = (n.get("mountpoint") or "").strip()
+            pk = (n.get("pkname") or "").strip()
+            disk = f"/dev/{pk}" if pk else (parent_path or p)
+            if mp in os_mounts:
+                if p:
+                    protected.add(p)
+                if disk:
+                    protected.add(disk)
+            walk(n.get("children"), p or parent_path)
+
+    walk(data.get("blockdevices"))
+    return protected
+
+
+def _human_size_short(size_bytes: int) -> str:
+    n = max(0, int(size_bytes or 0))
+    if n < 1024 ** 2:
+        return f"{max(1, n // 1024)} KB"
+    if n < 1024 ** 3:
+        return f"{n / (1024 ** 2):.0f} MB"
+    if n < 1024 ** 4:
+        return f"{n / (1024 ** 3):.1f} GB"
+    return f"{n / (1024 ** 4):.2f} TB"
+
+
+def _list_block_devices() -> list[dict]:
+    """List mounted and unmounted user-accessible storage volumes via lsblk."""
+    devices: list[dict] = []
+    if not shutil.which("lsblk"):
+        return devices
+    try:
+        res = subprocess.run(
+            [
+                "lsblk", "-J", "-b",
+                "-o", "NAME,PATH,LABEL,MODEL,FSTYPE,SIZE,MOUNTPOINT,RM,HOTPLUG,TYPE,TRAN,PKNAME,PARTTYPE",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            check=False,
+        )
+        if res.returncode != 0 or not res.stdout.strip():
+            return devices
+        data = json.loads(res.stdout)
+    except Exception:
+        return devices
+
+    skip_mounts = {"/", "/boot", "/boot/efi", "/efi", "/home", "/var", "/tmp", "/run"}
+    skip_fs = {"", "swap", "crypto_luks", "lvm2_member", "linux_raid_member", "squashfs", "iso9660_empty"}
+    efi_parttype = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+
+    def walk(nodes, parent_rm=False, parent_hotplug=False, parent_tran="", parent_model="", parent_path=""):
+        for n in nodes or []:
+            if not isinstance(n, dict):
+                continue
+            dtype = (n.get("type") or "").lower()
+            dev_path = (n.get("path") or "").strip()
+            if not dev_path or dev_path.startswith("/dev/zram"):
+                continue
+
+            is_loop = dev_path.startswith("/dev/loop")
+            rm = bool(n.get("rm")) or parent_rm
+            hotplug = bool(n.get("hotplug")) or parent_hotplug
+            tran = (n.get("tran") or parent_tran or "").lower()
+            model = (n.get("model") or parent_model or "").strip()
+            pkname = (n.get("pkname") or "").strip()
+            p_dev = f"/dev/{pkname}" if pkname else (parent_path or dev_path)
+
+            children = n.get("children") or []
+            if children:
+                walk(children, rm, hotplug, tran, model, dev_path)
+
+            fstype = (n.get("fstype") or "").strip().lower()
+            mountpoint = (n.get("mountpoint") or "").strip()
+            parttype = (n.get("parttype") or "").strip().lower()
+
+            # Allow mounted ISO/UDF loop images while skipping squashfs/snap/unused loop nodes
+            is_iso_loop = is_loop and fstype in ("iso9660", "udf") and bool(mountpoint)
+            if is_loop and not is_iso_loop:
+                continue
+
+            if fstype in skip_fs:
+                continue
+            if parttype == efi_parttype:
+                continue
+            if mountpoint in skip_mounts or mountpoint.startswith(("/boot/", "/sys/", "/proc/", "/dev/", "/run/user/")):
+                continue
+            # Only list leaf partitions or whole-disk filesystems without children
+            if dtype == "disk" and children:
+                continue
+
+            size_b = 0
+            try:
+                size_b = int(n.get("size") or 0)
+            except (TypeError, ValueError):
+                size_b = 0
+
+            is_removable = is_iso_loop or rm or hotplug or tran in ("usb", "mmc", "firewire")
+            raw_label = (n.get("label") or "").strip()
+            if raw_label:
+                label = raw_label
+            elif mountpoint:
+                label = os.path.basename(mountpoint.rstrip("/")) or model or os.path.basename(dev_path)
+            elif model:
+                label = f"{model} ({_human_size_short(size_b)})" if size_b > 0 else model
+            else:
+                label = f"{os.path.basename(dev_path)} ({_human_size_short(size_b)})" if size_b > 0 else os.path.basename(dev_path)
+
+            devices.append({
+                "id": dev_path,
+                "devPath": dev_path,
+                "parentDev": p_dev,
+                "label": label,
+                "model": model,
+                "path": mountpoint,
+                "mounted": bool(mountpoint and os.path.isdir(mountpoint)),
+                "removable": is_removable,
+                "isIso": is_iso_loop,
+                "transport": "iso" if is_iso_loop else tran,
+                "icon": "disc" if is_iso_loop else ("usb" if is_removable else "hard-drive"),
+                "fstype": fstype,
+                "size": size_b,
+                "sizeText": _human_size_short(size_b) if size_b > 0 else "",
+            })
+
+    walk(data.get("blockdevices"))
+    # Show removable/USB drives first, then mounted secondary volumes
+    devices.sort(key=lambda d: (not d["removable"], not d["mounted"], d["label"].lower()))
+    return devices
+
+
+def cmd_devices() -> dict:
+    return {"ok": True, "devices": _list_block_devices()}
+
+
+def cmd_mount(args: argparse.Namespace) -> dict:
+    dev = (args.device or "").strip()
+    if not _is_real_block_device(dev):
+        return {"ok": False, "error": "Dispositivo inválido o no disponible."}
+    if not shutil.which("udisksctl"):
+        return {"ok": False, "error": "Instalá udisks2 para montar dispositivos."}
+
+    # Strictly whitelist against user-accessible non-OS block devices
+    target_dev = None
+    for d in _list_block_devices():
+        if d["devPath"] == dev:
+            target_dev = d
+            break
+    if target_dev is None:
+        return {"ok": False, "error": "Dispositivo protegido o no montable."}
+    if target_dev["mounted"] and target_dev["path"]:
+        return {"ok": True, "devPath": dev, "mountPoint": target_dev["path"], "alreadyMounted": True}
+
+    try:
+        res = subprocess.run(
+            ["udisksctl", "mount", "-b", dev, "--no-user-interaction"],
+            capture_output=True,
+            text=True,
+            timeout=15.0,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "Tiempo agotado al montar el dispositivo."}
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo ejecutar udisksctl: {exc}"}
+
+    if res.returncode != 0:
+        err = (res.stderr or res.stdout or "").strip()
+        if "not authorized" in err.lower() or "authentication" in err.lower():
+            return {"ok": False, "error": "Requiere permisos de administrador para montar esta partición interna."}
+        return {"ok": False, "error": err or "No se pudo montar el dispositivo."}
+
+    mount_point = ""
+    for d in _list_block_devices():
+        if d["devPath"] == dev and d["mounted"] and d["path"]:
+            mount_point = d["path"]
+            break
+    if not mount_point:
+        m = re.search(r"\bat\s+(/[^\r\n]+?)\.?\s*$", res.stdout or "")
+        if m:
+            mount_point = m.group(1)
+
+    return {"ok": True, "devPath": dev, "mountPoint": mount_point}
+
+
+def cmd_mount_iso(args: argparse.Namespace) -> dict:
+    raw = (args.path or "").strip()
+    if not raw:
+        return {"ok": False, "error": "Ruta de imagen .iso inválida."}
+    real = os.path.realpath(os.path.expanduser(raw))
+    if not real.lower().endswith(".iso") or not os.path.isfile(real):
+        return {"ok": False, "error": "El archivo seleccionado no es una imagen .iso válida."}
+    if not shutil.which("udisksctl"):
+        return {"ok": False, "error": "Instalá udisks2 para montar imágenes .iso."}
+
+    try:
+        setup = subprocess.run(
+            ["udisksctl", "loop-setup", "-r", "-f", real, "--no-user-interaction"],
+            capture_output=True,
+            text=True,
+            timeout=12.0,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "Tiempo agotado al preparar la imagen .iso."}
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo ejecutar udisksctl: {exc}"}
+
+    if setup.returncode != 0:
+        err = (setup.stderr or setup.stdout or "").strip()
+        return {"ok": False, "error": err or "No se pudo montar la imagen .iso."}
+
+    m = re.search(r"(/dev/loop\d+)", setup.stdout or "")
+    if not m:
+        return {"ok": False, "error": "No se pudo detectar el dispositivo loop creado."}
+    loop_dev = m.group(1)
+
+    mount_point = ""
+    try:
+        mnt = subprocess.run(
+            ["udisksctl", "mount", "-b", loop_dev, "--no-user-interaction"],
+            capture_output=True,
+            text=True,
+            timeout=12.0,
+            check=False,
+        )
+        if mnt.returncode == 0:
+            mm = re.search(r"\bat\s+(/[^\r\n]+?)\.?\s*$", mnt.stdout or "")
+            if mm:
+                mount_point = mm.group(1)
+        elif "already mounted" not in (mnt.stderr or "").lower():
+            # Clean up loop device if mounting failed
+            subprocess.run(["udisksctl", "loop-delete", "-b", loop_dev, "--no-user-interaction"], capture_output=True, timeout=5.0, check=False)
+            return {"ok": False, "error": (mnt.stderr or mnt.stdout or "").strip() or "No se pudo montar la imagen .iso."}
+    except Exception as exc:
+        subprocess.run(["udisksctl", "loop-delete", "-b", loop_dev, "--no-user-interaction"], capture_output=True, timeout=5.0, check=False)
+        return {"ok": False, "error": f"Error al montar la imagen .iso: {exc}"}
+
+    if not mount_point:
+        for d in _list_block_devices():
+            if d["devPath"] == loop_dev and d["mounted"] and d["path"]:
+                mount_point = d["path"]
+                break
+
+    return {"ok": True, "devPath": loop_dev, "mountPoint": mount_point, "isIso": True}
+
+
+def cmd_unmount(args: argparse.Namespace) -> dict:
+    dev = (args.device or "").strip()
+    if not _is_real_block_device(dev):
+        return {"ok": False, "error": "Dispositivo inválido."}
+    if not shutil.which("udisksctl"):
+        return {"ok": False, "error": "Instalá udisks2 para desmontar dispositivos."}
+
+    # Strictly whitelist against user-accessible non-OS block devices
+    devices_now = _list_block_devices()
+    target_dev = None
+    for d in devices_now:
+        if d["devPath"] == dev:
+            target_dev = d
+            break
+    if target_dev is None:
+        return {"ok": False, "error": "Dispositivo protegido o no disponible."}
+
+    parent_dev = target_dev.get("parentDev") or dev
+    is_mounted = bool(target_dev.get("mounted"))
+    is_removable = bool(target_dev.get("removable"))
+    is_iso = bool(target_dev.get("isIso"))
+
+    if is_mounted:
         try:
             res = subprocess.run(
-                ["findmnt", "--json", "--real", "-o", "TARGET,SOURCE,FSTYPE,LABEL,SIZE,AVAIL"],
+                ["udisksctl", "unmount", "-b", dev, "--no-user-interaction"],
                 capture_output=True,
                 text=True,
-                timeout=2.0,
+                timeout=15.0,
                 check=False,
             )
-            if res.returncode == 0 and res.stdout.strip():
-                data = json.loads(res.stdout)
-                skip_targets = {"/", "/boot", "/boot/efi", "/home", "/var", "/tmp", "/run"}
-                skip_fs = {"tmpfs", "devtmpfs", "proc", "sysfs", "efivarfs", "cgroup2", "squashfs", "overlay", "autofs"}
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": "Tiempo agotado al desmontar."}
+        except OSError as exc:
+            return {"ok": False, "error": f"No se pudo ejecutar udisksctl: {exc}"}
 
-                def walk_fs(nodes):
-                    for n in nodes or []:
-                        tgt = n.get("target") or ""
-                        src = n.get("source") or ""
-                        fst = (n.get("fstype") or "").lower()
-                        lbl = n.get("label") or ""
-                        if (
-                            tgt
-                            and tgt not in skip_targets
-                            and not tgt.startswith(("/boot/", "/sys/", "/proc/", "/dev/", "/run/user/"))
-                            and fst not in skip_fs
-                            and not src.startswith(("/dev/loop", "/dev/zram"))
-                            and os.path.isdir(tgt)
-                        ):
-                            name = lbl.strip() if lbl.strip() else os.path.basename(tgt.rstrip("/"))
-                            devices.append({
-                                "id": "dev:" + tgt,
-                                "label": name or tgt,
-                                "path": tgt,
-                                "icon": "hard-drive",
-                                "fstype": fst,
-                                "size": n.get("size") or "",
-                                "avail": n.get("avail") or "",
-                            })
-                        walk_fs(n.get("children"))
+        if res.returncode != 0:
+            raw_err = (res.stderr or res.stdout or "").strip()
+            low_err = raw_err.lower()
+            if "busy" in low_err or "target is busy" in low_err:
+                return {"ok": False, "error": "El dispositivo está en uso. Cerrá los archivos abiertos."}
+            if "not authorized" in low_err or "authentication" in low_err:
+                return {"ok": False, "error": "Requiere permisos de administrador para desmontar esta partición."}
+            return {"ok": False, "error": raw_err or "No se pudo desmontar el dispositivo."}
 
-                walk_fs(data.get("filesystems"))
+    # Never power-off if sibling partitions on the same physical drive are still mounted
+    # or if the parent disk hosts any critical OS mount (/, /boot, /home, /var).
+    ejected = False
+    sibling_still_mounted = False
+    if is_iso:
+        try:
+            d_res = subprocess.run(
+                ["udisksctl", "loop-delete", "-b", dev, "--no-user-interaction"],
+                capture_output=True,
+                text=True,
+                timeout=8.0,
+                check=False,
+            )
+            ejected = (d_res.returncode == 0)
         except Exception:
-            pass
+            ejected = False
+    elif args.eject and is_removable and _is_real_block_device(parent_dev):
+        os_disks = _system_root_disks()
+        if parent_dev not in os_disks:
+            refreshed = _list_block_devices()
+            for other in refreshed:
+                if other["devPath"] != dev and other.get("parentDev") == parent_dev and other.get("mounted"):
+                    sibling_still_mounted = True
+                    break
+            if not sibling_still_mounted:
+                try:
+                    p_res = subprocess.run(
+                        ["udisksctl", "power-off", "-b", parent_dev, "--no-user-interaction"],
+                        capture_output=True,
+                        text=True,
+                        timeout=10.0,
+                        check=False,
+                    )
+                    ejected = (p_res.returncode == 0)
+                except Exception:
+                    ejected = False
 
-    return {"ok": True, "home": str(home), "trashPath": str(t_files), "places": places, "devices": devices}
+    return {
+        "ok": True,
+        "devPath": dev,
+        "ejected": ejected,
+        "siblingMounted": sibling_still_mounted,
+    }
 
 
 # ==============================================================================
@@ -1870,6 +2201,17 @@ def main() -> None:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("places")
+    sub.add_parser("devices")
+
+    p_mnt = sub.add_parser("mount")
+    p_mnt.add_argument("--device", required=True)
+
+    p_miso = sub.add_parser("mount-iso")
+    p_miso.add_argument("--path", required=True)
+
+    p_umnt = sub.add_parser("unmount")
+    p_umnt.add_argument("--device", required=True)
+    p_umnt.add_argument("--eject", action="store_true")
 
     p_list = sub.add_parser("list")
     p_list.add_argument("directory", nargs="?", default="")
@@ -1931,6 +2273,14 @@ def main() -> None:
 
     if args.cmd == "places":
         out = cmd_places()
+    elif args.cmd == "devices":
+        out = cmd_devices()
+    elif args.cmd == "mount":
+        out = cmd_mount(args)
+    elif args.cmd == "mount-iso":
+        out = cmd_mount_iso(args)
+    elif args.cmd == "unmount":
+        out = cmd_unmount(args)
     elif args.cmd == "list":
         out = cmd_list(args)
     elif args.cmd == "mkdir":

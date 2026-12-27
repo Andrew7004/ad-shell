@@ -558,7 +558,10 @@ Item {
                                         delegate: Rectangle {
                                             id: devRow
                                             required property var modelData
-                                            readonly property bool active: modelData && FilesService.currentPath === modelData.path
+                                            readonly property bool mounted: Boolean(modelData && modelData.mounted)
+                                            readonly property bool active: Boolean(modelData && modelData.path && FilesService.currentPath === modelData.path)
+                                            readonly property bool isBusy: Boolean(modelData && FilesService.busyDevice === modelData.devPath)
+                                            readonly property bool canEject: Boolean(modelData && (modelData.mounted || modelData.removable))
 
                                             width: sideCol.width
                                             height: 30
@@ -566,6 +569,7 @@ Item {
                                             color: active ? Theme.surfaceActive : "transparent"
                                             border.width: active ? Theme.borderWidth : 0
                                             border.color: Theme.borderActive
+                                            opacity: isBusy ? 0.55 : (mounted ? 1.0 : 0.78)
 
                                             // Surgical 3px Coral active indicator bar
                                             Rectangle {
@@ -588,8 +592,8 @@ Item {
                                             Row {
                                                 anchors.left: parent.left
                                                 anchors.leftMargin: 9
-                                                anchors.right: parent.right
-                                                anchors.rightMargin: 8
+                                                anchors.right: ejectBtn.visible ? ejectBtn.left : parent.right
+                                                anchors.rightMargin: ejectBtn.visible ? 4 : 8
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 8
                                                 transform: Translate {
@@ -604,14 +608,14 @@ Item {
 
                                                 Icon {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    name: "hard-drive"
+                                                    name: (devRow.modelData && devRow.modelData.icon) ? devRow.modelData.icon : "hard-drive"
                                                     size: 14
                                                     color: devRow.active ? Theme.accent : (devMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
                                                 }
 
                                                 UiText {
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    width: parent.width - 22
+                                                    width: Math.max(20, parent.width - 22)
                                                     role: "body"
                                                     font.weight: devRow.active ? Font.DemiBold : Font.Medium
                                                     text: devRow.modelData ? devRow.modelData.label : ""
@@ -620,16 +624,49 @@ Item {
                                                 }
                                             }
 
+                                            // Safe Unmount / Eject button
+                                            Rectangle {
+                                                id: ejectBtn
+                                                visible: devRow.canEject
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: 4
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 22
+                                                height: 22
+                                                radius: 5
+                                                z: 2
+                                                color: ejectMouse.containsMouse ? Theme.dangerSubtle : "transparent"
+
+                                                Icon {
+                                                    anchors.centerIn: parent
+                                                    name: "eject"
+                                                    size: 12
+                                                    color: ejectMouse.containsMouse ? Theme.danger : Theme.textMuted
+                                                }
+
+                                                MouseArea {
+                                                    id: ejectMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    enabled: !devRow.isBusy
+                                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                    onClicked: {
+                                                        win.closeContextMenu();
+                                                        FilesService.ejectDevice(devRow.modelData);
+                                                    }
+                                                }
+                                            }
+
                                             MouseArea {
                                                 id: devMouse
                                                 anchors.fill: parent
+                                                anchors.rightMargin: ejectBtn.visible ? 28 : 0
                                                 hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
+                                                enabled: !devRow.isBusy
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                                 onClicked: {
                                                     win.closeContextMenu();
-                                                    if (devRow.modelData && devRow.modelData.path) {
-                                                        FilesService.navigate(devRow.modelData.path, true);
-                                                    }
+                                                    FilesService.openDevice(devRow.modelData);
                                                 }
                                             }
                                         }
@@ -1617,6 +1654,31 @@ Item {
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxOpen; color: Theme.textPrimary }
                                 }
                                 MouseArea { id: cmOpen; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const it = win.ctxItem; win.closeContextMenu(); FilesService.openItem(it); } }
+                            }
+
+                            // Mount ISO image (read-only via udisks2 loop-setup)
+                            Rectangle {
+                                visible: Boolean(win.ctxItem && win.ctxItem.name && win.ctxItem.name.toLowerCase().endsWith(".iso"))
+                                width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
+                                StateOverlay { hovered: cmIso.containsMouse; pressed: cmIso.pressed }
+                                Row {
+                                    anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "disc"; size: 14; color: Theme.accent }
+                                    UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.weight: Font.DemiBold; text: Strings.filesCtxMountIso; color: Theme.textPrimary }
+                                }
+                                MouseArea {
+                                    id: cmIso
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        const it = win.ctxItem;
+                                        win.closeContextMenu();
+                                        if (it && it.path) {
+                                            FilesService.mountIso(it.path, it.name);
+                                        }
+                                    }
+                                }
                             }
 
                             // Extract here (archives only)
