@@ -345,6 +345,226 @@ WlSessionLock {
                         }
                     }
                 }
+
+                // Compact Ceramic Coral Bento Now Playing card (visible ONLY when MPRIS player is active)
+                Rectangle {
+                    id: lockMediaCard
+                    visible: MprisService.hasPlayer && MprisService.displayTitle.length > 0
+                    width: Theme.authCardWidth
+                    height: lockMediaBento.implicitHeight + (Theme.bentoPadding * 2)
+                    radius: Theme.radiusPanel
+                    color: Theme.railBg
+                    border.width: Theme.borderWidth
+                    border.color: Theme.borderFrosted
+                    opacity: unlockCard.opacity
+                    transform: Translate { y: unlockCard.animY }
+
+                    BentoCard {
+                        id: lockMediaBento
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: Theme.bentoPadding
+                        pad: 10
+                        spacing: 8
+
+                        Row {
+                            width: parent.width
+                            spacing: 10
+
+                            // 40x40 rounded album art with Ceramic disc fallback
+                            Rectangle {
+                                id: lockArtBox
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 40
+                                height: 40
+                                radius: 8
+                                color: Theme.surfaceSecondary
+                                border.width: Theme.borderWidth
+                                border.color: Theme.borderHairline
+                                clip: true
+                                scale: MprisService.isPlaying ? 1.0 : 0.94
+                                opacity: MprisService.isPlaying ? 1.0 : 0.84
+
+                                Behavior on scale {
+                                    enabled: Theme.motionEnabled
+                                    NumberAnimation { duration: Theme.animTabSwitch; easing.type: Easing.OutCubic }
+                                }
+
+                                Icon {
+                                    visible: lockArtImg.status !== Image.Ready
+                                    anchors.centerIn: parent
+                                    name: "disc"
+                                    size: 18
+                                    color: Theme.accent
+                                }
+
+                                Image {
+                                    id: lockArtImg
+                                    anchors.fill: parent
+                                    source: MprisService.artUrl
+                                    sourceSize: Qt.size(96, 96)
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: false
+                                    smooth: true
+                                }
+                            }
+
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - lockArtBox.width - lockMediaBtns.width - 20
+                                spacing: 1
+
+                                UiText {
+                                    width: parent.width
+                                    role: "body"
+                                    font.weight: Font.DemiBold
+                                    text: MprisService.displayTitle
+                                    color: Theme.textPrimary
+                                    elide: Text.ElideRight
+                                }
+
+                                UiText {
+                                    visible: MprisService.displaySubtitle.length > 0
+                                    width: parent.width
+                                    role: "micro"
+                                    text: MprisService.displaySubtitle
+                                    color: Theme.textSecondary
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Row {
+                                id: lockMediaBtns
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 3
+
+                                // Previous
+                                Rectangle {
+                                    width: 26
+                                    height: 26
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    radius: Theme.bentoRowRadius
+                                    color: "transparent"
+                                    opacity: MprisService.canGoPrevious ? 1.0 : 0.35
+
+                                    StateOverlay {
+                                        hovered: lockPrevMouse.containsMouse && lockPrevMouse.enabled
+                                        pressed: lockPrevMouse.pressed && lockPrevMouse.enabled
+                                    }
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: "skip-back"
+                                        size: 13
+                                        color: lockPrevMouse.containsMouse ? Theme.accent : Theme.textPrimary
+                                    }
+
+                                    MouseArea {
+                                        id: lockPrevMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: MprisService.canGoPrevious
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: MprisService.previous()
+                                    }
+                                }
+
+                                // Coral Play / Pause
+                                Rectangle {
+                                    width: 30
+                                    height: 28
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    radius: 8
+                                    color: Theme.accentSubtle
+                                    border.width: Theme.borderWidth
+                                    border.color: Theme.accentBorder
+                                    opacity: MprisService.canPlayPause ? 1.0 : 0.4
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: Theme.accent
+                                        opacity: (MprisService.canPlayPause && lockPlayMouse.containsMouse) ? 1.0 : 0.0
+                                        Behavior on opacity {
+                                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+
+                                    transformOrigin: Item.Center
+                                    scale: (MprisService.canPlayPause && lockPlayMouse.pressed) ? 0.92 : 1.0
+                                    Behavior on scale {
+                                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                    }
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: MprisService.isPlaying ? "pause" : "play"
+                                        size: 14
+                                        color: (MprisService.canPlayPause && lockPlayMouse.containsMouse) ? Theme.textOnAccent : Theme.accent
+                                    }
+
+                                    MouseArea {
+                                        id: lockPlayMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: MprisService.canPlayPause
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: MprisService.togglePlay()
+                                    }
+                                }
+
+                                // Next
+                                Rectangle {
+                                    width: 26
+                                    height: 26
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    radius: Theme.bentoRowRadius
+                                    color: "transparent"
+                                    opacity: MprisService.canGoNext ? 1.0 : 0.35
+
+                                    StateOverlay {
+                                        hovered: lockNextMouse.containsMouse && lockNextMouse.enabled
+                                        pressed: lockNextMouse.pressed && lockNextMouse.enabled
+                                    }
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: "skip-forward"
+                                        size: 13
+                                        color: lockNextMouse.containsMouse ? Theme.accent : Theme.textPrimary
+                                    }
+
+                                    MouseArea {
+                                        id: lockNextMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: MprisService.canGoNext
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: MprisService.next()
+                                    }
+                                }
+                            }
+                        }
+
+                        // Thin Coral progress bar
+                        Rectangle {
+                            visible: MprisService.lengthSec > 0
+                            width: parent.width
+                            height: 3
+                            radius: 1.5
+                            color: Theme.surfaceTrack
+
+                            Rectangle {
+                                width: Math.round(parent.width * MprisService.progressRatio)
+                                height: parent.height
+                                radius: parent.radius
+                                color: Theme.accent
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -191,6 +191,7 @@ ShellRoot {
     WindowSwitcherOverlay {}
     ControlCenterPopover {}
     WeatherPopover {}
+    MediaPopover {}
     NotificationsPopover {}
     TrayContextMenu {}
     SettingsWindow {}

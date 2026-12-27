@@ -783,6 +783,188 @@ PanelWindow {
                     }
                 }
 
+                // Smooth lateral-expanding Dynamic Media Pill (Coral equalizer + seamless marquee; 0% idle CPU)
+                Item {
+                    id: mediaSlot
+                    readonly property bool active: MprisService.hasPlayer && MprisService.displayTitle.length > 0
+                    readonly property bool isMediaOpen: ControlCenterService.activePopover === "media"
+                    readonly property real targetW: mediaInnerRow.implicitWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: Theme.barControlHeight
+                    width: active ? targetW : 0
+                    opacity: active ? 1.0 : 0.0
+                    visible: width > 0.5 || active
+                    clip: true
+
+                    Behavior on width {
+                        enabled: Theme.motionEnabled
+                        NumberAnimation {
+                            duration: Math.round(200 * Theme.motionScale)
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Behavior on opacity {
+                        enabled: Theme.motionEnabled
+                        NumberAnimation {
+                            duration: Math.round(150 * Theme.motionScale)
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Row {
+                        id: mediaInnerRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 1
+                            height: 12
+                            color: Theme.borderHairline
+                        }
+
+                        Rectangle {
+                            id: mediaPill
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: Theme.barControlHeight
+                            implicitWidth: mediaPillRow.implicitWidth + 14
+                            radius: Theme.radiusRailControl
+                            color: mediaSlot.isMediaOpen ? Theme.accentSubtle : "transparent"
+                            border.width: mediaSlot.isMediaOpen ? Theme.borderWidth : 0
+                            border.color: Theme.accentBorder
+
+                            StateOverlay {
+                                hovered: mediaPillMouse.containsMouse
+                                pressed: mediaPillMouse.pressed
+                                activeSurface: mediaSlot.isMediaOpen
+                            }
+
+                            transformOrigin: Item.Center
+                            scale: mediaPillMouse.pressed ? Theme.pressScaleButton : 1.0
+                            Behavior on scale {
+                                NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                            }
+
+                            Row {
+                                id: mediaPillRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                // 4-bar Coral equalizer (animates ONLY while actively playing)
+                                Row {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 1.5
+                                    height: 12
+
+                                    Repeater {
+                                        model: [
+                                            { minH: 3, maxH: 10, dur: 640 },
+                                            { minH: 4, maxH: 12, dur: 490 },
+                                            { minH: 3, maxH: 11, dur: 730 },
+                                            { minH: 3, maxH: 9,  dur: 560 }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            width: 2
+                                            radius: 1
+                                            anchors.bottom: parent.bottom
+                                            color: Theme.accent
+                                            opacity: MprisService.isPlaying ? 1.0 : 0.55
+                                            height: MprisService.isPlaying ? modelData.maxH : 3.5
+
+                                            SequentialAnimation on height {
+                                                running: mediaSlot.active && MprisService.isPlaying && Theme.motionEnabled
+                                                loops: Animation.Infinite
+                                                NumberAnimation { from: modelData.minH; to: modelData.maxH; duration: modelData.dur; easing.type: Easing.InOutSine }
+                                                NumberAnimation { from: modelData.maxH; to: modelData.minH; duration: modelData.dur; easing.type: Easing.InOutSine }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Seamless scrolling marquee (only scrolls when title exceeds 124px AND is playing)
+                                Item {
+                                    id: marqueeViewport
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    readonly property int maxW: 124
+                                    readonly property int gapPx: 28
+                                    readonly property real textW: Math.ceil(marqueeLead.implicitWidth)
+                                    readonly property bool shouldScroll: mediaSlot.active
+                                        && MprisService.isPlaying
+                                        && Theme.motionEnabled
+                                        && textW > maxW
+                                    width: Math.min(maxW, Math.max(24, textW))
+                                    height: marqueeLead.implicitHeight
+                                    clip: true
+
+                                    Row {
+                                        id: marqueeTrack
+                                        spacing: marqueeViewport.gapPx
+                                        property real scrollX: 0
+                                        transform: Translate { x: marqueeTrack.scrollX }
+
+                                        Connections {
+                                            target: MprisService
+                                            function onDisplayTitleChanged() {
+                                                marqueeTrack.scrollX = 0;
+                                                if (marqueeViewport.shouldScroll) {
+                                                    marqueeAnim.restart();
+                                                }
+                                            }
+                                        }
+
+                                        SequentialAnimation {
+                                            id: marqueeAnim
+                                            running: marqueeViewport.shouldScroll
+                                            loops: Animation.Infinite
+                                            onRunningChanged: {
+                                                if (!running) {
+                                                    marqueeTrack.scrollX = 0;
+                                                }
+                                            }
+                                            PauseAnimation { duration: 2000 }
+                                            NumberAnimation {
+                                                target: marqueeTrack
+                                                property: "scrollX"
+                                                from: 0
+                                                to: -(marqueeViewport.textW + marqueeViewport.gapPx)
+                                                duration: Math.max(2800, Math.round((marqueeViewport.textW + marqueeViewport.gapPx) * 40))
+                                                easing.type: Easing.Linear
+                                            }
+                                        }
+
+                                        UiText {
+                                            id: marqueeLead
+                                            role: "caption"
+                                            font.weight: Font.Medium
+                                            text: MprisService.displayTitle
+                                            color: mediaSlot.isMediaOpen ? Theme.accent : Theme.textPrimary
+                                        }
+
+                                        UiText {
+                                            visible: marqueeViewport.shouldScroll
+                                            role: "caption"
+                                            font.weight: Font.Medium
+                                            text: MprisService.displayTitle
+                                            color: mediaSlot.isMediaOpen ? Theme.accent : Theme.textPrimary
+                                        }
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: mediaPillMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: ControlCenterService.togglePopover("media")
+                            }
+                        }
+                    }
+                }
+
                 // Smooth lateral-expanding capture countdown pill inside Central Island (0% idle CPU when inactive)
                 Item {
                     id: countdownSlot
@@ -1529,7 +1711,7 @@ PanelWindow {
                                 }
                             }
 
-                            // Network icon (crisp 16px) + 8x2 ceramic green underline bar (3px gap)
+                            // Network icon (crisp 16px, locked baseline) + 8x2 ceramic LED underline bar
                             Item {
                                 visible: NetworkService.available
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1538,7 +1720,7 @@ PanelWindow {
 
                                 Icon {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    y: barWindow.networkConnected ? 2 : Math.round((parent.height - height) / 2)
+                                    y: 2
                                     name: barWindow.networkIconName
                                     size: 16
                                     color: statusPill.isHubOpen
@@ -1547,17 +1729,17 @@ PanelWindow {
                                 }
 
                                 Rectangle {
-                                    visible: barWindow.networkConnected
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: 21
                                     width: 8
                                     height: 2
                                     radius: 1
-                                    color: statusPill.statusDotColor
+                                    color: barWindow.networkConnected ? statusPill.statusDotColor : Theme.textMuted
+                                    opacity: barWindow.networkConnected ? 1.0 : 0.25
                                 }
                             }
 
-                            // Bluetooth icon (crisp 16px) + 8x2 ceramic green underline bar (3px gap)
+                            // Bluetooth icon (crisp 16px, locked baseline) + 8x2 ceramic LED underline bar
                             Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 18
@@ -1565,9 +1747,7 @@ PanelWindow {
 
                                 Icon {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    y: (BluetoothService.powered && BluetoothService.hasConnectedDevice)
-                                        ? 2
-                                        : Math.round((parent.height - height) / 2)
+                                    y: 2
                                     name: BluetoothService.powered ? "bluetooth" : "bluetooth-off"
                                     size: 16
                                     opacity: BluetoothService.powered ? 1.0 : 0.45
@@ -1577,13 +1757,15 @@ PanelWindow {
                                 }
 
                                 Rectangle {
-                                    visible: BluetoothService.powered && BluetoothService.hasConnectedDevice
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: 21
                                     width: 8
                                     height: 2
                                     radius: 1
-                                    color: statusPill.statusDotColor
+                                    color: (BluetoothService.powered && BluetoothService.hasConnectedDevice)
+                                        ? statusPill.statusDotColor
+                                        : Theme.textMuted
+                                    opacity: (BluetoothService.powered && BluetoothService.hasConnectedDevice) ? 1.0 : 0.25
                                 }
                             }
                         }

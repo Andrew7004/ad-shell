@@ -480,6 +480,10 @@ QtObject {
         return padTwo(h24) + ":" + mins;
     }
 
+    // MPRIS Media Player
+    readonly property string mediaPlayerFallbackApp: tr("Media", "Multimedia")
+    readonly property string mediaPlayerNoTrack: tr("Nothing playing", "Sin reproducción")
+
     function formatShortDate(date) {
         if (!date || isNaN(date.getTime())) {
             return "";
