@@ -183,23 +183,17 @@ Loader {
                 width: 284 + Math.round(calendarMask.width)
                 height: weatherCol.implicitHeight + (Theme.bentoPadding * 2)
 
-                property real animY: -6
-                transformOrigin: Item.Top
+                property real animY: -8
                 transform: Translate { y: bentoContainer.animY }
-                scale: 0.96
                 opacity: Theme.animBlurOpacityFloor
 
+                // Pure Translate + opacity (zero fractional scale distortion on NativeRendering digits)
                 ParallelAnimation {
                     id: enterAnim
                     NumberAnimation {
-                        target: bentoContainer; property: "scale"
-                        from: 0.96; to: 1.0; duration: Theme.animPopoverIn
-                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
-                    }
-                    NumberAnimation {
                         target: bentoContainer; property: "animY"
-                        from: -6; to: 0; duration: Theme.animPopoverIn
-                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
+                        from: -8; to: 0; duration: Theme.animPopoverIn
+                        easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
                         target: bentoContainer; property: "opacity"
@@ -215,12 +209,8 @@ Loader {
                         weatherPopoverLoader.closing = false;
                     }
                     NumberAnimation {
-                        target: bentoContainer; property: "scale"
-                        to: 0.96; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
-                    }
-                    NumberAnimation {
                         target: bentoContainer; property: "animY"
-                        to: -3; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: -5; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
                     }
                     NumberAnimation {
                         target: bentoContainer; property: "opacity"

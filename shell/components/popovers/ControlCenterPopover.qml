@@ -188,22 +188,16 @@ Loader {
                     NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
                 }
 
-                property real animY: -6
-                transformOrigin: Item.Top
+                property real animY: -8
                 transform: Translate { y: popoverCard.animY }
-                scale: 0.97
                 opacity: Theme.animBlurOpacityFloor
 
+                // Pure Translate + opacity (zero fractional scale distortion on NativeRendering digits)
                 ParallelAnimation {
                     id: enterAnim
                     NumberAnimation {
-                        target: popoverCard; property: "scale"
-                        from: 0.97; to: 1.0; duration: Theme.motionEnabled ? Math.round(160 * Theme.motionScale) : 0
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
                         target: popoverCard; property: "animY"
-                        from: -6; to: 0; duration: Theme.motionEnabled ? Math.round(160 * Theme.motionScale) : 0
+                        from: -8; to: 0; duration: Theme.motionEnabled ? Math.round(160 * Theme.motionScale) : 0
                         easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
@@ -217,12 +211,8 @@ Loader {
                     id: exitAnim
                     onFinished: controlCenterLoader.closing = false
                     NumberAnimation {
-                        target: popoverCard; property: "scale"
-                        to: 0.96; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
-                    }
-                    NumberAnimation {
                         target: popoverCard; property: "animY"
-                        to: -4; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: -5; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
                     }
                     NumberAnimation {
                         target: popoverCard; property: "opacity"
