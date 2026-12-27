@@ -62,27 +62,20 @@ Loader {
                 anchors.fill: parent
                 radius: Theme.radiusIsland
 
-                property real animY: -6
-                transformOrigin: Item.Top
+                property real animY: Theme.motionEnabled ? -6 : 0
                 transform: Translate { y: osdCard.animY }
-                scale: 0.96
-                opacity: Theme.animBlurOpacityFloor
+                opacity: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0
 
                 ParallelAnimation {
                     id: enterAnim
                     NumberAnimation {
-                        target: osdCard; property: "scale"
-                        from: 0.96; to: 1.0; duration: Theme.animOsd
-                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
-                    }
-                    NumberAnimation {
                         target: osdCard; property: "animY"
-                        from: -6; to: 0; duration: Theme.animOsd
+                        from: Theme.motionEnabled ? -6 : 0; to: 0; duration: Theme.animOsd
                         easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
                     }
                     NumberAnimation {
                         target: osdCard; property: "opacity"
-                        from: Theme.animBlurOpacityFloor; to: 1.0; duration: Theme.animOsd
+                        from: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0; to: 1.0; duration: Theme.animOsd
                         easing.type: Easing.OutCubic
                     }
                 }
@@ -90,10 +83,6 @@ Loader {
                 ParallelAnimation {
                     id: exitAnim
                     onFinished: osdLoader.closing = false
-                    NumberAnimation {
-                        target: osdCard; property: "scale"
-                        to: 0.96; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
-                    }
                     NumberAnimation {
                         target: osdCard; property: "animY"
                         to: -4; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
@@ -160,7 +149,10 @@ Loader {
                             color: AudioService.muted ? Theme.borderStrong : Theme.accent
 
                             Behavior on width {
-                                NumberAnimation { duration: 70; easing.type: Easing.OutCubic }
+                                NumberAnimation {
+                                    duration: Theme.motionEnabled ? Math.round(70 * Theme.motionScale) : 0
+                                    easing.type: Easing.OutCubic
+                                }
                             }
                         }
                     }

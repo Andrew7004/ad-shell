@@ -341,6 +341,7 @@ Item {
                                 anchors.rightMargin: 6
                                 anchors.verticalCenter: parent.verticalCenter
                                 enabled: !overlayWindow.isRecordingKeybind
+                                renderType: Theme.fontRenderType
                                 color: Theme.textPrimary
                                 selectionColor: Theme.surfaceActive
                                 selectedTextColor: Theme.textOnActive

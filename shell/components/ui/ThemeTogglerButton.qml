@@ -26,10 +26,12 @@ Rectangle {
     border.color: compactInline ? "transparent" : (btnMouse.containsMouse ? Theme.borderHover : Theme.railModuleBorder)
 
     Behavior on color {
+        enabled: !root.compactInline
         ColorAnimation { duration: Theme.animPopoverIn; easing.type: Easing.OutCubic }
     }
 
     Behavior on border.color {
+        enabled: !root.compactInline
         ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
     }
 

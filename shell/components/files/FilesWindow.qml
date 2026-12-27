@@ -881,6 +881,7 @@ Item {
                                         anchors.leftMargin: 8
                                         anchors.rightMargin: 8
                                         verticalAlignment: TextInput.AlignVCenter
+                                        renderType: Theme.fontRenderType
                                         color: Theme.textPrimary
                                         selectionColor: Theme.surfaceActive
                                         selectedTextColor: Theme.textOnActive
@@ -946,6 +947,7 @@ Item {
                                             anchors.top: parent.top
                                             anchors.bottom: parent.bottom
                                             verticalAlignment: TextInput.AlignVCenter
+                                            renderType: Theme.fontRenderType
                                             color: Theme.textPrimary
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.fontSizeXs

@@ -57,7 +57,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: Theme.space3
         anchors.verticalCenter: parent.verticalCenter
-        renderType: Text.NativeRendering
+        renderType: Theme.fontRenderType
         color: Theme.textPrimary
         selectionColor: Theme.surfaceHover
         selectedTextColor: Theme.textPrimary

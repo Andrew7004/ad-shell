@@ -47,6 +47,10 @@ QtObject {
 
     function makeSavePath() {
         const home = Quickshell.env("HOME") || "";
+        const xdgPic = (Quickshell.env("XDG_PICTURES_DIR") || "").trim().replace(/\/+$/, "");
+        const baseDir = xdgPic.length > 0
+            ? (xdgPic + "/" + Strings.tr("Screenshots", "Capturas"))
+            : (home + "/" + Strings.tr("Pictures/Screenshots", "Imágenes/Capturas"));
         const now = new Date();
         const stamp = now.getFullYear()
             + padTwo(now.getMonth() + 1)
@@ -55,7 +59,7 @@ QtObject {
             + padTwo(now.getHours())
             + padTwo(now.getMinutes())
             + padTwo(now.getSeconds());
-        return home + "/Imágenes/Capturas/kj-" + stamp + ".png";
+        return baseDir + "/kj-" + stamp + ".png";
     }
 
     function cleanupTemp(path) {
@@ -105,6 +109,7 @@ QtObject {
         }
         ControlCenterService.hide();
         LauncherService.hide();
+        SwitcherService.cancel();
         cleanupTemp(frozenImagePath);
         frozenImagePath = "";
         pendingTargetPath = makeTempPath("pre");

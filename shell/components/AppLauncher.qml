@@ -204,7 +204,7 @@ Loader {
                             anchors.right: parent.right
                             anchors.rightMargin: Theme.space4
                             anchors.verticalCenter: parent.verticalCenter
-                            renderType: Text.NativeRendering
+                            renderType: Theme.fontRenderType
                             color: Theme.textPrimary
                             selectionColor: Theme.surfaceHover
                             selectedTextColor: Theme.textPrimary
@@ -240,14 +240,6 @@ Loader {
                                     LauncherService.launch(overlayWindow.filteredEntries[appList.currentIndex]);
                                 }
                             }
-                        }
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            height: Theme.borderWidth
-                            color: Theme.borderSubtle
                         }
                     }
 

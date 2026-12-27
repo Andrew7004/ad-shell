@@ -16,7 +16,7 @@ Item {
     property bool subtle: false
     property color backdropColor: Theme.railModuleBg
 
-    readonly property bool isAnimating: animated && visible
+    readonly property bool isAnimating: animated && visible && Theme.motionEnabled
     readonly property real amp: subtle ? 0.7 : 1.0
     readonly property real scaleFactor: iconSize / 24.0
     readonly property int returnDuration: 220

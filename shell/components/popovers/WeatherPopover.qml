@@ -586,7 +586,10 @@ Loader {
                                 rotation: overlayWindow.calendarOpen ? 180 : 0
 
                                 Behavior on rotation {
-                                    NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                                    NumberAnimation {
+                                        duration: Theme.motionEnabled ? Math.round(200 * Theme.motionScale) : 0
+                                        easing.type: Easing.OutCubic
+                                    }
                                 }
                             }
 
@@ -620,23 +623,14 @@ Loader {
                             easing.type: Easing.OutBack; easing.overshoot: Theme.animDrawerOvershoot
                         }
                         NumberAnimation {
-                            target: calScale; property: "xScale"
-                            from: 0.92; to: 1.0; duration: Theme.animDrawerIn
-                            easing.type: Easing.OutBack; easing.overshoot: Theme.animDrawerOvershoot
-                        }
-                        NumberAnimation {
-                            target: calScale; property: "yScale"
-                            from: 0.96; to: 1.0; duration: Theme.animDrawerIn
-                            easing.type: Easing.OutBack; easing.overshoot: Theme.animDrawerOvershoot
-                        }
-                        NumberAnimation {
                             target: calTrans; property: "x"
                             from: -16; to: 0; duration: Theme.animDrawerIn
                             easing.type: Easing.OutBack; easing.overshoot: Theme.animDrawerOvershoot
                         }
                         NumberAnimation {
                             target: calendarCard; property: "opacity"
-                            from: Theme.animBlurOpacityFloor; to: 1.0; duration: 190
+                            from: Theme.animBlurOpacityFloor; to: 1.0
+                            duration: Theme.motionEnabled ? Math.round(190 * Theme.motionScale) : 0
                             easing.type: Easing.OutCubic
                         }
                     }
@@ -646,10 +640,6 @@ Loader {
                         NumberAnimation {
                             target: calendarMask; property: "width"
                             to: 0; duration: Theme.animDrawerOut; easing.type: Easing.InCubic
-                        }
-                        NumberAnimation {
-                            target: calScale; property: "xScale"
-                            to: 0.94; duration: Theme.animDrawerOut; easing.type: Easing.InCubic
                         }
                         NumberAnimation {
                             target: calTrans; property: "x"
@@ -673,19 +663,10 @@ Loader {
                         border.color: Theme.railModuleBorder
                         opacity: 0
 
-                        transform: [
-                            Scale {
-                                id: calScale
-                                origin.x: 0
-                                origin.y: calendarCard.height / 2
-                                xScale: 0.92
-                                yScale: 0.96
-                            },
-                            Translate {
-                                id: calTrans
-                                x: -16
-                            }
-                        ]
+                        transform: Translate {
+                            id: calTrans
+                            x: -16
+                        }
 
                         Column {
                             anchors.fill: parent

@@ -220,7 +220,7 @@ QtObject {
     readonly property color warningBorder: isDark ? "#7A5D24" : "#E6B88A"
 
     readonly property color success: isDark ? "#52C98A" : "#1F7A4C"
-    readonly property color successOnActive: isDark ? "#1F7A4C" : "#52C98A"
+    readonly property color switchTrackOff: isDark ? "#2C2C2C" : "#D4D4D4"
     readonly property color successSubtle: isDark
         ? Qt.rgba(82 / 255, 201 / 255, 138 / 255, 0.13)
         : Qt.rgba(31 / 255, 122 / 255, 76 / 255, 0.10)

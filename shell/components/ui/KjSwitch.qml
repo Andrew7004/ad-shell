@@ -17,11 +17,11 @@ Rectangle {
     width: compact ? 30 : 34
     height: compact ? 18 : 20
     radius: height / 2
-    color: checked ? Theme.accent : (Theme.isDark ? "#2C2C2C" : "#D4D4D4")
+    color: checked ? Theme.accent : Theme.switchTrackOff
     border.width: 0
     opacity: isInteractive ? 1.0 : 0.48
     transformOrigin: Item.Center
-    scale: (isInteractive && switchMouse.pressed) ? 0.94 : 1.0
+    scale: (Theme.motionEnabled && isInteractive && switchMouse.pressed) ? 0.94 : 1.0
 
     Behavior on scale {
         NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }

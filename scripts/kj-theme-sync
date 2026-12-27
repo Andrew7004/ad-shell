@@ -75,6 +75,7 @@ def atomic_write_text(target: Path, content: str) -> None:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, target)
     except Exception:
         try:
@@ -93,6 +94,7 @@ def atomic_write_ini(target: Path, parser: configparser.RawConfigParser) -> None
             parser.write(fh, space_around_delimiters=False)
             fh.flush()
             os.fsync(fh.fileno())
+        os.chmod(tmp_path, 0o644)
         os.replace(tmp_path, target)
     except Exception:
         try:
@@ -259,29 +261,29 @@ DECO_END = "/* kj-shell-deco-end */"
 def build_gtk_deco_css(mode: str) -> str:
     is_dark = mode == "dark"
     if is_dark:
-        bezel_bg = "#181b1f"
-        bezel_border = "rgba(173, 181, 189, 0.24)"
-        pill_bg = "#2c3137"
-        pill_bg_backdrop = "#22262b"
-        pill_border = "rgba(173, 181, 189, 0.22)"
-        fg = "#f8f9fa"
-        fg_muted = "#adb5bd"
-        divider = "rgba(248, 249, 250, 0.12)"
-        ctrl_hover_bg = "rgba(248, 249, 250, 0.10)"
-        close_hover_fg = "#f06565"
-        close_hover_bg = "rgba(240, 101, 101, 0.16)"
+        bezel_bg = "#141414"
+        bezel_border = "rgba(255, 255, 255, 0.13)"
+        pill_bg = "#252525"
+        pill_bg_backdrop = "#1a1a1a"
+        pill_border = "rgba(255, 255, 255, 0.10)"
+        fg = "#f2f2f2"
+        fg_muted = "#a0a0a0"
+        divider = "rgba(255, 255, 255, 0.08)"
+        ctrl_hover_bg = "rgba(255, 255, 255, 0.10)"
+        close_hover_fg = "#e55347"
+        close_hover_bg = "rgba(229, 83, 71, 0.16)"
     else:
-        bezel_bg = "#e1e5eb"
-        bezel_border = "rgba(108, 117, 125, 0.36)"
-        pill_bg = "#f7f8fa"
-        pill_bg_backdrop = "#eceff3"
-        pill_border = "rgba(108, 117, 125, 0.28)"
-        fg = "#212529"
-        fg_muted = "#5b6370"
-        divider = "rgba(33, 37, 41, 0.12)"
-        ctrl_hover_bg = "rgba(33, 37, 41, 0.08)"
-        close_hover_fg = "#c92a2a"
-        close_hover_bg = "rgba(201, 42, 42, 0.12)"
+        bezel_bg = "#e8e8e8"
+        bezel_border = "rgba(0, 0, 0, 0.12)"
+        pill_bg = "#ffffff"
+        pill_bg_backdrop = "#efefef"
+        pill_border = "rgba(0, 0, 0, 0.10)"
+        fg = "#161616"
+        fg_muted = "#595959"
+        divider = "rgba(0, 0, 0, 0.08)"
+        ctrl_hover_bg = "rgba(22, 22, 22, 0.07)"
+        close_hover_fg = "#dc4538"
+        close_hover_bg = "rgba(220, 69, 56, 0.12)"
 
     return f"""{DECO_START}
 window.csd,
@@ -370,10 +372,7 @@ def sync_gtk_chrome_css(mode: str) -> None:
         else:
             base = existing.rstrip()
             new_content = (base + "\n\n" + block) if base else block
-        css_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = css_path.parent / f".{css_path.name}.tmp.{os.getpid()}"
-        tmp.write_text(new_content, encoding="utf-8")
-        os.replace(tmp, css_path)
+        atomic_write_text(css_path, new_content)
 
 
 def sync_umbriel_chrome(mode: str) -> None:
@@ -428,25 +427,6 @@ def sync_umbriel_chrome(mode: str) -> None:
             )
         except Exception:
             pass
-
-
-def atomic_write_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(content)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, path)
-    except Exception:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except Exception:
-            pass
-        raise
 
 
 def reload_kitty_instances() -> None:

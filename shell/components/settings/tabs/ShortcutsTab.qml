@@ -422,6 +422,7 @@ Column {
                         anchors.rightMargin: 8
                         verticalAlignment: TextInput.AlignVCenter
                         enabled: !SettingsService.recordingKeybind
+                        renderType: Theme.fontRenderType
                         color: Theme.textPrimary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeXs

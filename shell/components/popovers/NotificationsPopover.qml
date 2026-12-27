@@ -24,6 +24,8 @@ Loader {
             if (item && item.playEnter) {
                 item.playEnter();
             }
+        } else if (ControlCenterService.activePopover.length > 0) {
+            closing = false;
         } else if (item && item.playExit) {
             closing = true;
             item.playExit();

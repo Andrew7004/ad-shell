@@ -182,6 +182,7 @@ QtObject {
     property string _mountOpLabel: ""
     property bool _mountOpNavigate: false
     property Process mountProc: Process {
+        onExited: root.busyDevice = ""
         stdout: StdioCollector {
             onStreamFinished: {
                 const kind = root._mountOpKind;
@@ -226,7 +227,7 @@ QtObject {
                         );
                     }
                 } catch (err) {
-                    root.showFeedback("Error en la operación del dispositivo.", "error");
+                    root.showFeedback(Strings.filesDeviceOpError, "error");
                 }
             }
         }
@@ -447,6 +448,7 @@ QtObject {
 
     property bool _silentListRefresh: false
     property Process listProc: Process {
+        onExited: root.loading = false
         stdout: StdioCollector {
             onStreamFinished: {
                 const wasSilent = root._silentListRefresh;
@@ -488,7 +490,7 @@ QtObject {
                     }
                 } catch (err) {
                     if (!wasSilent) {
-                        root.showFeedback("No se pudo leer la carpeta.", "error");
+                        root.showFeedback(Strings.filesReadDirError, "error");
                     }
                 }
             }
@@ -555,7 +557,7 @@ QtObject {
                     } else if (ev.type === "done") {
                         root.taskBusy = false;
                         root.taskProgress = 100;
-                        root.showFeedback(root.taskLabel + " · Listo", "success");
+                        root.showFeedback(root.taskLabel + " · " + Strings.filesOpDone, "success");
                         root.refresh();
                     } else if (ev.type === "error") {
                         root.taskBusy = false;
@@ -563,9 +565,9 @@ QtObject {
                             root.pendingPasswordArchive = root._pendingTaskArchive;
                             root.pendingPasswordDest = root._pendingTaskDest;
                         } else if (!ev.cancelled) {
-                            root.showFeedback(ev.message || "Error en la operación.", "error");
+                            root.showFeedback(ev.message || Strings.filesOpError, "error");
                         } else {
-                            root.showFeedback("Operación cancelada", "info");
+                            root.showFeedback(Strings.filesOpCancelled, "info");
                         }
                     }
                 } catch (err) {
@@ -578,7 +580,7 @@ QtObject {
             if (root.taskBusy) {
                 root.taskBusy = false;
                 if (exitCode !== 0 && root.pendingPasswordArchive.length === 0) {
-                    root.showFeedback("La operación se detuvo (código " + exitCode + ").", "error");
+                    root.showFeedback(Strings.filesOpStoppedCode + exitCode + ").", "error");
                 }
             }
         }
@@ -791,7 +793,7 @@ QtObject {
         if (!paths || paths.length === 0 || opProc.running) {
             return;
         }
-        root._pendingOpLabel = "Eliminado permanentemente";
+        root._pendingOpLabel = Strings.filesDeletedPermanent;
         const cmd = [root.toolPath, "delete-permanent", "--"];
         for (let i = 0; i < paths.length; ++i) {
             cmd.push(paths[i]);
@@ -846,7 +848,7 @@ QtObject {
         if (!name || opProc.running) {
             return;
         }
-        root._pendingOpLabel = "Carpeta creada";
+        root._pendingOpLabel = Strings.filesFolderCreated;
         opProc.command = [root.toolPath, "mkdir", "--parent", root.currentPath, "--name", name];
         opProc.running = true;
     }
@@ -855,7 +857,7 @@ QtObject {
         if (!pathStr || !newName || opProc.running) {
             return;
         }
-        root._pendingOpLabel = "Renombrado";
+        root._pendingOpLabel = Strings.filesRenamed;
         opProc.command = [root.toolPath, "rename", "--path", pathStr, "--new-name", newName];
         opProc.running = true;
     }
@@ -864,14 +866,14 @@ QtObject {
         if (root.selectedPaths.length === 0) return;
         root.clipboardPaths = root.selectedPaths.slice();
         root.clipboardMode = "copy";
-        root.showFeedback("Copiado al portapapeles (" + root.clipboardPaths.length + ")", "info");
+        root.showFeedback(Strings.filesCopiedClipboard + " (" + root.clipboardPaths.length + ")", "info");
     }
 
     function cutSelected() {
         if (root.selectedPaths.length === 0) return;
         root.clipboardPaths = root.selectedPaths.slice();
         root.clipboardMode = "cut";
-        root.showFeedback("Cortado (" + root.clipboardPaths.length + ")", "info");
+        root.showFeedback(Strings.filesCutClipboard + " (" + root.clipboardPaths.length + ")", "info");
     }
 
     function paste() {
@@ -879,7 +881,7 @@ QtObject {
             return;
         }
         const sub = root.clipboardMode === "cut" ? "move" : "copy";
-        root._pendingOpLabel = root.clipboardMode === "cut" ? "Movido aquí" : "Pegado aquí";
+        root._pendingOpLabel = root.clipboardMode === "cut" ? Strings.filesMovedHere : Strings.filesPastedHere;
         const cmd = [root.toolPath, sub, "--dest", root.currentPath, "--"];
         for (let i = 0; i < root.clipboardPaths.length; ++i) {
             cmd.push(root.clipboardPaths[i]);
@@ -896,7 +898,7 @@ QtObject {
         if (!paths || paths.length === 0 || opProc.running) {
             return;
         }
-        root._pendingOpLabel = "Movido a la papelera";
+        root._pendingOpLabel = Strings.filesMovedToTrash;
         const cmd = [root.toolPath, "trash", "--"];
         for (let i = 0; i < paths.length; ++i) {
             cmd.push(paths[i]);
@@ -909,7 +911,7 @@ QtObject {
         if (!paths || paths.length === 0 || opProc.running) {
             return;
         }
-        root._pendingOpLabel = "Restaurado";
+        root._pendingOpLabel = Strings.filesRestored;
         const cmd = [root.toolPath, "restore-trash", "--"];
         for (let i = 0; i < paths.length; ++i) {
             cmd.push(paths[i]);
@@ -922,7 +924,7 @@ QtObject {
         if (opProc.running) {
             return;
         }
-        root._pendingOpLabel = "Papelera vaciada";
+        root._pendingOpLabel = Strings.filesTrashEmptied;
         opProc.command = [root.toolPath, "empty-trash"];
         opProc.running = true;
     }
@@ -930,7 +932,7 @@ QtObject {
     function copyPathToClipboard(pathStr) {
         if (!pathStr) return;
         Quickshell.execDetached(["wl-copy", "--", String(pathStr)]);
-        root.showFeedback("Ruta copiada", "info");
+        root.showFeedback(Strings.filesPathCopied, "info");
     }
 
     function extractArchive(archivePath, destDir, password) {
@@ -943,7 +945,7 @@ QtObject {
         root._pendingTaskPassword = password || "";
         root.taskBusy = true;
         root.taskProgress = 0;
-        root.taskLabel = "Extrayendo";
+        root.taskLabel = Strings.filesExtracting;
         root.taskCurrentItem = "";
         const cmd = [root.toolPath, "extract", "--dest", dest];
         if (password && password.length > 0) {
@@ -961,7 +963,7 @@ QtObject {
         }
         root.taskBusy = true;
         root.taskProgress = 0;
-        root.taskLabel = "Comprimiendo";
+        root.taskLabel = Strings.filesCompressing;
         root.taskCurrentItem = "";
         taskProc.stdinEnabled = false;
         const cmd = [root.toolPath, "compress", "--dest", root.currentPath];

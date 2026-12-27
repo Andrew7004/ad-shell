@@ -20,9 +20,6 @@ Loader {
             id: overlayWindow
 
             readonly property real screenW: (screen && screen.width > 0) ? screen.width : 2560
-            readonly property real overlayLeft: (screenW - width) / 2.0
-            readonly property real localBellX: NotificationService.bellAnchorX - overlayLeft
-            readonly property real localBellY: NotificationService.bellAnchorY
 
             anchors {
                 top: true
@@ -70,9 +67,13 @@ Loader {
 
                         readonly property bool isCritical: Boolean(modelData && modelData.critical)
                         readonly property bool isWarning: Boolean(
-                            modelData && !modelData.critical &&
-                            ((modelData.summary || "").toLowerCase().indexOf("sin conexión") !== -1 ||
-                             (modelData.summary || "").toLowerCase().indexOf("advertencia") !== -1)
+                            modelData && !modelData.critical && (function() {
+                                const low = (modelData.summary || "").toLowerCase();
+                                return low.indexOf("sin conexión") !== -1
+                                    || low.indexOf("advertencia") !== -1
+                                    || low.indexOf("offline") !== -1
+                                    || low.indexOf("warning") !== -1;
+                            })()
                         )
                         readonly property bool isCapture: Boolean(
                             modelData && (modelData.appName || "") === Strings.captureAppName
@@ -101,7 +102,7 @@ Loader {
 
                         Behavior on hoverY {
                             enabled: Theme.motionEnabled
-                            NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: Math.round(130 * Theme.motionScale); easing.type: Easing.OutCubic }
                         }
 
                         onIsHoveredChanged: {

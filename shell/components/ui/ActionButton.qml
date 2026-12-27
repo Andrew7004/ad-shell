@@ -56,6 +56,7 @@ Rectangle {
     scale: (enabled && mouseArea.pressed) ? Theme.pressScaleButton : 1.0
 
     Behavior on color {
+        enabled: root.variant !== "ghost"
         ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
     }
 
