@@ -134,6 +134,7 @@ QtObject {
 
             root.toasts = next;
             root.scheduleNextExpiry();
+            SoundService.play(isCritical ? "alert" : "notify");
         }
     }
 
@@ -316,6 +317,9 @@ QtObject {
         }
         root.toasts = next;
         root.scheduleNextExpiry();
+        if (!opts.silent) {
+            SoundService.play(isCritical ? "alert" : "notify");
+        }
     }
 
     function activateNotification(entry) {

@@ -27,6 +27,9 @@ QtObject {
     property string lastOutputPath: ""
     property string errorMessage: ""
 
+    signal recordingStarted()
+    signal recordingStopped()
+
     readonly property bool audioSystem: audioMode === "system" || audioMode === "both"
     readonly property bool audioMic: audioMode === "mic" || audioMode === "both"
 
@@ -107,17 +110,21 @@ QtObject {
                             root.elapsedSeconds = 0;
                             root.lastOutputPath = d.outputPath || "";
                             root.backendName = d.backend || root.backendName;
+                            SoundService.play("rec-start");
+                            root.recordingStarted();
                         } else if (d.status === "stopped") {
                             root.recording = false;
                             root.elapsedSeconds = 0;
                             root.lastOutputPath = d.outputPath || "";
+                            SoundService.play("rec-stop");
+                            root.recordingStopped();
                             const durStr = root.formatElapsed(Number(d.durationSec) || 1);
                             const sizeStr = root.formatSize(Number(d.sizeBytes) || 0);
                             NotificationService.notify(
                                 Strings.recorderNotifApp,
                                 Strings.recorderSavedTitle,
                                 durStr + " · " + sizeStr,
-                                { openFilesDir: d.outputDir || "" }
+                                { openFilesDir: d.outputDir || "", silent: true }
                             );
                         }
                     } else if (d.error) {

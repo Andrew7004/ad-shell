@@ -13,3 +13,4 @@ singleton SettingsService 1.0 SettingsService.qml
 singleton SwitcherService 1.0 SwitcherService.qml
 singleton FilesService 1.0 FilesService.qml
 singleton RecorderService 1.0 RecorderService.qml
+singleton SoundService 1.0 SoundService.qml

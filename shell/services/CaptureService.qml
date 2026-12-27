@@ -29,6 +29,8 @@ QtObject {
     property string pendingAction: "" // "openPopover" | "postDelay"
     property string lastSavedPath: ""
 
+    signal captureFlash(bool hasCrop, real x, real y, real w, real h)
+
     readonly property string copyScriptPath: {
         const base = (Quickshell.env("KJ_SCRIPTS_DIR") || "").trim()
             || ((Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "") + "/.config")) + "/kj-shell/scripts");
@@ -193,6 +195,8 @@ QtObject {
             args.push(String(x), String(y), String(w), String(h));
         }
         busy = true;
+        SoundService.play("shutter");
+        captureFlash(hasCrop, x, y, w, h);
         finalizeProcess.command = args;
         finalizeProcess.running = true;
     }
@@ -281,7 +285,7 @@ QtObject {
                 Strings.captureAppName,
                 Strings.captureReadyTitle,
                 body,
-                { openPath: root.lastSavedPath }
+                { openPath: root.lastSavedPath, silent: true }
             );
         }
     }

@@ -182,6 +182,7 @@ ShellRoot {
     CapturePopover {}
     CaptureCountdownOsd {}
     CaptureOverlay {}
+    CaptureFeedbackOverlay {}
     VolumeOsd {}
     NotificationOverlay {}
     LockScreen {}
