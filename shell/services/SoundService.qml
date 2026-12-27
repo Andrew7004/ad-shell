@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 // Lightweight on-demand UI sound player backed by PipeWire's pw-play (0% idle RAM/CPU).
 QtObject {
@@ -18,6 +19,11 @@ QtObject {
         "notify": "notification",
         "alert": "notification"
     })
+
+    // Reusable Process with LC_NUMERIC=C so pw-play --volume parses "." on comma-decimal locales (es_AR, de_DE, etc.)
+    property Process playProc: Process {
+        environment: ({ LC_NUMERIC: "C" })
+    }
 
     function resolveSoundPath(name) {
         if (!name || !Object.prototype.hasOwnProperty.call(validSounds, name)) {
@@ -51,6 +57,10 @@ QtObject {
             return;
         }
         const vol = Math.max(0.05, Math.min(1.0, Number(root.volume) || 0.6));
-        Quickshell.execDetached(["pw-play", "--volume", vol.toFixed(2), path]);
+        if (playProc.running) {
+            playProc.running = false;
+        }
+        playProc.command = ["pw-play", "--volume", vol.toFixed(2), path];
+        playProc.running = true;
     }
 }

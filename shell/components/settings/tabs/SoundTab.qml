@@ -215,6 +215,7 @@ Column {
                         id: outVolMouse
                         anchors.fill: parent
                         hoverEnabled: true
+                        preventStealing: true
                         enabled: AudioService.available
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 
@@ -651,12 +652,13 @@ Column {
                         id: fxVolMouse
                         anchors.fill: parent
                         hoverEnabled: true
+                        preventStealing: true
                         enabled: SettingsService.systemSoundsEnabled
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
 
                         function updateFromX(mx) {
                             const r = Math.max(0, Math.min(1, mx / Math.max(1, width)));
-                            root.draftFxVol = Math.round((0.1 + r * 0.9) * 20) / 20;
+                            root.draftFxVol = Math.round((0.1 + r * 0.9) * 100) / 100;
                         }
                         onPressed: function(mouse) {
                             root.draggingFxVol = true;
@@ -669,6 +671,10 @@ Column {
                             root.draggingFxVol = false;
                             SettingsService.setSoundVolume(root.draftFxVol);
                             SoundService.play("notify", true);
+                        }
+                        onCanceled: {
+                            root.draggingFxVol = false;
+                            root.draftFxVol = SettingsService.soundVolume;
                         }
                     }
                 }
