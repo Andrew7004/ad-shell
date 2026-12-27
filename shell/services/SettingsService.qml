@@ -1258,7 +1258,7 @@ QtObject {
         shortcutsReadProc.running = true;
     }
 
-    function upsertKeybind(oldCombo, newCombo, action) {
+    function upsertKeybind(oldCombo, newCombo, action, title) {
         recordingKeybind = false;
         appliedResetTimer.stop();
         _lastShortcutsStderr = "";
@@ -1267,7 +1267,13 @@ QtObject {
         shortcutsApplyProc.command = [
             configToolPath, "apply-keybinds",
             "--config", umbrielConfigPath,
-            "--json", JSON.stringify({ op: "upsert", oldCombo: oldCombo || "", newCombo: newCombo || "", action: action || "" })
+            "--json", JSON.stringify({
+                op: "upsert",
+                oldCombo: oldCombo || "",
+                newCombo: newCombo || "",
+                action: action || "",
+                title: title || ""
+            })
         ];
         shortcutsApplyProc.running = true;
     }

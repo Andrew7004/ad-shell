@@ -268,6 +268,7 @@ QtObject {
     readonly property string settingsKbSaveBtn: tr("Save", "Guardar")
     readonly property string settingsKbClearBtn: tr("Clear", "Limpiar")
     readonly property string settingsKbRecordPrompt: tr("Press a key combination… · Esc to cancel", "Presioná una combinación… · Esc para cancelar")
+    readonly property string settingsKbTitlePlaceholder: tr("Shortcut title (optional)...", "Título del atajo (opcional)...")
     readonly property string settingsKbActionPlaceholder: tr("Action or command (e.g. spawn kitty)...", "Acción o comando (ej. spawn kitty)...")
     readonly property string settingsKbConflictInlinePrefix: tr("Shortcut already used by:", "Atajo en uso por:")
     readonly property string settingsKbConflictInlineSuffix: tr("Press another combination.", "Presioná otra combinación.")

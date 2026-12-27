@@ -17,6 +17,7 @@ Column {
     property string editingOldCombo: ""
     property string previousDraftCombo: ""
     property string draftCombo: ""
+    property string draftTitle: ""
     property string draftAction: ""
     property var heldModifiers: []
     property bool confirmDelete: false
@@ -38,12 +39,18 @@ Column {
     readonly property var filteredKeybinds: {
         const list = SettingsService.keybindsList || [];
         const q = kbFilter.trim().toLowerCase();
-        if (q.length === 0) {
-            return list;
-        }
         return list.filter(function(item) {
+            if (!item) return false;
+            // Hide the shortcut currently being edited so it does not duplicate under the editor
+            if (root.editorOpen && root.editingOldCombo.length > 0 && item.combo === root.editingOldCombo) {
+                return false;
+            }
+            if (q.length === 0) {
+                return true;
+            }
             return (item.combo || "").toLowerCase().indexOf(q) !== -1
-                || (item.action || "").toLowerCase().indexOf(q) !== -1;
+                || (item.action || "").toLowerCase().indexOf(q) !== -1
+                || (item.title || "").toLowerCase().indexOf(q) !== -1;
         });
     }
 
@@ -58,10 +65,11 @@ Column {
         && draftAction.trim().length > 0
         && conflictAction.length === 0
 
-    function openEditor(combo, action) {
+    function openEditor(combo, action, title) {
         editingOldCombo = combo || "";
         draftCombo = SettingsService.canonicalCombo(combo || "");
         previousDraftCombo = draftCombo;
+        draftTitle = title || "";
         draftAction = action || "";
         heldModifiers = [];
         confirmDelete = false;
@@ -73,6 +81,8 @@ Column {
     function closeEditor() {
         stopCapturing();
         editorOpen = false;
+        editingOldCombo = "";
+        draftTitle = "";
         heldModifiers = [];
         confirmDelete = false;
     }
@@ -424,7 +434,7 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     size: "small"
                     text: "+ " + Strings.settingsKbNewBtn
-                    onClicked: root.openEditor("", "")
+                    onClicked: root.openEditor("", "", "")
                 }
             }
         }
@@ -688,6 +698,26 @@ Column {
 
                 // Action / command input (focusing pauses capture and releases Umbriel inhibition)
                 TextField {
+                    id: titleField
+                    width: parent.width
+                    fieldHeight: 30
+                    fontSize: Theme.fontSizeSm
+                    placeholder: Strings.settingsKbTitlePlaceholder
+                    text: root.draftTitle
+                    onTextChanged: root.draftTitle = text
+                    onEscaped: root.closeEditor()
+                }
+
+                Connections {
+                    target: titleField.inputItem
+                    function onActiveFocusChanged() {
+                        if (titleField.inputItem.activeFocus) {
+                            root.stopCapturing();
+                        }
+                    }
+                }
+
+                TextField {
                     id: actionField
                     width: parent.width
                     fieldHeight: 30
@@ -749,7 +779,7 @@ Column {
                                     return;
                                 }
                                 root.stopCapturing();
-                                SettingsService.upsertKeybind(root.editingOldCombo, root.draftCombo, root.draftAction);
+                                SettingsService.upsertKeybind(root.editingOldCombo, root.draftCombo, root.draftAction, root.draftTitle);
                             }
                         }
                     }
@@ -794,7 +824,8 @@ Column {
                     if (low.indexOf("call files") !== -1) return "Abrir archivos";
                     if (low.indexOf("call capture") !== -1) return "Capturar pantalla";
                     if (low.indexOf("call recorder") !== -1) return "Grabar pantalla";
-                    if (low.indexOf("call lock") !== -1) return "Bloquear sesión";
+                    if (low.indexOf("call lock") !== -1) return Strings.tr("Lock session", "Bloquear sesión");
+                    if (low.indexOf("call shell reload") !== -1) return Strings.tr("Reload shell & Umbriel", "Recargar shell y Umbriel");
                     if (low.indexOf("call audio up") !== -1) return "Subir volumen";
                     if (low.indexOf("call audio down") !== -1) return "Bajar volumen";
                     if (low.indexOf("call audio mute") !== -1) return "Silenciar audio";
@@ -866,7 +897,9 @@ Column {
                         width: parent.width
                         role: "caption"
                         font.weight: Font.Medium
-                        text: kbRow.friendlyTitle(kbRow.modelData.action)
+                        text: (kbRow.modelData && kbRow.modelData.title && kbRow.modelData.title.length > 0)
+                            ? kbRow.modelData.title
+                            : kbRow.friendlyTitle(kbRow.modelData.action)
                         color: Theme.textPrimary
                         elide: Text.ElideRight
                     }
@@ -934,7 +967,7 @@ Column {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.openEditor(kbRow.modelData.combo, kbRow.modelData.action)
+                            onClicked: root.openEditor(kbRow.modelData.combo, kbRow.modelData.action, kbRow.modelData.title || "")
                         }
                     }
                 }

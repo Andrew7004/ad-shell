@@ -773,19 +773,67 @@ def canonical_combo(combo_str: str) -> str:
     return "+".join(ordered)
 
 
+def _extract_keybind_titles(raw_text: str) -> dict:
+    """Read optional inline `# <title>` comments from lines inside [keybinds]."""
+    titles = {}
+    in_kb = False
+    for ln in raw_text.splitlines():
+        if HEADER_RE.match(ln) or ARRAY_HEADER_RE.match(ln):
+            m = HEADER_RE.match(ln)
+            in_kb = bool(m and m.group(1).strip() == "keybinds")
+            continue
+        if not in_kb:
+            continue
+        km = re.match(r'^\s*"((?:[^"\\]|\\.)+)"\s*=', ln)
+        if not km:
+            continue
+        combo = km.group(1).replace('\\"', '"').replace("\\\\", "\\")
+        comment = split_inline_comment(ln).strip()
+        if comment.startswith("#"):
+            clean_title = comment[1:].strip()
+            if clean_title:
+                titles[combo] = clean_title
+    return titles
+
+
+def _strip_inline_comment(rhs: str) -> str:
+    in_str = False
+    escaped = False
+    for idx, ch in enumerate(rhs):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_str:
+            escaped = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            continue
+        if ch == "#" and not in_str:
+            return rhs[:idx].rstrip()
+    return rhs.rstrip()
+
+
 def cmd_read_shortcuts(config_path: Path) -> int:
     raw_text = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
     data = tomllib.loads(raw_text) if raw_text.strip() else {}
+    titles_by_combo = _extract_keybind_titles(raw_text)
 
     kb_map = data.get("keybinds", {}) if isinstance(data.get("keybinds"), dict) else {}
     keybinds = []
     for combo, val in kb_map.items():
         if isinstance(val, str):
-            keybinds.append({"combo": combo, "action": val, "isTable": False})
+            keybinds.append({
+                "combo": combo,
+                "action": val,
+                "title": titles_by_combo.get(combo, ""),
+                "isTable": False,
+            })
         elif isinstance(val, dict):
             keybinds.append({
                 "combo": combo,
                 "action": str(val.get("action", "")),
+                "title": titles_by_combo.get(combo, ""),
                 "isTable": True,
             })
 
@@ -828,6 +876,8 @@ def cmd_apply_keybinds(config_path: Path, raw_json: str) -> int:
     old_combo = str(req.get("oldCombo", "") or "").strip()
     new_combo = str(req.get("newCombo", "") or "").strip()
     action = str(req.get("action", "") or "").strip()
+    has_title = "title" in req
+    clean_title = re.sub(r"[\r\n]+", " ", str(req.get("title", "") or "")).strip()[:80]
 
     original = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
 
@@ -906,6 +956,7 @@ def cmd_apply_keybinds(config_path: Path, raw_json: str) -> int:
             return 1
         esc_combo = new_combo.replace("\\", "\\\\").replace('"', '\\"')
         esc_action = action.replace("\\", "\\\\").replace('"', '\\"')
+        title_suffix = f"  # {clean_title}" if clean_title else ""
         old_pat = re.compile(rf'^\s*"{re.escape(target_key)}"\s*=') if target_key else None
         replaced = False
         new_body = []
@@ -913,15 +964,18 @@ def cmd_apply_keybinds(config_path: Path, raw_json: str) -> int:
             if old_pat and old_pat.match(ln) and not replaced:
                 # Preserve inline table flags (e.g. repeat = false) when editing existing table keybind
                 if "{" in ln and "action" in ln:
+                    raw_rhs = ln.split("=", 1)[1]
+                    rhs_no_comment = _strip_inline_comment(raw_rhs)
                     updated_rhs = re.sub(
                         r'action\s*=\s*"(?:[^"\\]|\\.)*"',
                         f'action = "{esc_action}"',
-                        ln.split("=", 1)[1],
+                        rhs_no_comment,
                         count=1,
                     )
-                    new_body.append(f'"{esc_combo}" ={updated_rhs}')
+                    comment = title_suffix if has_title else split_inline_comment(ln)
+                    new_body.append(f'"{esc_combo}" ={updated_rhs}{comment}\n')
                 else:
-                    comment = split_inline_comment(ln)
+                    comment = title_suffix if has_title else split_inline_comment(ln)
                     new_body.append(f'"{esc_combo}" = "{esc_action}"{comment}\n')
                 replaced = True
             else:
@@ -930,7 +984,7 @@ def cmd_apply_keybinds(config_path: Path, raw_json: str) -> int:
             insert_at = len(new_body)
             while insert_at > 0 and (new_body[insert_at - 1].strip() == "" or new_body[insert_at - 1].lstrip().startswith("#")):
                 insert_at -= 1
-            new_body.insert(insert_at, f'"{esc_combo}" = "{esc_action}"\n')
+            new_body.insert(insert_at, f'"{esc_combo}" = "{esc_action}"{title_suffix}\n')
         lines[kb_start + 1 : kb_end] = new_body
 
     result = atomic_apply_text(config_path, "".join(lines))
