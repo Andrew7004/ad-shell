@@ -179,14 +179,14 @@ Loader {
                         anchors.centerIn: parent
                         spacing: 8
 
-                        // Horizontal scrollable tile strip
+                        // Horizontal scrollable tile strip (2px vertical breathing room prevents border clipping)
                         Flickable {
                             id: tileFlick
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: Math.min(tileRow.implicitWidth, overlayWindow.maxStripWidth)
-                            height: 108
-                            contentWidth: tileRow.implicitWidth
-                            contentHeight: 108
+                            width: Math.min(tileRow.implicitWidth + 4, overlayWindow.maxStripWidth)
+                            height: 112
+                            contentWidth: tileRow.implicitWidth + 4
+                            contentHeight: 112
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
                             flickableDirection: Flickable.HorizontalFlick
@@ -229,43 +229,10 @@ Loader {
                                 }
                             }
 
-                            // Sliding Coral accent selection indicator behind tiles
-                            Rectangle {
-                                id: activeTilePill
-                                property bool ready: false
-                                readonly property Item targetItem: (SwitcherService.selectedIndex >= 0
-                                    && SwitcherService.selectedIndex < tileRepeater.count)
-                                    ? tileRepeater.itemAt(SwitcherService.selectedIndex)
-                                    : null
-
-                                visible: Boolean(targetItem)
-                                x: targetItem ? targetItem.x : 0
-                                y: 0
-                                width: targetItem ? targetItem.width : 112
-                                height: 108
-                                radius: Theme.bentoCardRadius
-                                color: Theme.accentSubtle
-                                border.width: 1.5
-                                border.color: Theme.accent
-
-                                Behavior on x {
-                                    enabled: activeTilePill.ready && Theme.motionEnabled
-                                    NumberAnimation {
-                                        duration: Theme.animPillSlide
-                                        easing.type: Easing.OutCubic
-                                    }
-                                }
-
-                                Component.onCompleted: {
-                                    Qt.callLater(function() {
-                                        activeTilePill.ready = true;
-                                        tileFlick.ensureSelectedVisible();
-                                    });
-                                }
-                            }
-
                             Row {
                                 id: tileRow
+                                x: 2
+                                y: 2
                                 spacing: 6
                                 height: 108
 
@@ -287,17 +254,18 @@ Loader {
                                         width: 112
                                         height: 108
 
-                                        // Subtle resting bento frame for unselected cards
+                                        // Consistent resting bento card underneath (never clips the sliding Coral overlay)
                                         Rectangle {
                                             anchors.fill: parent
-                                            visible: !tileItem.isSelected
                                             radius: Theme.bentoCardRadius
                                             color: Theme.railModuleBg
                                             border.width: Theme.borderWidth
-                                            border.color: tileMouse.containsMouse ? Theme.borderHover : Theme.railModuleBorder
+                                            border.color: tileItem.isSelected
+                                                ? "transparent"
+                                                : (tileMouse.containsMouse ? Theme.borderHover : Theme.railModuleBorder)
 
                                             StateOverlay {
-                                                hovered: tileMouse.containsMouse
+                                                hovered: !tileItem.isSelected && tileMouse.containsMouse
                                                 pressed: tileMouse.pressed
                                             }
                                         }
@@ -386,6 +354,42 @@ Loader {
                                             onClicked: SwitcherService.confirmIndex(tileItem.index)
                                         }
                                     }
+                                }
+                            }
+
+                            // Sliding Coral selection frame ABOVE tiles so rapid switching is never clipped by neighbor cards
+                            Rectangle {
+                                id: activeTilePill
+                                z: 10
+                                property bool ready: false
+                                readonly property Item targetItem: (SwitcherService.selectedIndex >= 0
+                                    && SwitcherService.selectedIndex < tileRepeater.count)
+                                    ? tileRepeater.itemAt(SwitcherService.selectedIndex)
+                                    : null
+
+                                visible: Boolean(targetItem)
+                                x: targetItem ? (tileRow.x + targetItem.x) : tileRow.x
+                                y: tileRow.y
+                                width: targetItem ? targetItem.width : 112
+                                height: 108
+                                radius: Theme.bentoCardRadius
+                                color: Theme.accentSubtle
+                                border.width: 1.5
+                                border.color: Theme.accent
+
+                                Behavior on x {
+                                    enabled: activeTilePill.ready && Theme.motionEnabled
+                                    NumberAnimation {
+                                        duration: Theme.motionLevel === "reduced" ? 70 : 115
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+
+                                Component.onCompleted: {
+                                    Qt.callLater(function() {
+                                        activeTilePill.ready = true;
+                                        tileFlick.ensureSelectedVisible();
+                                    });
                                 }
                             }
                         }
