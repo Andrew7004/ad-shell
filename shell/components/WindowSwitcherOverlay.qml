@@ -43,7 +43,7 @@ Loader {
             }
 
             property real animOpacity: 0.0
-            property real animScale: 0.96
+            property real animY: 6
 
             anchors {
                 top: true
@@ -63,10 +63,10 @@ Loader {
             function playEnter() {
                 if (!Theme.motionEnabled) {
                     animOpacity = 1.0;
-                    animScale = 1.0;
+                    animY = 0;
                 } else {
                     animOpacity = 0.0;
-                    animScale = 0.96;
+                    animY = 6;
                     enterAnim.restart();
                 }
                 keyScope.forceActiveFocus();
@@ -89,8 +89,8 @@ Loader {
                 }
                 NumberAnimation {
                     target: overlayWindow
-                    property: "animScale"
-                    to: 1.0
+                    property: "animY"
+                    to: 0
                     duration: Theme.motionLevel === "reduced" ? 75 : 120
                     easing.type: Easing.OutCubic
                 }
@@ -166,8 +166,7 @@ Loader {
                     height: cardCol.implicitHeight + 16
                     radius: Theme.radiusPanel
                     opacity: overlayWindow.animOpacity
-                    scale: overlayWindow.animScale
-                    transformOrigin: Item.Center
+                    transform: Translate { y: overlayWindow.animY }
 
                     // Prevent clicks on the card background from cancelling
                     MouseArea {
@@ -230,7 +229,7 @@ Loader {
                                 }
                             }
 
-                            // Sliding selection indicator behind tiles
+                            // Sliding Coral accent selection indicator behind tiles
                             Rectangle {
                                 id: activeTilePill
                                 property bool ready: false
@@ -245,7 +244,9 @@ Loader {
                                 width: targetItem ? targetItem.width : 112
                                 height: 108
                                 radius: Theme.bentoCardRadius
-                                color: Theme.surfaceActive
+                                color: Theme.accentSubtle
+                                border.width: 1.5
+                                border.color: Theme.accent
 
                                 Behavior on x {
                                     enabled: activeTilePill.ready && Theme.motionEnabled
@@ -333,7 +334,7 @@ Loader {
                                                         ? tileItem.modelData.svgIcon
                                                         : "layout-grid"
                                                     size: 36
-                                                    color: tileItem.isSelected ? Theme.textOnActive : Theme.textPrimary
+                                                    color: tileItem.isSelected ? Theme.accent : Theme.textPrimary
                                                 }
                                             }
 
@@ -345,27 +346,29 @@ Loader {
                                                 font.weight: tileItem.isSelected ? Font.DemiBold : Font.Medium
                                                 text: tileItem.appLabel
                                                 color: tileItem.isSelected
-                                                    ? Theme.textOnActive
+                                                    ? Theme.textPrimary
                                                     : (tileItem.isMinimized ? Theme.textMuted : Theme.textPrimary)
                                                 elide: Text.ElideRight
                                             }
 
-                                            // Subtle minimized badge
+                                            // High-contrast minimized badge (clean in both Light and Dark Mode)
                                             Rectangle {
                                                 visible: tileItem.isMinimized
                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                height: 15
-                                                width: minTxt.implicitWidth + 8
+                                                height: 17
+                                                width: minTxt.implicitWidth + 10
                                                 radius: 4
-                                                color: tileItem.isSelected ? Theme.stateTint : Theme.surfaceSecondary
+                                                color: tileItem.isSelected ? Theme.railModuleBg : Theme.surfaceSecondary
+                                                border.width: Theme.borderWidth
+                                                border.color: tileItem.isSelected ? Theme.accentBorder : Theme.borderSubtle
 
                                                 UiText {
                                                     id: minTxt
                                                     anchors.centerIn: parent
                                                     role: "micro"
-                                                    font.pixelSize: 10
+                                                    font.weight: Font.Medium
                                                     text: Strings.switcherMinimized
-                                                    color: tileItem.isSelected ? Theme.textOnActiveMuted : Theme.textMuted
+                                                    color: tileItem.isSelected ? Theme.accent : Theme.textSecondary
                                                 }
                                             }
                                         }
