@@ -177,8 +177,8 @@ Loader {
                 y: 8
                 width: Theme.popoverControlCenterWidth
                 property bool heightAnimEnabled: false
-                // Immediate height on initial open; smooth transition only when pushing/popping sub-views
-                readonly property real targetContentHeight: (overlayWindow.renderedSubView.length > 0 && activeSubLoader.item)
+                // Immediate height on initial open; smooth transition in parallel with push/pop sub-views
+                readonly property real targetContentHeight: (overlayWindow.subView.length > 0 && activeSubLoader.item)
                     ? Math.max(150, Math.min(460, activeSubLoader.item.implicitHeight))
                     : mainView.implicitHeight
                 height: targetContentHeight + (Theme.bentoPadding * 2)
