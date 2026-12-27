@@ -14,6 +14,7 @@ Security invariants:
 """
 
 import argparse
+import ctypes
 import fcntl
 import io
 import json
@@ -24,6 +25,7 @@ import select
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -769,6 +771,153 @@ def cmd_unmount(args: argparse.Namespace) -> dict:
         "ejected": ejected,
         "siblingMounted": sibling_still_mounted,
     }
+
+
+# ==============================================================================
+# Subcommand: watch (event-driven Linux inotify over stdin/stdout, 0% idle CPU)
+# ==============================================================================
+def cmd_watch() -> int:
+    IN_CLOEXEC = 0o2000000
+    IN_NONBLOCK = 0o4000
+    IN_ATTRIB = 0x00000004
+    IN_CLOSE_WRITE = 0x00000008
+    IN_MOVED_FROM = 0x00000040
+    IN_MOVED_TO = 0x00000080
+    IN_CREATE = 0x00000100
+    IN_DELETE = 0x00000200
+    IN_DELETE_SELF = 0x00000400
+    IN_MOVE_SELF = 0x00000800
+    IN_IGNORED = 0x00008000
+    WATCH_MASK = (
+        IN_CREATE
+        | IN_DELETE
+        | IN_MOVED_FROM
+        | IN_MOVED_TO
+        | IN_CLOSE_WRITE
+        | IN_ATTRIB
+        | IN_DELETE_SELF
+        | IN_MOVE_SELF
+    )
+
+    try:
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        libc.inotify_init1.argtypes = [ctypes.c_int]
+        libc.inotify_init1.restype = ctypes.c_int
+        libc.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
+        libc.inotify_add_watch.restype = ctypes.c_int
+        libc.inotify_rm_watch.argtypes = [ctypes.c_int, ctypes.c_int]
+        libc.inotify_rm_watch.restype = ctypes.c_int
+    except Exception:
+        return 1
+
+    in_fd = libc.inotify_init1(IN_CLOEXEC | IN_NONBLOCK)
+    if in_fd < 0:
+        return 1
+
+    stdin_fd = sys.stdin.fileno()
+    try:
+        flags = fcntl.fcntl(stdin_fd, fcntl.F_GETFL)
+        fcntl.fcntl(stdin_fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+    except OSError:
+        pass
+
+    current_wd = -1
+    current_path = ""
+    stdin_buf = b""
+    stop_flag = False
+
+    def _handle_term(_signum, _frame):
+        nonlocal stop_flag
+        stop_flag = True
+
+    signal.signal(signal.SIGTERM, _handle_term)
+    signal.signal(signal.SIGINT, _handle_term)
+
+    def _set_watch(raw_path: str) -> None:
+        nonlocal current_wd, current_path
+        cleaned = raw_path.strip()
+        if not cleaned or len(cleaned) > 4096 or "\x00" in cleaned:
+            return
+        target = os.path.realpath(os.path.expanduser(cleaned))
+        if not target or target == current_path:
+            return
+        if current_wd >= 0:
+            libc.inotify_rm_watch(in_fd, current_wd)
+            current_wd = -1
+        current_path = ""
+        if not os.path.isdir(target):
+            return
+        wd = libc.inotify_add_watch(in_fd, os.fsencode(target), WATCH_MASK)
+        if wd >= 0:
+            current_wd = wd
+            current_path = target
+
+    try:
+        while not stop_flag:
+            try:
+                ready, _, _ = select.select([in_fd, stdin_fd], [], [])
+            except (InterruptedError, OSError):
+                break
+
+            if stdin_fd in ready:
+                try:
+                    chunk = os.read(stdin_fd, 4096)
+                except BlockingIOError:
+                    chunk = b""
+                except OSError:
+                    break
+                if not chunk:
+                    # Parent closed stdin -> exit cleanly
+                    break
+                stdin_buf += chunk
+                if len(stdin_buf) > 65536:
+                    stdin_buf = b""
+                    continue
+                while b"\n" in stdin_buf:
+                    line_bytes, stdin_buf = stdin_buf.split(b"\n", 1)
+                    line = line_bytes.decode("utf-8", errors="replace").strip()
+                    if line:
+                        _set_watch(line)
+
+            if in_fd in ready:
+                saw_change = False
+                saw_deleted = False
+                while True:
+                    try:
+                        data = os.read(in_fd, 8192)
+                    except BlockingIOError:
+                        break
+                    except OSError:
+                        stop_flag = True
+                        break
+                    if not data:
+                        break
+                    off = 0
+                    total = len(data)
+                    while off + 16 <= total:
+                        wd, mask, _cookie, name_len = struct.unpack_from("iIII", data, off)
+                        off += 16 + name_len
+                        if wd == current_wd:
+                            if mask & IN_IGNORED:
+                                current_wd = -1
+                                current_path = ""
+                            if mask & (IN_DELETE_SELF | IN_MOVE_SELF):
+                                saw_deleted = True
+                            saw_change = True
+                if saw_change:
+                    try:
+                        emit({"type": "changed", "deleted": saw_deleted})
+                    except BrokenPipeError:
+                        break
+    finally:
+        if current_wd >= 0:
+            libc.inotify_rm_watch(in_fd, current_wd)
+        try:
+            os.close(in_fd)
+        except OSError:
+            pass
+
+    return 0
 
 
 # ==============================================================================
@@ -2264,8 +2413,12 @@ def main() -> None:
     p_co.add_argument("--name", default="")
     p_co.add_argument("paths", nargs="+")
 
+    sub.add_parser("watch")
+
     args = parser.parse_args()
 
+    if args.cmd == "watch":
+        sys.exit(cmd_watch())
     if args.cmd == "extract":
         sys.exit(cmd_extract(args))
     if args.cmd == "compress":

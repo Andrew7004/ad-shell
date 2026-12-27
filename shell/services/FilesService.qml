@@ -95,6 +95,58 @@ QtObject {
         onTriggered: root.refreshDevices(false)
     }
 
+    // Coalesces bursts of inotify directory events (e.g. screenshots, file copies) into one silent refresh
+    property Timer dirWatchDebounceTimer: Timer {
+        interval: 180
+        repeat: false
+        running: false
+        onTriggered: root._refreshSilent()
+    }
+
+    // Active-only Linux inotify watcher (runs ONLY while FilesWindow is open; 0% idle CPU in kernel sleep)
+    property Process dirWatcherProc: Process {
+        command: [root.toolPath, "watch"]
+        running: root.open
+        stdinEnabled: true
+
+        onStarted: {
+            if (root.currentPath.length > 0) {
+                root.dirWatcherProc.write(root.currentPath + "\n");
+            }
+        }
+
+        stdout: SplitParser {
+            onRead: function(line) {
+                if (!root.open || root.taskBusy) {
+                    return;
+                }
+                const trimmed = (line || "").trim();
+                if (trimmed.length === 0) {
+                    return;
+                }
+                try {
+                    const ev = JSON.parse(trimmed);
+                    if (ev.type === "changed") {
+                        if (ev.deleted) {
+                            root.dirWatchDebounceTimer.stop();
+                            root.navigate(root.parentPath || root.homePath, false);
+                        } else {
+                            root.dirWatchDebounceTimer.restart();
+                        }
+                    }
+                } catch (err) {
+                    // Ignore malformed watcher output
+                }
+            }
+        }
+    }
+
+    onCurrentPathChanged: {
+        if (root.open && dirWatcherProc.running && root.currentPath.length > 0) {
+            dirWatcherProc.write(root.currentPath + "\n");
+        }
+    }
+
     // Kernel-event-driven hotplug watcher (sleeps in kernel at 0.00% idle CPU)
     property Process udevWatcherProc: Process {
         command: ["udevadm", "monitor", "--udev", "--subsystem-match=block"]
@@ -352,6 +404,7 @@ QtObject {
         if (listProc.running) {
             listProc.running = false;
         }
+        dirWatchDebounceTimer.stop();
         root.open = false;
         root.pendingExecPath = "";
         root.pendingExecName = "";
@@ -392,26 +445,51 @@ QtObject {
         }
     }
 
+    property bool _silentListRefresh: false
     property Process listProc: Process {
         stdout: StdioCollector {
             onStreamFinished: {
+                const wasSilent = root._silentListRefresh;
+                root._silentListRefresh = false;
                 root.loading = false;
                 try {
                     const d = JSON.parse((this.text || "").trim() || "{}");
                     if (d.ok) {
-                        root.currentPath = d.path || root.currentPath;
+                        const prevPath = root.currentPath;
+                        const nextPath = d.path || root.currentPath;
+                        const nextItems = Array.isArray(d.items) ? d.items : [];
+                        root.currentPath = nextPath;
                         root.parentPath = d.parent || "/";
                         root.isTrash = Boolean(d.isTrash);
                         root.truncated = Boolean(d.truncated);
-                        root.items = Array.isArray(d.items) ? d.items : [];
-                        root.selectedPaths = [];
-                        root.focusIndex = -1;
-                        root.anchorIndex = -1;
-                    } else if (d.error) {
+                        root.items = nextItems;
+                        if (wasSilent && prevPath === nextPath && root.selectedPaths.length > 0) {
+                            // Keep still-existing selected paths intact on live background sync
+                            const validSet = {};
+                            for (let i = 0; i < nextItems.length; ++i) {
+                                if (nextItems[i] && nextItems[i].path) {
+                                    validSet[nextItems[i].path] = true;
+                                }
+                            }
+                            const kept = [];
+                            for (let j = 0; j < root.selectedPaths.length; ++j) {
+                                if (validSet[root.selectedPaths[j]]) {
+                                    kept.push(root.selectedPaths[j]);
+                                }
+                            }
+                            root.selectedPaths = kept;
+                        } else {
+                            root.selectedPaths = [];
+                            root.focusIndex = -1;
+                            root.anchorIndex = -1;
+                        }
+                    } else if (d.error && !wasSilent) {
                         root.showFeedback(d.error, "error");
                     }
                 } catch (err) {
-                    root.showFeedback("No se pudo leer la carpeta.", "error");
+                    if (!wasSilent) {
+                        root.showFeedback("No se pudo leer la carpeta.", "error");
+                    }
                 }
             }
         }
@@ -529,7 +607,10 @@ QtObject {
         root._runList(target);
     }
 
-    function _runList(targetDir) {
+    function _runList(targetDir, silent) {
+        if (silent && listProc.running) {
+            return;
+        }
         if (listProc.running) {
             listProc.running = false;
         }
@@ -540,14 +621,23 @@ QtObject {
         if (root.sortDesc) {
             args.push("--desc");
         }
-        root.loading = true;
+        root._silentListRefresh = Boolean(silent);
+        if (!silent) {
+            root.loading = true;
+        }
         listProc.command = args;
         listProc.running = true;
     }
 
+    function _refreshSilent() {
+        if (root.open && root.currentPath.length > 0 && !root.taskBusy) {
+            root._runList(root.currentPath, true);
+        }
+    }
+
     function refresh() {
         if (root.currentPath.length > 0) {
-            root._runList(root.currentPath);
+            root._runList(root.currentPath, false);
         }
     }
 
@@ -727,6 +817,10 @@ QtObject {
         }
         if (item.isDir) {
             navigate(item.path, true);
+            return;
+        }
+        if (MediaService.isSupportedMediaPath(item.path)) {
+            MediaService.openMedia(item.path, root.filteredItems);
             return;
         }
         if (opProc.running) {
