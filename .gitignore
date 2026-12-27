@@ -1,0 +1,28 @@
+# Secrets, environment, and local backups
+*.env
+.env*
+*secret*
+*token*
+*.key
+*.pem
+*.log
+*.bak
+*.tmp
+*.tmp.*
+*~
+
+# Agent, editor, and runtime caches
+.antigravity/
+.cache/
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# QML & Python bytecode caches
+*.qmlc
+*.jsc
+__pycache__/
+*.pyc
+*.pyo

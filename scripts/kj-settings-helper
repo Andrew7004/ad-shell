@@ -1,0 +1,603 @@
+#!/usr/bin/env python3
+"""Minimal stdlib helper for kj-shell SettingsService (zero shell invocations)."""
+
+import configparser
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def run_cmd(args, timeout=3):
+    try:
+        res = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return res.returncode, (res.stdout or "").strip(), (res.stderr or "").strip()
+    except Exception:
+        return 1, "", ""
+
+
+def update_gtk_ini(gtk_theme, cursor_pack, cursor_size, is_dark):
+    home = Path.home()
+    for ver in ("gtk-3.0", "gtk-4.0"):
+        cfg_dir = home / ".config" / ver
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        ini_path = cfg_dir / "settings.ini"
+
+        parser = configparser.RawConfigParser()
+        parser.optionxform = str
+        if ini_path.exists():
+            try:
+                parser.read(ini_path, encoding="utf-8")
+            except Exception:
+                pass
+
+        if not parser.has_section("Settings"):
+            parser.add_section("Settings")
+
+        if gtk_theme:
+            parser.set("Settings", "gtk-theme-name", gtk_theme)
+        if cursor_pack:
+            parser.set("Settings", "gtk-cursor-theme-name", cursor_pack)
+        if cursor_size:
+            parser.set("Settings", "gtk-cursor-theme-size", str(cursor_size))
+        parser.set(
+            "Settings",
+            "gtk-application-prefer-dark-theme",
+            "1" if str(is_dark) == "1" else "0",
+        )
+
+        fd, tmp_name = tempfile.mkstemp(prefix=".settings.ini.", suffix=".tmp", dir=str(cfg_dir))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                parser.write(fh, space_around_delimiters=False)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp_path, 0o644)
+            os.replace(tmp_path, ini_path)
+        except Exception:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            raise
+
+
+def list_themes():
+    home = Path.home()
+    gtk_themes = set()
+    cursor_themes = set()
+
+    for base in (Path("/usr/share/themes"), home / ".local/share/themes", home / ".themes"):
+        if not base.is_dir():
+            continue
+        for entry in base.iterdir():
+            if not entry.is_dir() or entry.name == "Emacs":
+                continue
+            if (entry / "gtk-3.0").is_dir() or (entry / "gtk-4.0").is_dir() or (entry / "index.theme").is_file():
+                gtk_themes.add(entry.name)
+
+    for base in (Path("/usr/share/icons"), home / ".local/share/icons", home / ".icons"):
+        if not base.is_dir():
+            continue
+        for entry in base.iterdir():
+            if not entry.is_dir():
+                continue
+            if (entry / "cursors").is_dir():
+                cursor_themes.add(entry.name)
+
+    print(
+        json.dumps(
+            {
+                "gtkThemes": sorted(gtk_themes, key=str.lower),
+                "cursorThemes": sorted(cursor_themes, key=str.lower),
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+def parse_os_release():
+    distro_id = "linux"
+    pretty = "Linux"
+    try:
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+            if line.startswith("ID="):
+                distro_id = line.split("=", 1)[1].strip().strip('"').lower()
+            elif line.startswith("PRETTY_NAME="):
+                pretty = line.split("=", 1)[1].strip().strip('"')
+    except Exception:
+        pass
+    return distro_id, pretty
+
+
+def read_cpu_info():
+    model = platform.processor() or "CPU"
+    cores = 0
+    threads = os.cpu_count() or 0
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            low = line.lower()
+            if low.startswith("model name") and model == (platform.processor() or "CPU"):
+                raw = line.split(":", 1)[1].strip()
+                raw = re.sub(r"\s+\d+-Core\s+Processor\b", "", raw, flags=re.IGNORECASE)
+                raw = re.sub(r"\s+with\s+Radeon\s+Graphics\b", "", raw, flags=re.IGNORECASE)
+                raw = re.sub(r"\(R\)|\(TM\)", "", raw)
+                model = re.sub(r"\s+", " ", raw).strip()
+            elif low.startswith("cpu cores") and cores == 0:
+                try:
+                    cores = int(line.split(":", 1)[1].strip())
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    max_ghz = ""
+    for freq_path in (
+        Path("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"),
+        Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"),
+    ):
+        if freq_path.is_file():
+            try:
+                khz = int(freq_path.read_text(encoding="utf-8").strip())
+                if khz > 0:
+                    max_ghz = f"{khz / 1_000_000:.2f} GHz"
+                    break
+            except Exception:
+                pass
+
+    sub_parts = []
+    if cores > 0:
+        sub_parts.append(f"{cores} núcleos")
+    if threads > 0:
+        sub_parts.append(f"{threads} hilos")
+    if max_ghz:
+        sub_parts.append(max_ghz)
+    return model, " · ".join(sub_parts)
+
+
+def read_ram_info():
+    mem_total_kb = 0
+    swap_total_kb = 0
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                mem_total_kb = int(line.split()[1])
+            elif line.startswith("SwapTotal:"):
+                swap_total_kb = int(line.split()[1])
+    except Exception:
+        pass
+    if mem_total_kb <= 0:
+        return "—", ""
+    usable_gib = mem_total_kb / (1024.0 * 1024.0)
+    # Snap to nearest nominal commercial GiB stick size when within 12%
+    nominal = None
+    for std in (4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 256):
+        if std * 0.86 <= usable_gib <= std * 1.02:
+            nominal = std
+            break
+    if nominal and abs(nominal - usable_gib) >= 0.25:
+        main = f"{nominal} GiB ({usable_gib:.1f} GiB utilizables)"
+    else:
+        main = f"{usable_gib:.1f} GiB"
+    if swap_total_kb > 0:
+        swap_gib = swap_total_kb / (1024.0 * 1024.0)
+        sub = f"Swap {swap_gib:.1f} GiB"
+    else:
+        sub = "Sin Swap"
+    return main, sub
+
+
+def read_gpu_info():
+    # 1. Total dedicated VRAM (largest DRM card VRAM)
+    max_vram_bytes = 0
+    for p in Path("/sys/class/drm").glob("card*/device/mem_info_vram_total"):
+        try:
+            val = int(p.read_text(encoding="utf-8").strip())
+            if val > max_vram_bytes:
+                max_vram_bytes = val
+        except Exception:
+            pass
+    vram_str = ""
+    if max_vram_bytes > 0:
+        vram_gib = max_vram_bytes / (1024.0 ** 3)
+        vram_str = f"{round(vram_gib)} GiB VRAM" if vram_gib >= 1.5 else f"{round(max_vram_bytes / (1024.0 ** 2))} MiB VRAM"
+
+    # 2. Mesa version (fast pacman query or glxinfo fallback)
+    mesa_str = ""
+    rc_m, out_m, _ = run_cmd(["pacman", "-Q", "mesa"], timeout=2)
+    if rc_m == 0 and out_m:
+        m_ver = re.search(r"mesa\s+(?:\d+:)?([\d.]+)", out_m)
+        if m_ver:
+            mesa_str = f"Mesa {m_ver.group(1)}"
+
+    # 3. Clean commercial GPU model (prefer glxinfo/vulkaninfo if present, else clean lspci discrete GPU)
+    gpu_name = ""
+    rc_g, out_g, _ = run_cmd(["glxinfo", "-B"], timeout=2)
+    if rc_g == 0 and out_g:
+        for ln in out_g.splitlines():
+            if "OpenGL renderer string:" in ln:
+                raw = ln.split(":", 1)[1].strip()
+                raw = re.sub(r"\s*\([^)]*\)\s*", " ", raw).strip()
+                if raw:
+                    gpu_name = raw
+                    break
+
+    if not gpu_name:
+        rc_l, out_l, _ = run_cmd(["lspci", "-mm"], timeout=2)
+        if rc_l == 0 and out_l:
+            candidates = []
+            for line in out_l.splitlines():
+                if any(k in line for k in ("VGA compatible controller", "3D controller", "Display controller")):
+                    parts = re.findall(r'"([^"]*)"', line)
+                    if len(parts) >= 3:
+                        vendor = (
+                            parts[1]
+                            .replace("Advanced Micro Devices, Inc. [AMD/ATI]", "AMD")
+                            .replace("NVIDIA Corporation", "NVIDIA")
+                            .replace("Intel Corporation", "Intel")
+                        )
+                        dev = parts[2]
+                        # Extract clean bracketed marketing name (e.g. "Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]")
+                        m_br = re.search(r"\[([^\]]+)\]", dev)
+                        clean_dev = m_br.group(1) if m_br else dev
+                        clean_dev = re.sub(r"/+", " / ", clean_dev)
+                        clean_dev = re.sub(r"\s+", " ", clean_dev).strip()
+                        full = f"{vendor} {clean_dev}".strip()
+                        is_igpu = any(tok in dev.lower() for tok in ("raphael", "granite ridge", "phoenix", "integrated", "uhd graphics"))
+                        candidates.append((0 if not is_igpu else 1, full))
+            if candidates:
+                candidates.sort(key=lambda x: x[0])
+                gpu_name = candidates[0][1]
+
+    sub_parts = [p for p in (vram_str, mesa_str) if p]
+    return gpu_name or "GPU Wayland", " · ".join(sub_parts)
+
+
+def read_board_info():
+    def _clean_dmi(fname):
+        p = Path("/sys/devices/virtual/dmi/id") / fname
+        if not p.is_file():
+            return ""
+        try:
+            v = p.read_text(encoding="utf-8", errors="ignore").strip()
+            if not v or v.lower() in ("default string", "to be filled by o.e.m.", "none", "unknown", "not specified"):
+                return ""
+            return v
+        except Exception:
+            return ""
+
+    vendor = _clean_dmi("board_vendor")
+    name = _clean_dmi("board_name")
+    bios = _clean_dmi("bios_version")
+
+    vendor_map = {
+        "ASUSTeK COMPUTER INC.": "ASUS",
+        "Micro-Star International Co., Ltd.": "MSI",
+        "Gigabyte Technology Co., Ltd.": "Gigabyte",
+        "ASRock": "ASRock",
+    }
+    vendor = vendor_map.get(vendor, vendor)
+    if vendor and name and not name.lower().startswith(vendor.lower()):
+        board_str = f"{vendor} {name}"
+    else:
+        board_str = name or vendor or "Placa base"
+    bios_str = f"BIOS {bios}" if bios else ""
+    return board_str, bios_str
+
+
+def _clean_disk_model(raw_model):
+    clean = re.sub(r"\s+", " ", (raw_model or "").replace("_", " ")).strip()
+    if not clean:
+        return ""
+    brand_map = {
+        "kingston": "Kingston",
+        "samsung": "Samsung",
+        "crucial": "Crucial",
+        "sandisk": "SanDisk",
+        "western digital": "Western Digital",
+        "wdc": "WD",
+        "micron": "Micron",
+        "sabrent": "Sabrent",
+        "lexar": "Lexar",
+        "corsair": "Corsair",
+        "seagate": "Seagate",
+        "toshiba": "Toshiba",
+        "intel": "Intel",
+        "sk hynix": "SK hynix",
+        "adata": "ADATA",
+        "kioxia": "Kioxia",
+        "solidigm": "Solidigm",
+        "patriot": "Patriot",
+        "teamgroup": "TeamGroup",
+    }
+    low = clean.lower()
+    for key, proper in brand_map.items():
+        if low.startswith(key + " ") or low == key:
+            clean = proper + clean[len(key):]
+            break
+    # Deduplicate consecutive identical words
+    tokens = clean.split()
+    deduped = []
+    for tok in tokens:
+        if not deduped or deduped[-1].lower() != tok.lower():
+            deduped.append(tok)
+    return " ".join(deduped)
+
+
+def _clean_monitor_name(raw_desc, connector):
+    desc = (raw_desc or "").strip()
+    if not desc:
+        return f"Monitor principal ({connector})" if connector else "Monitor principal"
+    # Strip trailing connector parentheses like "(DP-3)"
+    desc = re.sub(r"\s*\([^)]*\)\s*$", "", desc)
+    # Strip placeholder/long serial numbers
+    desc = re.sub(r"\b0{5,}\b", "", desc)
+    # Collapse verbose EDID vendor boilerplate (e.g. "Shenzhen KTC Technology Group H24T7C" -> "KTC H24T7C")
+    desc = re.sub(
+        r"\bShenzhen\s+([A-Za-z0-9-]+)\s+Technology\s+Group\b",
+        r"\1",
+        desc,
+        flags=re.IGNORECASE,
+    )
+    desc = re.sub(
+        r"\b(?:Technology\s+Group|Technology\s+Co\.?,?\s*Ltd\.?|Electronics\s+Co\.?,?\s*Ltd\.?|Co\.?,?\s*Ltd\.?|Corp(?:oration)?\.?|Inc\.?)\b",
+        "",
+        desc,
+        flags=re.IGNORECASE,
+    )
+    desc = re.sub(r"\s+", " ", desc).strip(" -_,")
+    # Deduplicate consecutive identical words
+    tokens = desc.split()
+    deduped = []
+    for tok in tokens:
+        if not deduped or deduped[-1].lower() != tok.lower():
+            deduped.append(tok)
+    clean = " ".join(deduped).strip()
+    if not clean or len(clean) < 2:
+        return f"Monitor principal ({connector})" if connector else "Monitor principal"
+    return clean
+
+
+def read_storage_info():
+    disk_main = ""
+    rc, out, _ = run_cmd(["lsblk", "-dn", "-b", "-o", "NAME,MODEL,SIZE,TRAN"], timeout=2)
+    if rc == 0 and out:
+        disks = []
+        for ln in out.splitlines():
+            parts = ln.split()
+            if len(parts) < 3:
+                continue
+            name = parts[0]
+            if name.startswith(("zram", "loop", "sr", "fd")):
+                continue
+            # Parse from right: optional tran, size_bytes, model
+            tran = ""
+            size_idx = len(parts) - 1
+            if not parts[size_idx].isdigit() and size_idx >= 2 and parts[size_idx - 1].isdigit():
+                raw_t = parts[size_idx].lower()
+                tran = "NVMe" if raw_t == "nvme" else raw_t.upper()
+                size_idx -= 1
+            if not parts[size_idx].isdigit():
+                continue
+            size_bytes = int(parts[size_idx])
+            model = _clean_disk_model(" ".join(parts[1:size_idx])) or name
+            if size_bytes >= 1_000_000_000_000:
+                tb = size_bytes / 1_000_000_000_000
+                cap = f"{round(tb)} TB" if abs(tb - round(tb)) < 0.05 else f"{tb:.1f} TB"
+            else:
+                cap = f"{round(size_bytes / 1_000_000_000)} GB"
+            cap_str = f"{cap} {tran}" if tran else cap
+            disks.append(f"{model} · {cap_str}")
+        if disks:
+            disk_main = disks[0] if len(disks) == 1 else f"{disks[0]} (+{len(disks) - 1})"
+
+    def _stat_volume(mount_path, include_prefix=True):
+        st = os.statvfs(mount_path)
+        total_gib = (st.f_blocks * st.f_frsize) / (1024.0 ** 3)
+        free_gib = (st.f_bavail * st.f_frsize) / (1024.0 ** 3)
+        used_gib = max(0.0, ((st.f_blocks - st.f_bfree) * st.f_frsize) / (1024.0 ** 3))
+        pct = max(0, min(100, int(round((used_gib / total_gib) * 100.0)))) if total_gib > 0 else 0
+        prefix = f"{mount_path} · " if include_prefix else ""
+        return {
+            "mount": mount_path,
+            "percent": pct,
+            "label": f"{prefix}{round(used_gib)} GiB usados · {round(free_gib)} GiB libres ({pct}%)",
+        }
+
+    volumes = []
+    root_sub = ""
+    used_pct = 0
+    try:
+        separate_home = False
+        try:
+            if Path("/home").exists() and os.stat("/home").st_dev != os.stat("/").st_dev:
+                separate_home = True
+        except Exception:
+            pass
+        root_vol = _stat_volume("/", include_prefix=separate_home)
+        volumes.append(root_vol)
+        root_sub = root_vol["label"]
+        used_pct = root_vol["percent"]
+        if separate_home:
+            volumes.append(_stat_volume("/home", include_prefix=True))
+    except Exception:
+        pass
+    return disk_main or "Almacenamiento", root_sub, used_pct, volumes
+
+
+def read_system_info(config_path):
+    distro_id, pretty = parse_os_release()
+    arch = platform.machine() or "x86_64"
+
+    try:
+        kernel = Path("/proc/sys/kernel/osrelease").read_text(encoding="utf-8").strip()
+    except Exception:
+        kernel = platform.release()
+
+    rc_v, umb_ver, _ = run_cmd(["umbriel", "--version"])
+    umbriel_version = "Umbriel"
+    if rc_v == 0 and umb_ver:
+        raw_v = umb_ver.splitlines()[0].strip()
+        raw_v = re.sub(r"\s*\([^)]*\)\s*$", "", raw_v).strip()
+        if raw_v.lower().startswith("umbriel"):
+            umbriel_version = "Umbriel" + raw_v[len("umbriel"):]
+        else:
+            umbriel_version = raw_v
+
+    cfg_valid = False
+    if config_path and Path(config_path).is_file():
+        rc_c, _, _ = run_cmd(["umbriel", "config", "validate", "-c", config_path])
+        cfg_valid = rc_c == 0
+
+    rc_o, out_txt, _ = run_cmd(["umbriel", "outputs"])
+    display_summary = ""
+    display_detail = ""
+    if rc_o == 0 and out_txt:
+        outputs_count = 0
+        out_name = ""
+        monitor_model = ""
+        cur_res = ""
+        cur_hz = ""
+        hdr_on = False
+        vrr_on = False
+        in_primary = False
+        for raw_ln in out_txt.splitlines():
+            ln = raw_ln.strip()
+            if not ln:
+                continue
+            if not raw_ln.startswith(" "):
+                outputs_count += 1
+                if outputs_count == 1:
+                    in_primary = True
+                    out_name = ln.split()[0]
+                    m_desc = re.search(r'"([^"]+)"', raw_ln)
+                    raw_desc = m_desc.group(1) if m_desc else ""
+                    monitor_model = _clean_monitor_name(raw_desc, out_name)
+                else:
+                    in_primary = False
+            elif in_primary:
+                if ln.startswith("HDR:") and "on" in ln.lower():
+                    hdr_on = True
+                elif ln.startswith("VRR:") and any(k in ln.lower() for k in ("on", "always", "fullscreen", "enabled")):
+                    vrr_on = True
+                elif "(current)" in ln:
+                    m_cur = re.search(r"(\d+)x(\d+)\s*@\s*([\d.]+)\s*Hz", ln)
+                    if m_cur:
+                        cur_res = f"{m_cur.group(1)}×{m_cur.group(2)}"
+                        cur_hz = f"{round(float(m_cur.group(3)))} Hz"
+        if outputs_count > 1:
+            extra = outputs_count - 1
+            extra_lbl = f"+{extra} adicional" if extra == 1 else f"+{extra} adicionales"
+            display_summary = f"{monitor_model} ({extra_lbl})"
+        else:
+            display_summary = monitor_model
+        detail_parts = [p for p in (cur_res, cur_hz, out_name) if p]
+        if hdr_on:
+            detail_parts.append("HDR")
+        if vrr_on:
+            detail_parts.append("VRR")
+        display_detail = " · ".join(detail_parts)
+
+    if not display_summary and config_path and Path(config_path).is_file():
+        try:
+            txt = Path(config_path).read_text(encoding="utf-8")
+            m_out = re.search(r"\[output\.([^\]]+)\]", txt)
+            m_mode = re.search(r'mode\s*=\s*"([^"]+)"', txt)
+            m_vrr = re.search(r'vrr\s*=\s*"([^"]+)"', txt)
+            m_hdr = re.search(r'hdr\s*=\s*"([^"]+)"', txt)
+            out_name = m_out.group(1) if m_out else ""
+            display_summary = f"Monitor principal ({out_name})" if out_name else "Monitor principal"
+            detail_parts = []
+            if m_mode:
+                m_dim = re.match(r"(\d+)x(\d+)@([\d.]+)", m_mode.group(1))
+                if m_dim:
+                    detail_parts.append(f"{m_dim.group(1)}×{m_dim.group(2)}")
+                    detail_parts.append(f"{round(float(m_dim.group(3)))} Hz")
+                else:
+                    detail_parts.append(m_mode.group(1))
+            if out_name:
+                detail_parts.append(out_name)
+            if m_hdr and m_hdr.group(1) == "on":
+                detail_parts.append("HDR")
+            if m_vrr and m_vrr.group(1) not in ("off", "disabled"):
+                detail_parts.append("VRR")
+            display_detail = " · ".join(detail_parts)
+        except Exception:
+            pass
+
+    cpu_model, cpu_detail = read_cpu_info()
+    gpu_model, gpu_detail = read_gpu_info()
+    ram_total, ram_detail = read_ram_info()
+    board_model, board_detail = read_board_info()
+    storage_model, storage_detail, storage_percent, storage_volumes = read_storage_info()
+
+    user_name = os.environ.get("USER") or ""
+    host_name = platform.node() or ""
+    host_user = f"{user_name}@{host_name}" if (user_name and host_name) else (host_name or user_name)
+
+    qs_ver = "Quickshell"
+    rc_q, out_q, _ = run_cmd(["qs", "--version"], timeout=2)
+    if rc_q == 0 and out_q:
+        m_q = re.search(r"quickshell\s+([\d.]+)", out_q, flags=re.IGNORECASE)
+        if m_q:
+            qs_ver = f"Quickshell {m_q.group(1)}"
+
+    print(
+        json.dumps(
+            {
+                "distroId": distro_id,
+                "distroPretty": pretty,
+                "arch": arch,
+                "kernel": kernel,
+                "umbrielVersion": umbriel_version,
+                "quickshellVersion": qs_ver,
+                "hostUser": host_user,
+                "configValid": cfg_valid,
+                "cpu": cpu_model,
+                "cpuDetail": cpu_detail,
+                "gpu": gpu_model,
+                "gpuDetail": gpu_detail,
+                "ram": ram_total,
+                "ramDetail": ram_detail,
+                "board": board_model,
+                "boardDetail": board_detail,
+                "storage": storage_model,
+                "storageDetail": storage_detail,
+                "storagePercent": storage_percent,
+                "storageVolumes": storage_volumes,
+                "displaySummary": display_summary,
+                "displayDetail": display_detail,
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(1)
+    cmd = sys.argv[1]
+    if cmd == "update-gtk-ini" and len(sys.argv) >= 6:
+        update_gtk_ini(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    elif cmd == "list-themes":
+        list_themes()
+    elif cmd == "system-info":
+        cfg = sys.argv[2] if len(sys.argv) >= 3 else ""
+        read_system_info(cfg)
+    else:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

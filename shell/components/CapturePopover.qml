@@ -1,0 +1,549 @@
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import "../theme"
+import "../i18n"
+import "../services"
+import "ui"
+
+Loader {
+    id: capturePopoverLoader
+    readonly property bool isOpen: CaptureService.captureOpen
+    property bool closing: false
+
+    active: isOpen || closing
+    sourceComponent: capturePopoverComponent
+
+    onIsOpenChanged: {
+        if (isOpen) {
+            closing = false;
+            if (item && item.playEnter) {
+                item.playEnter();
+            }
+        } else if (CaptureService.overlayOpen || CaptureService.countdownRemaining > 0) {
+            // Instant hide when firing a capture so overlay/countdown starts immediately
+            closing = false;
+        } else if (item && item.playExit) {
+            closing = true;
+            item.playExit();
+        }
+    }
+
+    Component {
+        id: capturePopoverComponent
+
+        // Compact Overlay popover triggered exclusively by shortcut/IPC,
+        // centered cleanly beneath the Minimalist Central Island (Screenshot + Screen Recorder).
+        PanelWindow {
+            id: capPopWin
+            property string activeTab: RecorderService.recording ? "record" : "shot"
+
+            function playEnter() {
+                exitAnim.stop();
+                enterAnim.restart();
+                keyHandler.forceActiveFocus();
+            }
+            function playExit() {
+                enterAnim.stop();
+                exitAnim.restart();
+            }
+
+            Component.onCompleted: playEnter()
+            anchors {
+                top: true
+            }
+
+            margins {
+                top: Theme.popoverTopOffset - 8
+            }
+
+            implicitWidth: 276
+            implicitHeight: Math.max(1, bentoColumn.implicitHeight + (Theme.bentoPadding * 2)) + 8
+            exclusionMode: ExclusionMode.Ignore
+            color: "transparent"
+
+            WlrLayershell.namespace: "kj-popover"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: capturePopoverLoader.isOpen
+                ? WlrKeyboardFocus.Exclusive
+                : WlrKeyboardFocus.None
+
+            Item {
+                id: keyHandler
+                focus: true
+                Keys.onEscapePressed: CaptureService.close()
+            }
+
+            SurfaceCard {
+                id: popoverCard
+                bento: true
+                x: 0
+                y: 8
+                width: parent.width
+                height: parent.height - 8
+
+                property real animY: -6
+                transformOrigin: Item.Top
+                transform: Translate { y: popoverCard.animY }
+                scale: 0.96
+                opacity: Theme.animBlurOpacityFloor
+
+                ParallelAnimation {
+                    id: enterAnim
+                    NumberAnimation {
+                        target: popoverCard; property: "scale"
+                        from: 0.96; to: 1.0; duration: Theme.animPopoverIn
+                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "animY"
+                        from: -6; to: 0; duration: Theme.animPopoverIn
+                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "opacity"
+                        from: Theme.animBlurOpacityFloor; to: 1.0; duration: Theme.animOpacityIn
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                ParallelAnimation {
+                    id: exitAnim
+                    onFinished: capturePopoverLoader.closing = false
+                    NumberAnimation {
+                        target: popoverCard; property: "scale"
+                        to: 0.96; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "animY"
+                        to: -3; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "opacity"
+                        to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                }
+
+                Column {
+                    id: bentoColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.bentoPadding
+                    spacing: Theme.bentoSpacing
+
+                    // Mode switcher: Screenshot | Record Screen (closes on Esc or outside click)
+                    BentoCard {
+                        pad: 4
+
+                        SegmentedControl {
+                            width: parent.width
+                            fillWidth: true
+                            controlHeight: 26
+                            textRole: "caption"
+                            model: [
+                                { value: "shot", label: Strings.captureTabShot },
+                                { value: "record", label: Strings.captureTabRecord }
+                            ]
+                            currentValue: capPopWin.activeTab
+                            onSelected: function(val) { capPopWin.activeTab = val; }
+                        }
+                    }
+
+                    // Card 1: Direct 1-click capture triggers (Area, Window, Screen)
+                    BentoCard {
+                        visible: capPopWin.activeTab === "shot"
+                        pad: Theme.bentoCardCompactPadding
+
+                        Row {
+                            width: parent.width
+                            spacing: Theme.space1
+
+                            readonly property real tileWidth: (width - (Theme.space1 * 2)) / 3
+
+                            Repeater {
+                                model: [
+                                    { key: "area", label: Strings.captureModeArea, icon: "crop" },
+                                    { key: "window", label: Strings.captureModeWindow, icon: "layout-grid" },
+                                    { key: "screen", label: Strings.captureModeScreen, icon: "monitor" }
+                                ]
+
+                                delegate: Rectangle {
+                                    required property var modelData
+
+                                    width: parent.tileWidth
+                                    height: 48
+                                    radius: Theme.bentoRowRadius
+                                    color: "transparent"
+
+                                    StateOverlay {
+                                        hovered: tileMouse.containsMouse
+                                        pressed: tileMouse.pressed
+                                    }
+
+                                    transformOrigin: Item.Center
+                                    scale: tileMouse.pressed ? Theme.pressScaleButton : 1.0
+                                    Behavior on scale {
+                                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                    }
+
+                                    Column {
+                                        anchors.centerIn: parent
+                                        spacing: Theme.space1
+
+                                        Icon {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            name: modelData.icon
+                                            size: 16
+                                            color: Theme.textPrimary
+                                        }
+
+                                        UiText {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            role: "caption"
+                                            font.weight: Font.Medium
+                                            text: modelData.label
+                                            color: Theme.textPrimary
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: tileMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: CaptureService.startCaptureWithMode(modelData.key)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Card 2: Single-row 28px options bar (delay cycle | Copy | Save | close)
+                    BentoCard {
+                        visible: capPopWin.activeTab === "shot"
+                        pad: Theme.bentoCardCompactPadding
+
+                        Row {
+                            id: optsRow
+                            width: parent.width
+                            height: 28
+                            spacing: Theme.space1
+
+                            // Cyclic delay button (0 s -> 3 s -> 5 s)
+                            Rectangle {
+                                id: delayBtn
+                                readonly property bool hasDelay: CaptureService.delaySeconds > 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 26
+                                implicitWidth: delayInner.implicitWidth + 12
+                                radius: Theme.bentoRowRadius
+                                color: hasDelay ? Theme.surfaceActive : Theme.surfaceSecondary
+
+                                StateOverlay {
+                                    hovered: delayMouse.containsMouse
+                                    pressed: delayMouse.pressed
+                                    activeSurface: delayBtn.hasDelay
+                                }
+
+                                Row {
+                                    id: delayInner
+                                    anchors.centerIn: parent
+                                    spacing: 4
+
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "timer"
+                                        size: 12
+                                        color: delayBtn.hasDelay ? Theme.textOnActive : Theme.textSecondary
+                                    }
+
+                                    UiText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "caption"
+                                        tabular: true
+                                        font.weight: Font.DemiBold
+                                        text: CaptureService.delaySeconds + " s"
+                                        color: delayBtn.hasDelay ? Theme.textOnActive : Theme.textPrimary
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: delayMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: CaptureService.cycleDelay()
+                                }
+                            }
+
+                            // Micro-divider 1
+                            Rectangle {
+                                width: Theme.borderWidth
+                                height: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.borderSubtle
+                            }
+
+                            // Remaining width split evenly between Copy & Save chips
+                            readonly property real chipWidth: Math.max(
+                                44,
+                                Math.floor((optsRow.width - delayBtn.implicitWidth - 1 - (Theme.space1 * 3)) / 2)
+                            )
+
+                            Rectangle {
+                                width: optsRow.chipWidth
+                                height: 26
+                                anchors.verticalCenter: parent.verticalCenter
+                                radius: Theme.bentoRowRadius
+                                color: CaptureService.copyToClipboard ? Theme.surfaceActive : "transparent"
+
+                                StateOverlay {
+                                    hovered: copyMouse.containsMouse
+                                    pressed: copyMouse.pressed
+                                    activeSurface: CaptureService.copyToClipboard
+                                }
+
+                                UiText {
+                                    anchors.centerIn: parent
+                                    role: "caption"
+                                    text: Strings.captureCopyShort
+                                    color: CaptureService.copyToClipboard ? Theme.textOnActive : Theme.textSecondary
+                                    font.weight: CaptureService.copyToClipboard ? Font.DemiBold : Font.Medium
+                                }
+
+                                MouseArea {
+                                    id: copyMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: CaptureService.toggleCopy()
+                                }
+                            }
+
+                            Rectangle {
+                                width: optsRow.chipWidth
+                                height: 26
+                                anchors.verticalCenter: parent.verticalCenter
+                                radius: Theme.bentoRowRadius
+                                color: CaptureService.saveToFile ? Theme.surfaceActive : "transparent"
+
+                                StateOverlay {
+                                    hovered: saveMouse.containsMouse
+                                    pressed: saveMouse.pressed
+                                    activeSurface: CaptureService.saveToFile
+                                }
+
+                                UiText {
+                                    anchors.centerIn: parent
+                                    role: "caption"
+                                    text: Strings.captureSaveShort
+                                    color: CaptureService.saveToFile ? Theme.textOnActive : Theme.textSecondary
+                                    font.weight: CaptureService.saveToFile ? Font.DemiBold : Font.Medium
+                                }
+
+                                MouseArea {
+                                    id: saveMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: CaptureService.toggleSave()
+                                }
+                            }
+                        }
+                    }
+
+                    // ========================================================
+                    // RECORD SCREEN TAB (Quality, FPS, Area, Audio, Start/Stop)
+                    // ========================================================
+                    BentoCard {
+                        visible: capPopWin.activeTab === "record"
+                        pad: 8
+                        spacing: 8
+
+                        // Quality (Nativa | 1080p | 720p)
+                        Column {
+                            width: parent.width
+                            spacing: 4
+
+                            UiText {
+                                role: "micro"
+                                font.weight: Font.DemiBold
+                                text: Strings.recorderQualityLabel.toUpperCase()
+                                color: Theme.textMuted
+                            }
+
+                            SegmentedControl {
+                                width: parent.width
+                                fillWidth: true
+                                controlHeight: 26
+                                textRole: "caption"
+                                model: [
+                                    { value: "ultra", label: Strings.recorderQualityUltra },
+                                    { value: "high", label: Strings.recorderQualityHigh },
+                                    { value: "compact", label: Strings.recorderQualityCompact }
+                                ]
+                                currentValue: RecorderService.quality
+                                onSelected: function(val) { RecorderService.quality = val; }
+                            }
+                        }
+
+                        // FPS (60 | 120 | Máx)
+                        Column {
+                            width: parent.width
+                            spacing: 4
+
+                            UiText {
+                                role: "micro"
+                                font.weight: Font.DemiBold
+                                text: Strings.recorderFpsLabel.toUpperCase()
+                                color: Theme.textMuted
+                            }
+
+                            SegmentedControl {
+                                width: parent.width
+                                fillWidth: true
+                                controlHeight: 26
+                                tabular: true
+                                textRole: "caption"
+                                model: [
+                                    { value: "60", label: "60" },
+                                    { value: "120", label: "120" },
+                                    { value: "max", label: Strings.recorderFpsMax + " (" + RecorderService.maxMonitorFps + ")" }
+                                ]
+                                currentValue: RecorderService.fps
+                                onSelected: function(val) { RecorderService.fps = val; }
+                            }
+                        }
+
+                        // Area (Pantalla | Región)
+                        Column {
+                            width: parent.width
+                            spacing: 4
+
+                            UiText {
+                                role: "micro"
+                                font.weight: Font.DemiBold
+                                text: Strings.recorderAreaLabel.toUpperCase()
+                                color: Theme.textMuted
+                            }
+
+                            SegmentedControl {
+                                width: parent.width
+                                fillWidth: true
+                                controlHeight: 26
+                                textRole: "caption"
+                                enabled: RecorderService.supportsRegion
+                                opacity: RecorderService.supportsRegion ? 1.0 : 0.7
+                                model: [
+                                    { value: "screen", label: Strings.recorderAreaScreen },
+                                    { value: "region", label: Strings.recorderAreaRegion }
+                                ]
+                                currentValue: RecorderService.area
+                                onSelected: function(val) {
+                                    if (val === "region" && !RecorderService.supportsRegion) return;
+                                    RecorderService.area = val;
+                                }
+                            }
+
+                            UiText {
+                                visible: !RecorderService.supportsRegion
+                                role: "micro"
+                                text: Strings.recorderNoSlurpHint
+                                color: Theme.textMuted
+                            }
+                        }
+
+                        // Audio toggles (Sistema | Micrófono)
+                        Column {
+                            width: parent.width
+                            spacing: 4
+
+                            UiText {
+                                role: "micro"
+                                font.weight: Font.DemiBold
+                                text: Strings.recorderAudioLabel.toUpperCase()
+                                color: Theme.textMuted
+                            }
+
+                            Row {
+                                width: parent.width
+                                spacing: 6
+
+                                readonly property real btnW: Math.floor((width - 6) / 2)
+
+                                Rectangle {
+                                    width: parent.btnW
+                                    height: 26
+                                    radius: Theme.bentoRowRadius
+                                    color: RecorderService.audioSystem ? Theme.surfaceActive : Theme.surfaceSecondary
+
+                                    StateOverlay {
+                                        hovered: sysAudM.containsMouse
+                                        pressed: sysAudM.pressed
+                                        activeSurface: RecorderService.audioSystem
+                                    }
+
+                                    UiText {
+                                        anchors.centerIn: parent
+                                        role: "caption"
+                                        font.weight: RecorderService.audioSystem ? Font.DemiBold : Font.Medium
+                                        text: Strings.recorderAudioSystem
+                                        color: RecorderService.audioSystem ? Theme.textOnActive : Theme.textSecondary
+                                    }
+
+                                    MouseArea {
+                                        id: sysAudM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: RecorderService.toggleAudioSystem()
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: parent.btnW
+                                    height: 26
+                                    radius: Theme.bentoRowRadius
+                                    color: RecorderService.audioMic ? Theme.surfaceActive : Theme.surfaceSecondary
+
+                                    StateOverlay {
+                                        hovered: micAudM.containsMouse
+                                        pressed: micAudM.pressed
+                                        activeSurface: RecorderService.audioMic
+                                    }
+
+                                    UiText {
+                                        anchors.centerIn: parent
+                                        role: "caption"
+                                        font.weight: RecorderService.audioMic ? Font.DemiBold : Font.Medium
+                                        text: Strings.recorderAudioMic
+                                        color: RecorderService.audioMic ? Theme.textOnActive : Theme.textSecondary
+                                    }
+
+                                    MouseArea {
+                                        id: micAudM
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: RecorderService.toggleAudioMic()
+                                    }
+                                }
+                            }
+                        }
+
+                        // Start / Stop primary button
+                        ActionButton {
+                            width: parent.width
+                            size: "small"
+                            variant: RecorderService.recording ? "dangerConfirm" : "primary"
+                            enabled: RecorderService.available && !RecorderService.busy
+                            text: RecorderService.recording ? Strings.recorderStopBtn : Strings.recorderStartBtn
+                            onClicked: RecorderService.toggle()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,415 @@
+import QtQuick
+import QtQuick.Controls
+import Quickshell
+import Quickshell.Wayland
+import "../../theme"
+import "../../i18n"
+import "../../services"
+import "../ui"
+
+// Lazy centered Notification History popover (Elevated Ceramic Bento, 0 RAM/CPU when closed).
+Loader {
+    id: notifPopoverLoader
+
+    readonly property bool isOpen: ControlCenterService.activePopover === "notifications"
+    property bool closing: false
+
+    active: isOpen || closing
+    sourceComponent: notifPopoverComponent
+
+    onIsOpenChanged: {
+        if (isOpen) {
+            closing = false;
+            NotificationService.markAllRead();
+            if (item && item.playEnter) {
+                item.playEnter();
+            }
+        } else if (item && item.playExit) {
+            closing = true;
+            item.playExit();
+        }
+    }
+
+    Component {
+        id: notifPopoverComponent
+
+        PanelWindow {
+            id: popWindow
+
+            function playEnter() {
+                exitAnim.stop();
+                enterAnim.restart();
+                keyTrap.forceActiveFocus();
+            }
+
+            function playExit() {
+                enterAnim.stop();
+                exitAnim.restart();
+            }
+
+            Component.onCompleted: {
+                NotificationService.markAllRead();
+                playEnter();
+            }
+
+            anchors {
+                top: true
+            }
+            margins {
+                top: Theme.popoverTopOffset - 8
+            }
+
+            implicitWidth: 340
+            implicitHeight: popShell.height + 16
+            exclusionMode: ExclusionMode.Ignore
+            color: "transparent"
+
+            WlrLayershell.namespace: "kj-popover"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: notifPopoverLoader.isOpen
+                ? WlrKeyboardFocus.Exclusive
+                : WlrKeyboardFocus.None
+
+            Item {
+                id: keyTrap
+                focus: true
+                Keys.onEscapePressed: function(event) {
+                    ControlCenterService.hide();
+                    event.accepted = true;
+                }
+            }
+
+            SurfaceCard {
+                id: popShell
+                bento: true
+                x: 0
+                y: 8
+                width: parent.width
+                height: Math.min(440, Math.max(150, popCol.implicitHeight + (Theme.bentoPadding * 2)))
+
+                property real animY: -8
+                transformOrigin: Item.Top
+                transform: Translate { y: popShell.animY }
+                scale: 0.96
+                opacity: Theme.animBlurOpacityFloor
+
+                ParallelAnimation {
+                    id: enterAnim
+                    NumberAnimation {
+                        target: popShell; property: "scale"
+                        from: 0.96; to: 1.0; duration: Theme.animPopoverIn
+                        easing.type: Theme.animSpringEasing
+                        easing.overshoot: Theme.animSpringOvershoot
+                    }
+                    NumberAnimation {
+                        target: popShell; property: "animY"
+                        from: -8; to: 0; duration: Theme.animPopoverIn
+                        easing.type: Theme.animSpringEasing
+                        easing.overshoot: Theme.animSpringOvershoot
+                    }
+                    NumberAnimation {
+                        target: popShell; property: "opacity"
+                        from: Theme.animBlurOpacityFloor; to: 1.0
+                        duration: Theme.animOpacityIn
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                ParallelAnimation {
+                    id: exitAnim
+                    onFinished: notifPopoverLoader.closing = false
+                    NumberAnimation {
+                        target: popShell; property: "scale"
+                        to: 0.96; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: popShell; property: "animY"
+                        to: -6; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: popShell; property: "opacity"
+                        to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                }
+
+                Column {
+                    id: popCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.bentoPadding
+                    spacing: Theme.bentoSpacing
+
+                    // Header BentoCard: Title + Clear All
+                    BentoCard {
+                        padV: 8
+                        padH: 10
+
+                        Item {
+                            width: parent.width
+                            height: 22
+
+                            Row {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "bell"
+                                    size: 14
+                                    color: Theme.textSecondary
+                                }
+
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "title"
+                                    text: Strings.notificationsTitle
+                                    color: Theme.textPrimary
+                                }
+                            }
+
+                            Rectangle {
+                                visible: NotificationService.history.length > 0
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 22
+                                implicitWidth: clearTxt.implicitWidth + 10
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: clearMouse.containsMouse
+                                    pressed: clearMouse.pressed
+                                }
+
+                                transformOrigin: Item.Center
+                                scale: clearMouse.pressed ? Theme.pressScaleButton : 1.0
+                                Behavior on scale {
+                                    NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                }
+
+                                UiText {
+                                    id: clearTxt
+                                    anchors.centerIn: parent
+                                    role: "micro"
+                                    font.weight: Font.Medium
+                                    text: Strings.notificationsClearAll
+                                    color: clearMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                }
+
+                                MouseArea {
+                                    id: clearMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        NotificationService.clearHistory();
+                                        ControlCenterService.hide();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // History list or clean empty state
+                    BentoCard {
+                        pad: 6
+
+                        Item {
+                            width: parent.width
+                            height: NotificationService.history.length === 0
+                                ? 72
+                                : Math.min(340, histList.contentHeight)
+
+                            // Sober empty state
+                            Column {
+                                visible: NotificationService.history.length === 0
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                Icon {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    name: "bell"
+                                    size: 18
+                                    color: Theme.textMuted
+                                }
+
+                                UiText {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    role: "caption"
+                                    text: Strings.notificationsEmpty
+                                    color: Theme.textMuted
+                                }
+                            }
+
+                            ListView {
+                                id: histList
+                                visible: NotificationService.history.length > 0
+                                anchors.fill: parent
+                                clip: true
+                                spacing: 0
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: NotificationService.history
+
+                                ScrollBar.vertical: ScrollBar {
+                                    policy: histList.contentHeight > histList.height + 2 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                    width: 6
+                                    background: Item {}
+                                    contentItem: Rectangle {
+                                        implicitWidth: 4
+                                        radius: 2
+                                        color: Theme.textMuted
+                                        opacity: 0.35
+                                    }
+                                }
+
+                                delegate: Rectangle {
+                                    id: histRow
+                                    required property var modelData
+                                    required property int index
+                                    width: histList.width - (histList.contentHeight > histList.height + 2 ? 8 : 0)
+                                    height: histCol.implicitHeight + 14
+                                    radius: Theme.bentoRowRadius
+                                    color: "transparent"
+
+                                    // 1px horizontal hairline separating grouped notification rows
+                                    Rectangle {
+                                        visible: histRow.index > 0
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.leftMargin: 6
+                                        anchors.rightMargin: 6
+                                        height: 1
+                                        color: Theme.borderHairline
+                                    }
+
+                                    StateOverlay {
+                                        hovered: histRowMouse.containsMouse
+                                        pressed: histRowMouse.pressed
+                                    }
+
+                                    MouseArea {
+                                        id: histRowMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (histRow.modelData) {
+                                                NotificationService.activateNotification(histRow.modelData);
+                                                ControlCenterService.hide();
+                                            }
+                                        }
+                                    }
+
+                                    Column {
+                                        id: histCol
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.margins: 7
+                                        spacing: 2
+
+                                        Item {
+                                            width: parent.width
+                                            height: 16
+
+                                            UiText {
+                                                anchors.left: parent.left
+                                                anchors.right: timeRow.left
+                                                anchors.rightMargin: 6
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                role: "micro"
+                                                font.weight: Font.DemiBold
+                                                text: (histRow.modelData && histRow.modelData.appName)
+                                                    ? histRow.modelData.appName
+                                                    : Strings.notificationFallbackApp
+                                                color: (histRow.modelData && histRow.modelData.critical)
+                                                    ? Theme.danger
+                                                    : Theme.textMuted
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Row {
+                                                id: timeRow
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 4
+
+                                                UiText {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    role: "micro"
+                                                    tabular: true
+                                                    text: histRow.modelData
+                                                        ? NotificationService.formatTimestamp(histRow.modelData.timestamp)
+                                                        : ""
+                                                    color: Theme.textMuted
+                                                }
+
+                                                Rectangle {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 18
+                                                    height: 18
+                                                    radius: 4
+                                                    color: "transparent"
+
+                                                    StateOverlay {
+                                                        hovered: delMouse.containsMouse
+                                                        pressed: delMouse.pressed
+                                                    }
+
+                                                    Icon {
+                                                        anchors.centerIn: parent
+                                                        name: "x"
+                                                        size: 12
+                                                        color: delMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                                                    }
+
+                                                    MouseArea {
+                                                        id: delMouse
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            if (histRow.modelData) {
+                                                                NotificationService.removeHistoryItem(histRow.modelData.id);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        UiText {
+                                            visible: Boolean(histRow.modelData && histRow.modelData.summary)
+                                            width: parent.width
+                                            role: "body"
+                                            font.weight: Font.DemiBold
+                                            text: histRow.modelData ? histRow.modelData.summary : ""
+                                            color: Theme.textPrimary
+                                            wrapMode: Text.WordWrap
+                                            maximumLineCount: 2
+                                            elide: Text.ElideRight
+                                        }
+
+                                        UiText {
+                                            visible: Boolean(histRow.modelData && histRow.modelData.body)
+                                            width: parent.width
+                                            role: "caption"
+                                            text: histRow.modelData ? histRow.modelData.body : ""
+                                            color: Theme.textSecondary
+                                            wrapMode: Text.WordWrap
+                                            maximumLineCount: 3
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

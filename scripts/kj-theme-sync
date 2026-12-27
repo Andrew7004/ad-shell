@@ -1,0 +1,640 @@
+#!/usr/bin/env python3
+"""Atomic GTK/Qt theme and typography sync helper for kj-shell (stdlib only, zero shell)."""
+
+import argparse
+import configparser
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+from pathlib import Path
+
+# Ceramic Coral neutral monochrome palette + surgical Coral accent (1:1 with quickshell/theme/Theme.qml)
+GRAY50  = "#ffffffff"
+GRAY100 = "#fff7f7f7"
+GRAY200 = "#ffe8e8e8"
+GRAY300 = "#ffd6d6d6"
+GRAY400 = "#ffa0a0a0"
+GRAY500 = "#ff858585"
+GRAY600 = "#ff595959"
+GRAY700 = "#ff252525"
+GRAY800 = "#ff141414"
+CORAL_DARK = "#fff05d4f"
+CORAL_LIGHT = "#ffdc4538"
+
+# 21 QPalette::ColorRole entries (Qt 6.x order):
+# WindowText, Button, Light, Midlight, Dark, Mid, Text, BrightText,
+# ButtonText, Base, Window, Shadow, Highlight, HighlightedText,
+# Link, LinkVisited, AlternateBase, NoRole, ToolTipBase, ToolTipText, PlaceholderText
+CERAMIC_CORAL_LIGHT = {
+    "active_colors": [
+        "#ff161616", GRAY200, GRAY50,  GRAY100, GRAY300, GRAY400, "#ff161616", GRAY50,
+        "#ff161616", GRAY50,  GRAY100, GRAY500, CORAL_LIGHT, GRAY50,
+        CORAL_LIGHT, GRAY600, GRAY100, "#ff161616", GRAY50,  "#ff161616", GRAY500,
+    ],
+    "inactive_colors": [
+        GRAY600, GRAY200, GRAY50,  GRAY100, GRAY300, GRAY400, GRAY600, GRAY50,
+        GRAY600, GRAY50,  GRAY100, GRAY500, GRAY600, GRAY50,
+        GRAY600, GRAY500, GRAY100, GRAY600, GRAY50,  "#ff161616", GRAY500,
+    ],
+    "disabled_colors": [
+        GRAY500, GRAY100, GRAY50,  GRAY100, GRAY300, GRAY400, GRAY500, GRAY50,
+        GRAY500, GRAY100, GRAY100, GRAY400, GRAY300, GRAY500,
+        GRAY500, GRAY500, GRAY100, GRAY500, GRAY50,  GRAY600, GRAY400,
+    ],
+}
+
+CERAMIC_CORAL_DARK = {
+    "active_colors": [
+        "#fff2f2f2", GRAY700, "#ff3a3a3a", "#ff2c2c2c", GRAY800, "#ff3a3a3a", "#fff2f2f2", GRAY50,
+        "#fff2f2f2", "#ff1a1a1a", GRAY800, "#ff111111", CORAL_DARK, GRAY50,
+        CORAL_DARK, GRAY400, GRAY700, "#fff2f2f2", GRAY700, "#fff2f2f2", GRAY400,
+    ],
+    "inactive_colors": [
+        GRAY400, GRAY700, "#ff3a3a3a", "#ff2c2c2c", GRAY800, "#ff3a3a3a", GRAY400, GRAY50,
+        GRAY400, "#ff1a1a1a", GRAY800, "#ff111111", "#ff3a3a3a", "#fff2f2f2",
+        GRAY400, GRAY500, GRAY700, GRAY400, GRAY700, "#fff2f2f2", GRAY500,
+    ],
+    "disabled_colors": [
+        "#ff6e6e6e", GRAY700, "#ff3a3a3a", "#ff2c2c2c", GRAY800, "#ff3a3a3a", "#ff6e6e6e", GRAY400,
+        "#ff6e6e6e", "#ff1a1a1a", GRAY800, "#ff111111", GRAY700, "#ff6e6e6e",
+        "#ff6e6e6e", "#ff6e6e6e", GRAY700, "#ff6e6e6e", GRAY700, GRAY400, "#ff6e6e6e",
+    ],
+}
+
+
+def atomic_write_text(target: Path, content: str) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
+
+
+def atomic_write_ini(target: Path, parser: configparser.RawConfigParser) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            parser.write(fh, space_around_delimiters=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
+
+
+def format_palette_conf(palette: dict) -> str:
+    lines = ["[ColorScheme]"]
+    for key in ("active_colors", "disabled_colors", "inactive_colors"):
+        lines.append(f"{key}={', '.join(palette[key])}")
+    return "\n".join(lines) + "\n"
+
+
+def format_qt_font(family: str, pt_size: int) -> str:
+    clean = (family or "IBM Plex Sans").replace(",", " ").strip()
+    return f'"{clean},{pt_size},-1,5,400,0,0,0,0,0,0,0,0,0,0,1"'
+
+
+def sync_qt_target(base_dir: Path, conf_name: str, mode: str, style: str, ui_font: str, mono_font: str, font_scale: float, icon_theme: str) -> None:
+    colors_dir = base_dir / "colors"
+    light_path = colors_dir / "kj-ceramic-coral-light.conf"
+    dark_path = colors_dir / "kj-ceramic-coral-dark.conf"
+
+    atomic_write_text(light_path, format_palette_conf(CERAMIC_CORAL_LIGHT))
+    atomic_write_text(dark_path, format_palette_conf(CERAMIC_CORAL_DARK))
+
+    conf_path = base_dir / conf_name
+    parser = configparser.RawConfigParser()
+    parser.optionxform = str
+    if conf_path.is_file():
+        try:
+            parser.read(conf_path, encoding="utf-8")
+        except Exception:
+            pass
+
+    if not parser.has_section("Appearance"):
+        parser.add_section("Appearance")
+    if not parser.has_section("Fonts"):
+        parser.add_section("Fonts")
+
+    active_palette = dark_path if mode == "dark" else light_path
+    parser.set("Appearance", "style", style or "Fusion")
+    parser.set("Appearance", "custom_palette", "true")
+    parser.set("Appearance", "color_scheme_path", str(active_palette))
+    if icon_theme:
+        parser.set("Appearance", "icon_theme", icon_theme)
+
+    scaled_pt = max(8, round(10 * font_scale))
+    parser.set("Fonts", "general", format_qt_font(ui_font, scaled_pt))
+    parser.set("Fonts", "fixed", format_qt_font(mono_font, scaled_pt))
+
+    atomic_write_ini(conf_path, parser)
+
+
+def cmd_sync_qt(args: argparse.Namespace) -> None:
+    home = Path.home()
+    sync_qt_target(
+        home / ".config" / "qt6ct",
+        "qt6ct.conf",
+        args.mode,
+        args.style,
+        args.ui_font,
+        args.mono_font,
+        args.font_scale,
+        args.icon_theme or "",
+    )
+    if Path("/usr/bin/qt5ct").is_file() or (home / ".config" / "qt5ct").is_dir():
+        sync_qt_target(
+            home / ".config" / "qt5ct",
+            "qt5ct.conf",
+            args.mode,
+            args.style,
+            args.ui_font,
+            args.mono_font,
+            args.font_scale,
+            args.icon_theme or "",
+        )
+
+
+def cmd_sync_gtk_font(args: argparse.Namespace) -> None:
+    home = Path.home()
+    scaled_pt = max(8, round(10 * args.font_scale))
+    font_value = f"{args.ui_font.strip()} {scaled_pt}"
+
+    for ver in ("gtk-3.0", "gtk-4.0"):
+        ini_path = home / ".config" / ver / "settings.ini"
+        parser = configparser.RawConfigParser()
+        parser.optionxform = str
+        if ini_path.is_file():
+            try:
+                parser.read(ini_path, encoding="utf-8")
+            except Exception:
+                pass
+        if not parser.has_section("Settings"):
+            parser.add_section("Settings")
+        parser.set("Settings", "gtk-font-name", font_value)
+        atomic_write_ini(ini_path, parser)
+
+
+def cmd_detect_qt(args: argparse.Namespace) -> None:
+    qt6ct = Path("/usr/bin/qt6ct").is_file()
+    qt5ct = Path("/usr/bin/qt5ct").is_file()
+
+    styles = ["Fusion"]
+    if Path("/usr/lib/qt6/plugins/styles/breeze6.so").is_file() or Path("/usr/lib/qt/plugins/styles/breeze.so").is_file():
+        styles.append("Breeze")
+
+    env_val = os.environ.get("QT_QPA_PLATFORMTHEME", "")
+    configured = "qt6ct" in env_val.lower()
+    if not configured and args.umbriel_config:
+        cfg_path = Path(args.umbriel_config)
+        if cfg_path.is_file():
+            try:
+                txt = cfg_path.read_text(encoding="utf-8")
+                if re.search(r'QT_QPA_PLATFORMTHEME\s*=\s*"[^"]*qt6ct', txt, re.IGNORECASE):
+                    configured = True
+            except Exception:
+                pass
+
+    print(
+        json.dumps(
+            {
+                "qt6ctInstalled": qt6ct,
+                "qt5ctInstalled": qt5ct,
+                "qtStyles": styles,
+                "platformThemeConfigured": configured,
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+def ensure_portals_conf() -> None:
+    conf_path = Path.home() / ".config" / "xdg-desktop-portal" / "portals.conf"
+    parser = configparser.RawConfigParser()
+    parser.optionxform = str
+    if conf_path.is_file():
+        try:
+            parser.read(conf_path, encoding="utf-8")
+            if parser.get("preferred", "org.freedesktop.impl.portal.Settings", fallback="").strip() == "gtk":
+                return
+        except Exception:
+            pass
+    if not parser.has_section("preferred"):
+        parser.add_section("preferred")
+    if not parser.has_option("preferred", "default"):
+        parser.set("preferred", "default", "gtk")
+    parser.set("preferred", "org.freedesktop.impl.portal.Settings", "gtk")
+    if not parser.has_option("preferred", "org.freedesktop.impl.portal.ScreenCast"):
+        parser.set("preferred", "org.freedesktop.impl.portal.ScreenCast", "wlr")
+    if not parser.has_option("preferred", "org.freedesktop.impl.portal.Screenshot"):
+        parser.set("preferred", "org.freedesktop.impl.portal.Screenshot", "wlr")
+    atomic_write_ini(conf_path, parser)
+
+
+DECORATION_LAYOUT = ":minimize,maximize,close"
+DECO_START = "/* kj-shell-deco-start */"
+DECO_END = "/* kj-shell-deco-end */"
+
+
+def build_gtk_deco_css(mode: str) -> str:
+    is_dark = mode == "dark"
+    if is_dark:
+        bezel_bg = "#181b1f"
+        bezel_border = "rgba(173, 181, 189, 0.24)"
+        pill_bg = "#2c3137"
+        pill_bg_backdrop = "#22262b"
+        pill_border = "rgba(173, 181, 189, 0.22)"
+        fg = "#f8f9fa"
+        fg_muted = "#adb5bd"
+        divider = "rgba(248, 249, 250, 0.12)"
+        ctrl_hover_bg = "rgba(248, 249, 250, 0.10)"
+        close_hover_fg = "#f06565"
+        close_hover_bg = "rgba(240, 101, 101, 0.16)"
+    else:
+        bezel_bg = "#e1e5eb"
+        bezel_border = "rgba(108, 117, 125, 0.36)"
+        pill_bg = "#f7f8fa"
+        pill_bg_backdrop = "#eceff3"
+        pill_border = "rgba(108, 117, 125, 0.28)"
+        fg = "#212529"
+        fg_muted = "#5b6370"
+        divider = "rgba(33, 37, 41, 0.12)"
+        ctrl_hover_bg = "rgba(33, 37, 41, 0.08)"
+        close_hover_fg = "#c92a2a"
+        close_hover_bg = "rgba(201, 42, 42, 0.12)"
+
+    return f"""{DECO_START}
+window.csd,
+window.csd decoration {{
+    border-radius: 12px;
+    border: 1px solid {bezel_border};
+    background-color: {bezel_bg};
+    box-shadow: none;
+}}
+
+headerbar,
+headerbar.titlebar {{
+    margin: 5px 5px 4px 5px;
+    padding: 0 6px 0 10px;
+    min-height: 36px;
+    border-radius: 10px;
+    background-color: {pill_bg};
+    background-image: none;
+    border: 1px solid {pill_border};
+    box-shadow: none;
+    color: {fg};
+}}
+
+headerbar:backdrop,
+headerbar.titlebar:backdrop {{
+    background-color: {pill_bg_backdrop};
+    color: {fg_muted};
+}}
+
+headerbar windowcontrols {{
+    border-left: 1px solid {divider};
+    padding-left: 8px;
+    margin-left: 6px;
+}}
+
+headerbar windowcontrols button,
+headerbar button.titlebutton {{
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    margin: 0 2px;
+    border-radius: 6px;
+    border: none;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    color: {fg_muted};
+}}
+
+headerbar windowcontrols button:hover,
+headerbar button.titlebutton:hover {{
+    background-color: {ctrl_hover_bg};
+    color: {fg};
+}}
+
+headerbar windowcontrols button.close:hover,
+headerbar button.titlebutton.close:hover {{
+    background-color: {close_hover_bg};
+    color: {close_hover_fg};
+}}
+
+headerbar windowcontrols button:backdrop,
+headerbar button.titlebutton:backdrop {{
+    opacity: 0.65;
+}}
+{DECO_END}
+"""
+
+
+def sync_gtk_chrome_css(mode: str) -> None:
+    block = build_gtk_deco_css(mode)
+    home = Path.home()
+    for ver in ("gtk-3.0", "gtk-4.0"):
+        css_path = home / ".config" / ver / "gtk.css"
+        existing = ""
+        if css_path.is_file():
+            try:
+                existing = css_path.read_text(encoding="utf-8", errors="ignore")
+            except Exception:
+                existing = ""
+        if DECO_START in existing and DECO_END in existing:
+            pre = existing.split(DECO_START, 1)[0].rstrip()
+            post = existing.split(DECO_END, 1)[1].lstrip()
+            parts = [p for p in (pre, block.strip(), post) if p]
+            new_content = "\n\n".join(parts) + "\n"
+        else:
+            base = existing.rstrip()
+            new_content = (base + "\n\n" + block) if base else block
+        css_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = css_path.parent / f".{css_path.name}.tmp.{os.getpid()}"
+        tmp.write_text(new_content, encoding="utf-8")
+        os.replace(tmp, css_path)
+
+
+def sync_umbriel_chrome(mode: str) -> None:
+    if not shutil.which("umbriel"):
+        return
+    is_dark = mode == "dark"
+    pairs = (
+        [
+            ("colors.border.focused", "#ffffff21"),
+            ("colors.border.unfocused", "#ffffff12"),
+            ("colors.title_bar.background", "#1a1a1aff"),
+            ("colors.title_bar.background_unfocused", "#141414ff"),
+            ("colors.title_bar.text", "#f2f2f2ff"),
+            ("colors.title_bar.text_unfocused", "#a0a0a0ff"),
+            ("colors.title_bar.minimize", "#252525ff"),
+            ("colors.title_bar.maximize", "#252525ff"),
+            ("colors.title_bar.close", "#252525ff"),
+            ("colors.title_bar.minimize_glyph", "#a0a0a0ff"),
+            ("colors.title_bar.minimize_glyph_hover", "#f2f2f2ff"),
+            ("colors.title_bar.maximize_glyph", "#a0a0a0ff"),
+            ("colors.title_bar.maximize_glyph_hover", "#f2f2f2ff"),
+            ("colors.title_bar.close_glyph", "#a0a0a0ff"),
+            ("colors.title_bar.close_glyph_hover", "#f05d4fff"),
+        ]
+        if is_dark
+        else [
+            ("colors.border.focused", "#c4c4c4ff"),
+            ("colors.border.unfocused", "#dcdcdcff"),
+            ("colors.title_bar.background", "#ffffffff"),
+            ("colors.title_bar.background_unfocused", "#e8e8e8ff"),
+            ("colors.title_bar.text", "#161616ff"),
+            ("colors.title_bar.text_unfocused", "#595959ff"),
+            ("colors.title_bar.minimize", "#efefefFF"),
+            ("colors.title_bar.maximize", "#efefefFF"),
+            ("colors.title_bar.close", "#efefefFF"),
+            ("colors.title_bar.minimize_glyph", "#595959ff"),
+            ("colors.title_bar.minimize_glyph_hover", "#161616ff"),
+            ("colors.title_bar.maximize_glyph", "#595959ff"),
+            ("colors.title_bar.maximize_glyph_hover", "#161616ff"),
+            ("colors.title_bar.close_glyph", "#595959ff"),
+            ("colors.title_bar.close_glyph_hover", "#dc4538ff"),
+        ]
+    )
+    for key, val in pairs:
+        try:
+            subprocess.run(
+                ["umbriel", "config", "set", key, f'"{val}"'],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.5,
+                check=False,
+            )
+        except Exception:
+            pass
+
+
+def atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
+
+
+def reload_kitty_instances() -> None:
+    """Send SIGUSR1 strictly to current user's running `kitty` processes (zero pkill, no remote control)."""
+    my_uid = os.getuid()
+    proc_root = Path("/proc")
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if os.stat(entry).st_uid != my_uid:
+                continue
+            comm = (entry / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+            if comm == "kitty":
+                os.kill(int(entry.name), signal.SIGUSR1)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+
+def sync_kitty_theme(mode: str) -> None:
+    repo_kitty = Path(__file__).resolve().parents[1] / "kitty"
+    themes_src = repo_kitty / "themes"
+    light_src = themes_src / "kj-light.conf"
+    dark_src = themes_src / "kj-dark.conf"
+    if not light_src.is_file() or not dark_src.is_file():
+        return
+
+    cfg_dir = Path.home() / ".config" / "kitty"
+    themes_dst = cfg_dir / "themes"
+    themes_dst.mkdir(parents=True, exist_ok=True)
+
+    light_txt = light_src.read_text(encoding="utf-8")
+    dark_txt = dark_src.read_text(encoding="utf-8")
+    atomic_write_text(themes_dst / "kj-light.conf", light_txt)
+    atomic_write_text(themes_dst / "kj-dark.conf", dark_txt)
+
+    # Ensure kitty.conf exists and includes kj-theme.conf without overwriting user preferences
+    kitty_conf = cfg_dir / "kitty.conf"
+    repo_conf = repo_kitty / "kitty.conf"
+    if not kitty_conf.is_file() and repo_conf.is_file():
+        atomic_write_text(kitty_conf, repo_conf.read_text(encoding="utf-8"))
+    elif kitty_conf.is_file():
+        cur_txt = kitty_conf.read_text(encoding="utf-8", errors="ignore")
+        if "kj-theme.conf" not in cur_txt:
+            atomic_write_text(kitty_conf, cur_txt.rstrip() + "\n\n# kj-shell live theme\ninclude kj-theme.conf\n")
+
+    active_txt = dark_txt if mode == "dark" else light_txt
+    atomic_write_text(cfg_dir / "kj-theme.conf", active_txt)
+    reload_kitty_instances()
+
+
+def sync_window_decorations() -> None:
+    try:
+        subprocess.run(
+            ["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", DECORATION_LAYOUT],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+        )
+    except Exception:
+        pass
+    home = Path.home()
+    for ver in ("gtk-3.0", "gtk-4.0"):
+        ini_path = home / ".config" / ver / "settings.ini"
+        parser = configparser.RawConfigParser()
+        parser.optionxform = str
+        if ini_path.is_file():
+            try:
+                parser.read(ini_path, encoding="utf-8")
+            except Exception:
+                pass
+        if not parser.has_section("Settings"):
+            parser.add_section("Settings")
+        parser.set("Settings", "gtk-decoration-layout", DECORATION_LAYOUT)
+        atomic_write_ini(ini_path, parser)
+
+
+def cmd_sync_desktop(args: argparse.Namespace) -> None:
+    is_dark = args.mode == "dark"
+    scheme = "prefer-dark" if is_dark else "prefer-light"
+
+    # 1. Ensure XDG portal Settings backend routes to gtk without losing capture rules
+    try:
+        ensure_portals_conf()
+    except Exception:
+        pass
+
+    # 2. Update gsettings (drives XDG portal color-scheme, GTK4/Libadwaita, Firefox, Chromium)
+    gsettings_cmds = [
+        ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme],
+        ["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", DECORATION_LAYOUT],
+    ]
+    if args.gtk_theme:
+        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", args.gtk_theme])
+    if args.cursor_theme:
+        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", args.cursor_theme])
+    if args.cursor_size > 0:
+        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(args.cursor_size)])
+    for cmd in gsettings_cmds:
+        try:
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False)
+        except Exception:
+            pass
+
+    # 3. Atomic GTK3 / GTK4 settings.ini update preserving all other user keys
+    home = Path.home()
+    for ver in ("gtk-3.0", "gtk-4.0"):
+        ini_path = home / ".config" / ver / "settings.ini"
+        parser = configparser.RawConfigParser()
+        parser.optionxform = str
+        if ini_path.is_file():
+            try:
+                parser.read(ini_path, encoding="utf-8")
+            except Exception:
+                pass
+        if not parser.has_section("Settings"):
+            parser.add_section("Settings")
+        parser.set("Settings", "gtk-application-prefer-dark-theme", "1" if is_dark else "0")
+        parser.set("Settings", "gtk-decoration-layout", DECORATION_LAYOUT)
+        if args.gtk_theme:
+            parser.set("Settings", "gtk-theme-name", args.gtk_theme)
+        if args.cursor_theme:
+            parser.set("Settings", "gtk-cursor-theme-name", args.cursor_theme)
+        if args.cursor_size > 0:
+            parser.set("Settings", "gtk-cursor-theme-size", str(args.cursor_size))
+        atomic_write_ini(ini_path, parser)
+
+    # 4. Qt5 / Qt6 Ceramic Coral palette sync if enabled and installed
+    if args.qt_sync and (Path("/usr/bin/qt6ct").is_file() or Path("/usr/bin/qt5ct").is_file()):
+        cmd_sync_qt(args)
+
+    # 5. Pill-style GTK3/GTK4 CSD CSS, Umbriel live SSD titlebar/borders, and Kitty live SIGUSR1
+    sync_gtk_chrome_css(args.mode)
+    sync_umbriel_chrome(args.mode)
+    sync_kitty_theme(args.mode)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="kj-shell atomic GTK/Qt theme sync helper")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_det = sub.add_parser("detect-qt")
+    p_det.add_argument("--umbriel-config", default="")
+
+    p_qt = sub.add_parser("sync-qt")
+    p_qt.add_argument("--mode", choices=("light", "dark"), required=True)
+    p_qt.add_argument("--style", default="Fusion")
+    p_qt.add_argument("--ui-font", default="IBM Plex Sans")
+    p_qt.add_argument("--mono-font", default="JetBrains Mono")
+    p_qt.add_argument("--font-scale", type=float, default=1.0)
+    p_qt.add_argument("--icon-theme", default="")
+
+    p_gtk = sub.add_parser("sync-gtk-font")
+    p_gtk.add_argument("--ui-font", default="IBM Plex Sans")
+    p_gtk.add_argument("--font-scale", type=float, default=1.0)
+
+    p_desk = sub.add_parser("sync-desktop")
+    p_desk.add_argument("--mode", choices=("light", "dark"), required=True)
+    p_desk.add_argument("--gtk-theme", default="")
+    p_desk.add_argument("--cursor-theme", default="")
+    p_desk.add_argument("--cursor-size", type=int, default=24)
+    p_desk.add_argument("--qt-sync", type=int, default=1)
+    p_desk.add_argument("--style", default="Fusion")
+    p_desk.add_argument("--ui-font", default="IBM Plex Sans")
+    p_desk.add_argument("--mono-font", default="JetBrains Mono")
+    p_desk.add_argument("--font-scale", type=float, default=1.0)
+    p_desk.add_argument("--icon-theme", default="")
+
+    sub.add_parser("sync-decorations")
+
+    p_umb = sub.add_parser("sync-umbriel")
+    p_umb.add_argument("--mode", choices=("light", "dark"), required=True)
+
+    args = parser.parse_args()
+    if args.cmd == "detect-qt":
+        cmd_detect_qt(args)
+    elif args.cmd == "sync-qt":
+        cmd_sync_qt(args)
+    elif args.cmd == "sync-gtk-font":
+        cmd_sync_gtk_font(args)
+    elif args.cmd == "sync-desktop":
+        cmd_sync_desktop(args)
+    elif args.cmd == "sync-decorations":
+        sync_window_decorations()
+    elif args.cmd == "sync-umbriel":
+        sync_umbriel_chrome(args.mode)
+
+
+if __name__ == "__main__":
+    main()

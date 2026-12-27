@@ -1,0 +1,9 @@
+# greetd configuration template for kj-shell
+# Installed to /etc/greetd/config.toml by install.sh (__USER__ is replaced automatically)
+
+[terminal]
+vt = 1
+
+[default_session]
+command = "umbriel -c /usr/local/share/kj-shell/compositor/greeter.toml"
+user = "__USER__"

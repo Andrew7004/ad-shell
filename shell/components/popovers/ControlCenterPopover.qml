@@ -1,0 +1,1993 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Wayland
+import "../../theme"
+import "../../i18n"
+import "../../services"
+import "../ui"
+
+Loader {
+    id: controlCenterLoader
+    readonly property bool isOpen: ControlCenterService.activePopover === "control"
+    property bool closing: false
+
+    active: isOpen || closing
+    sourceComponent: controlCenterComponent
+
+    onIsOpenChanged: {
+        if (isOpen) {
+            closing = false;
+            if (item && item.playEnter) {
+                item.playEnter();
+            }
+        } else if (ControlCenterService.activePopover.length > 0) {
+            closing = false;
+        } else if (item && item.playExit) {
+            closing = true;
+            item.playExit();
+        }
+    }
+
+    Component {
+        id: controlCenterComponent
+
+        PanelWindow {
+            id: overlayWindow
+
+            property string pendingPowerAction: "" // "" | "reboot" | "shutdown"
+            readonly property string subView: ControlCenterService.activeSubView
+
+            property string renderedSubView: ""
+            property bool subViewTransitioning: false
+
+            function _triggerSubViewRefresh(target) {
+                if (target === "wifi") {
+                    NetworkService.onPopoverOpened();
+                } else if (target === "bluetooth") {
+                    BluetoothService.onPopoverOpened();
+                }
+            }
+
+            function playEnter() {
+                pendingPowerAction = "";
+                popoverCard.heightAnimEnabled = false;
+                pushAnim.stop();
+                popAnim.stop();
+                subViewTransitioning = false;
+                if (subView.length > 0) {
+                    renderedSubView = subView;
+                    mainView.visible = false;
+                    mainView.x = -Theme.animDepthRetreat;
+                    mainView.scale = 0.97;
+                    mainView.opacity = 0.0;
+                    subViewHost.x = 0;
+                    subViewHost.opacity = 1.0;
+                    Qt.callLater(function() { overlayWindow._triggerSubViewRefresh(overlayWindow.subView); });
+                } else {
+                    renderedSubView = "";
+                    mainView.visible = true;
+                    mainView.x = 0;
+                    mainView.scale = 1.0;
+                    mainView.opacity = 1.0;
+                    subViewHost.x = Theme.animPushDistance;
+                    subViewHost.opacity = 0.0;
+                }
+                exitAnim.stop();
+                enterAnim.restart();
+                keyHandler.forceActiveFocus();
+            }
+
+            function playExit() {
+                pendingPowerAction = "";
+                popoverCard.heightAnimEnabled = false;
+                pushAnim.stop();
+                popAnim.stop();
+                subViewTransitioning = false;
+                enterAnim.stop();
+                exitAnim.restart();
+            }
+
+            function focusRootKeys() {
+                keyHandler.forceActiveFocus();
+            }
+
+            onSubViewChanged: {
+                pendingPowerAction = "";
+                popoverCard.heightAnimEnabled = true;
+                keyHandler.forceActiveFocus();
+                pushAnim.stop();
+                popAnim.stop();
+
+                if (subView.length > 0) {
+                    // Push: Main -> Wi-Fi / Bluetooth
+                    renderedSubView = subView;
+                    subViewTransitioning = true;
+                    subViewHost.x = Theme.animPushDistance;
+                    subViewHost.opacity = 0.0;
+                    mainView.visible = true;
+                    mainView.x = 0;
+                    mainView.scale = 1.0;
+                    mainView.opacity = 1.0;
+                    pushAnim.restart();
+                } else if (renderedSubView.length > 0) {
+                    // Pop: Wi-Fi / Bluetooth -> Main
+                    subViewTransitioning = true;
+                    mainView.visible = true;
+                    mainView.x = -Theme.animDepthRetreat;
+                    mainView.scale = 0.97;
+                    mainView.opacity = 0.0;
+                    subViewHost.x = 0;
+                    subViewHost.opacity = 1.0;
+                    popAnim.restart();
+                }
+            }
+
+            Component.onCompleted: playEnter()
+            Component.onDestruction: BluetoothService.stopScan()
+
+            anchors {
+                top: true
+                left: true
+                right: true
+            }
+
+            margins {
+                top: Theme.popoverTopOffset - 8
+            }
+
+            // Fixed resolved height on frame 0 (zero per-frame surface reallocation during animations)
+            implicitHeight: Math.max(1, popoverCard.height + 16)
+            exclusionMode: ExclusionMode.Ignore
+            color: "transparent"
+
+            // Pass clicks outside the card through to PopoverBackdrop; keeps TopBar 100% uncovered
+            mask: Region {
+                item: popoverCard
+            }
+
+            WlrLayershell.namespace: "kj-popover"
+            WlrLayershell.layer: WlrLayer.Overlay
+            // Release keyboard focus immediately when dismissing (even during exitAnim)
+            WlrLayershell.keyboardFocus: controlCenterLoader.isOpen
+                ? WlrKeyboardFocus.Exclusive
+                : WlrKeyboardFocus.None
+
+            Item {
+                id: keyHandler
+                focus: true
+                Keys.onEscapePressed: {
+                    if (activeSubLoader.item && activeSubLoader.item.clearPendingPassword && activeSubLoader.item.clearPendingPassword()) {
+                        keyHandler.forceActiveFocus();
+                    } else if (overlayWindow.pendingPowerAction.length > 0) {
+                        overlayWindow.pendingPowerAction = "";
+                    } else if (ControlCenterService.activeSubView.length > 0) {
+                        ControlCenterService.closeSubView();
+                    } else {
+                        ControlCenterService.hide();
+                    }
+                }
+            }
+
+            SurfaceCard {
+                id: popoverCard
+                bento: true
+                x: Math.max(Theme.barSideMargin, parent.width - width - Theme.barSideMargin)
+                y: 8
+                width: Theme.popoverControlCenterWidth
+                property bool heightAnimEnabled: false
+                // Immediate height on initial open; smooth transition only when pushing/popping sub-views
+                readonly property real targetContentHeight: (overlayWindow.renderedSubView.length > 0 && activeSubLoader.item)
+                    ? Math.max(150, Math.min(460, activeSubLoader.item.implicitHeight))
+                    : mainView.implicitHeight
+                height: targetContentHeight + (Theme.bentoPadding * 2)
+
+                Behavior on height {
+                    enabled: popoverCard.heightAnimEnabled && Theme.motionEnabled
+                    NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
+                }
+
+                property real animY: -6
+                transformOrigin: Item.Top
+                transform: Translate { y: popoverCard.animY }
+                scale: 0.97
+                opacity: Theme.animBlurOpacityFloor
+
+                ParallelAnimation {
+                    id: enterAnim
+                    NumberAnimation {
+                        target: popoverCard; property: "scale"
+                        from: 0.97; to: 1.0; duration: Theme.motionEnabled ? Math.round(160 * Theme.motionScale) : 0
+                        easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "animY"
+                        from: -6; to: 0; duration: Theme.motionEnabled ? Math.round(160 * Theme.motionScale) : 0
+                        easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "opacity"
+                        from: Theme.animBlurOpacityFloor; to: 1.0; duration: Theme.motionEnabled ? Math.round(130 * Theme.motionScale) : 0
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                ParallelAnimation {
+                    id: exitAnim
+                    onFinished: controlCenterLoader.closing = false
+                    NumberAnimation {
+                        target: popoverCard; property: "scale"
+                        to: 0.96; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "animY"
+                        to: -4; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "opacity"
+                        to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                }
+
+                // Consume clicks inside the Hub
+                MouseArea {
+                    anchors.fill: parent
+                }
+
+                // Push/Pop choreography animations (180Hz GPU-cheap, zero surface resize)
+                ParallelAnimation {
+                    id: pushAnim
+                    onFinished: {
+                        overlayWindow.subViewTransitioning = false;
+                        mainView.visible = false;
+                        overlayWindow._triggerSubViewRefresh(overlayWindow.renderedSubView);
+                    }
+                    NumberAnimation {
+                        target: mainView; property: "x"
+                        from: 0; to: -Theme.animDepthRetreat
+                        duration: Theme.animViewPush; easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: mainView; property: "scale"
+                        from: 1.0; to: 0.97
+                        duration: Theme.animViewPush; easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: mainView; property: "opacity"
+                        from: 1.0; to: 0.0
+                        duration: Math.round(Theme.animViewPush * 0.45); easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: subViewHost; property: "x"
+                        from: Theme.animPushDistance; to: 0
+                        duration: Theme.animViewPush; easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: subViewHost; property: "opacity"
+                        from: 0.0; to: 1.0
+                        duration: Theme.animViewPush; easing.type: Easing.OutCubic
+                    }
+                }
+
+                ParallelAnimation {
+                    id: popAnim
+                    onFinished: {
+                        overlayWindow.renderedSubView = "";
+                        overlayWindow.subViewTransitioning = false;
+                        subViewHost.x = Theme.animPushDistance;
+                        subViewHost.opacity = 0.0;
+                        mainView.x = 0;
+                        mainView.scale = 1.0;
+                        mainView.opacity = 1.0;
+                    }
+                    NumberAnimation {
+                        target: subViewHost; property: "x"
+                        from: 0; to: Theme.animPushDistance
+                        duration: Theme.animViewPop; easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: subViewHost; property: "opacity"
+                        from: 1.0; to: 0.0
+                        duration: Theme.animViewPop; easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: mainView; property: "x"
+                        from: -Theme.animDepthRetreat; to: 0
+                        duration: Theme.animViewPop; easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: mainView; property: "scale"
+                        from: 0.97; to: 1.0
+                        duration: Theme.animViewPop; easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: mainView; property: "opacity"
+                        from: 0.0; to: 1.0
+                        duration: Theme.animViewPop; easing.type: Easing.OutCubic
+                    }
+                }
+
+                Item {
+                    id: viewStage
+                    anchors.fill: parent
+                    anchors.margins: Theme.bentoPadding
+                    clip: true
+
+                    // ========================================================
+                    // MAIN VIEW: Card 1 (Connectivity) + Card 2 (Audio) + Card 3 (Theme & Power)
+                    // ========================================================
+                    Column {
+                        id: mainView
+                        width: parent.width
+                        spacing: Theme.bentoSpacing
+                        transformOrigin: Item.Center
+
+                        // Card 1: Connectivity (2 full-width stacked rows: Network + Bluetooth)
+                        BentoCard {
+                            pad: Theme.bentoCardCompactPadding
+
+                            Column {
+                                width: parent.width
+                                spacing: Theme.bentoSpacing
+
+                                // Row 1: Network (Ethernet / Wi-Fi)
+                                Rectangle {
+                                    id: netTile
+                                    width: parent.width
+                                    height: 46
+                                    radius: Theme.radiusControl
+                                    color: Theme.surfaceSecondary
+                                    border.width: 0
+
+                                    StateOverlay {
+                                        hovered: netToggleMouse.containsMouse
+                                        pressed: netToggleMouse.pressed
+                                    }
+
+                                    transformOrigin: Item.Center
+                                    scale: netToggleMouse.pressed ? Theme.pressScaleCard : 1.0
+                                    Behavior on scale {
+                                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                    }
+
+                                    readonly property bool isOn: NetworkService.connectionType !== "none" || NetworkService.wifiEnabled
+
+                                    Row {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 6
+                                        anchors.rightMargin: 4
+                                        spacing: 4
+
+                                        Item {
+                                            width: parent.width - 26
+                                            height: parent.height
+
+                                            Rectangle {
+                                                id: netTileBadge
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 26
+                                                height: 26
+                                                radius: Theme.bentoRowRadius
+                                                color: parent.parent.parent.isOn
+                                                    ? Theme.accentSubtle
+                                                    : Theme.iconBadgeIdleBg
+
+                                                Icon {
+                                                    anchors.centerIn: parent
+                                                    name: NetworkService.connectionType === "ethernet"
+                                                        ? "network"
+                                                        : (NetworkService.wifiEnabled ? "wifi" : "wifi-off")
+                                                    size: 16
+                                                    color: parent.parent.parent.parent.isOn
+                                                        ? Theme.accent
+                                                        : Theme.textSecondary
+                                                }
+                                            }
+
+                                            Column {
+                                                anchors.left: netTileBadge.right
+                                                anchors.leftMargin: 7
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 0
+
+                                                UiText {
+                                                    width: parent.width
+                                                    role: "body"
+                                                    font.weight: Font.DemiBold
+                                                    text: Strings.networkTitle
+                                                    color: Theme.textPrimary
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                UiText {
+                                                    width: parent.width
+                                                    role: "micro"
+                                                    text: {
+                                                        if (!NetworkService.available) {
+                                                            return Strings.networkDisconnected;
+                                                        }
+                                                        if (NetworkService.connectionType === "ethernet") {
+                                                            return Strings.networkEthernet;
+                                                        }
+                                                        if (NetworkService.connectionType === "wifi") {
+                                                            return NetworkService.activeName || Strings.networkWifi;
+                                                        }
+                                                        return NetworkService.wifiEnabled
+                                                            ? Strings.networkDisconnected
+                                                            : Strings.bluetoothOff;
+                                                    }
+                                                    color: Theme.textMuted
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: netToggleMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                enabled: NetworkService.available && !NetworkService.busy
+                                                onClicked: NetworkService.toggleWifi()
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 22
+                                            height: 28
+                                            radius: Theme.bentoRowRadius
+                                            color: "transparent"
+
+                                            StateOverlay {
+                                                hovered: netArrowMouse.containsMouse
+                                                pressed: netArrowMouse.pressed
+                                            }
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                name: "chevron-right"
+                                                size: 14
+                                                color: (netToggleMouse.containsMouse || netArrowMouse.containsMouse) ? Theme.textPrimary : Theme.textMuted
+
+                                                transform: Translate {
+                                                    x: (netToggleMouse.containsMouse || netArrowMouse.containsMouse) ? 2 : 0
+                                                    Behavior on x {
+                                                        NumberAnimation {
+                                                            duration: Theme.motionEnabled ? Math.round(115 * Theme.motionScale) : 0
+                                                            easing.type: Easing.OutCubic
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: netArrowMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: ControlCenterService.openSubView("wifi")
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Row 2: Bluetooth
+                                Rectangle {
+                                    id: btTile
+                                    width: parent.width
+                                    height: 46
+                                    radius: Theme.radiusControl
+                                    color: Theme.surfaceSecondary
+                                    border.width: 0
+
+                                    StateOverlay {
+                                        hovered: btToggleMouse.containsMouse
+                                        pressed: btToggleMouse.pressed
+                                    }
+
+                                    transformOrigin: Item.Center
+                                    scale: btToggleMouse.pressed ? Theme.pressScaleCard : 1.0
+                                    Behavior on scale {
+                                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                    }
+
+                                    readonly property bool isOn: BluetoothService.available && BluetoothService.powered
+
+                                    Row {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 6
+                                        anchors.rightMargin: 4
+                                        spacing: 4
+
+                                        Item {
+                                            width: parent.width - 26
+                                            height: parent.height
+
+                                            Rectangle {
+                                                id: btTileBadge
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 26
+                                                height: 26
+                                                radius: Theme.bentoRowRadius
+                                                color: parent.parent.parent.isOn
+                                                    ? Theme.accentSubtle
+                                                    : Theme.iconBadgeIdleBg
+
+                                                Icon {
+                                                    anchors.centerIn: parent
+                                                    name: !BluetoothService.powered
+                                                        ? "bluetooth-off"
+                                                        : (BluetoothService.hasConnectedDevice ? "bluetooth-connected" : "bluetooth")
+                                                    size: 16
+                                                    color: parent.parent.parent.parent.isOn
+                                                        ? Theme.accent
+                                                        : Theme.textSecondary
+                                                }
+                                            }
+
+                                            Column {
+                                                anchors.left: btTileBadge.right
+                                                anchors.leftMargin: 7
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 0
+
+                                                UiText {
+                                                    width: parent.width
+                                                    role: "body"
+                                                    font.weight: Font.DemiBold
+                                                    text: Strings.bluetoothTitle
+                                                    color: Theme.textPrimary
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                UiText {
+                                                    width: parent.width
+                                                    role: "micro"
+                                                    text: {
+                                                        if (!BluetoothService.available || !BluetoothService.powered) {
+                                                            return Strings.bluetoothOff;
+                                                        }
+                                                        if (BluetoothService.connectedDevice) {
+                                                            return BluetoothService.connectedDevice.name;
+                                                        }
+                                                        return Strings.bluetoothOn;
+                                                    }
+                                                    color: Theme.textMuted
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: btToggleMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                enabled: BluetoothService.available && !BluetoothService.busy
+                                                onClicked: BluetoothService.togglePower()
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 22
+                                            height: 28
+                                            radius: Theme.bentoRowRadius
+                                            color: "transparent"
+
+                                            StateOverlay {
+                                                hovered: btArrowMouse.containsMouse
+                                                pressed: btArrowMouse.pressed
+                                            }
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                name: "chevron-right"
+                                                size: 14
+                                                color: (btToggleMouse.containsMouse || btArrowMouse.containsMouse) ? Theme.textPrimary : Theme.textMuted
+
+                                                transform: Translate {
+                                                    x: (btToggleMouse.containsMouse || btArrowMouse.containsMouse) ? 2 : 0
+                                                    Behavior on x {
+                                                        NumberAnimation {
+                                                            duration: Theme.motionEnabled ? Math.round(115 * Theme.motionScale) : 0
+                                                            easing.type: Easing.OutCubic
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: btArrowMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: ControlCenterService.openSubView("bluetooth")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Card 2: Audio (vertical breathing room + single-line elided sink)
+                        BentoCard {
+                            visible: AudioService.available
+                            padV: 10
+                            spacing: 5
+
+                            Item {
+                                width: parent.width
+                                height: 24
+
+                                Rectangle {
+                                    id: muteBtn
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 24
+                                    height: 24
+                                    radius: Theme.bentoRowRadius
+                                    color: "transparent"
+
+                                    StateOverlay {
+                                        hovered: muteMouse.containsMouse
+                                        pressed: muteMouse.pressed
+                                    }
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: AudioService.muted
+                                            ? "volume-x"
+                                            : (AudioService.volumePercent < 40 ? "volume-1" : "volume-2")
+                                        size: 16
+                                        color: AudioService.muted ? Theme.textMuted : Theme.textPrimary
+                                    }
+
+                                    MouseArea {
+                                        id: muteMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: AudioService.toggleMute(false)
+                                    }
+                                }
+
+                                Item {
+                                    id: volTrackArea
+                                    anchors.left: muteBtn.right
+                                    anchors.leftMargin: Theme.space2
+                                    anchors.right: volPctLabel.left
+                                    anchors.rightMargin: Theme.space2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 20
+
+                                    readonly property real ratio: AudioService.muted
+                                        ? 0
+                                        : Math.max(0, Math.min(1, AudioService.volume))
+
+                                    Rectangle {
+                                        id: volTrackBg
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        height: 4
+                                        radius: 2
+                                        color: Theme.surfaceTrack
+
+                                        Rectangle {
+                                            width: Math.round(parent.width * volTrackArea.ratio)
+                                            height: parent.height
+                                            radius: 2
+                                            color: Theme.accent
+
+                                            Behavior on width {
+                                                enabled: !volDragMouse.pressed && Theme.motionEnabled
+                                                NumberAnimation { duration: Theme.animThumb; easing.type: Easing.OutCubic }
+                                            }
+                                        }
+                                    }
+
+                                    Item {
+                                        width: 10
+                                        height: 10
+                                        anchors.verticalCenter: volTrackBg.verticalCenter
+                                        x: Math.max(0, Math.min(parent.width - width, Math.round(parent.width * volTrackArea.ratio) - (width / 2)))
+
+                                        Behavior on x {
+                                            enabled: !volDragMouse.pressed && Theme.motionEnabled
+                                            NumberAnimation { duration: Theme.animThumb; easing.type: Easing.OutCubic }
+                                        }
+
+                                        // Concentric press halo
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 20
+                                            height: 20
+                                            radius: 10
+                                            color: Theme.stateTint
+                                            opacity: volDragMouse.pressed ? 0.14 : 0.0
+
+                                            Behavior on opacity {
+                                                NumberAnimation { duration: Theme.animThumb; easing.type: Easing.OutCubic }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: 5
+                                            color: Theme.accent
+                                            transformOrigin: Item.Center
+                                            scale: Theme.motionEnabled
+                                                ? (volDragMouse.pressed ? 1.32 : (volDragMouse.containsMouse ? 1.18 : 1.0))
+                                                : 1.0
+
+                                            Behavior on scale {
+                                                NumberAnimation { duration: Theme.animThumb; easing.type: Easing.OutCubic }
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: volDragMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        function applyX(mx) {
+                                            const r = Math.max(0, Math.min(1, mx / Math.max(1, width)));
+                                            AudioService.setVolume(r, false);
+                                        }
+                                        onPressed: function(mouse) { applyX(mouse.x); }
+                                        onPositionChanged: function(mouse) {
+                                            if (pressed) {
+                                                applyX(mouse.x);
+                                            }
+                                        }
+                                        onWheel: function(wheel) {
+                                            if (wheel.angleDelta.y > 0) {
+                                                AudioService.stepVolume(0.05);
+                                            } else if (wheel.angleDelta.y < 0) {
+                                                AudioService.stepVolume(-0.05);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                UiText {
+                                    id: volPctLabel
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 34
+                                    horizontalAlignment: Text.AlignRight
+                                    role: "body"
+                                    tabular: true
+                                    font.weight: Font.DemiBold
+                                    text: (AudioService.muted ? 0 : AudioService.volumePercent) + "%"
+                                    color: AudioService.muted ? Theme.textMuted : Theme.textPrimary
+                                }
+                            }
+
+                            UiText {
+                                width: parent.width
+                                leftPadding: 32
+                                role: "micro"
+                                text: AudioService.sinkName || Strings.audioDefaultOutput
+                                color: Theme.textMuted
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        // Card 3: Power & Session (2x2 grid OR inline safety confirmation in fixed 88px slot)
+                        BentoCard {
+                            pad: Theme.bentoCardCompactPadding
+                            spacing: 0
+
+                            // Fixed 88px slot: 2x2 session grid OR inline confirmation (zero height jump)
+                            Item {
+                                width: parent.width
+                                height: 88
+
+                                GridLayout {
+                                    id: sessionRow
+                                    readonly property bool shown: overlayWindow.pendingPowerAction.length === 0
+                                    visible: opacity > 0.01
+                                    enabled: shown
+                                    anchors.fill: parent
+                                    columns: 2
+                                    columnSpacing: Theme.space1
+                                    rowSpacing: Theme.space1
+                                    opacity: shown ? 1.0 : 0.0
+
+                                    transform: Translate {
+                                        y: sessionRow.shown ? 0 : -4
+                                        Behavior on y {
+                                            NumberAnimation { duration: Theme.animInlineSwap; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: Theme.animInlineSwap; easing.type: Easing.OutCubic }
+                                    }
+
+                                    Repeater {
+                                        model: [
+                                            { key: "lock", label: Strings.sessionLock, icon: "lock", danger: false },
+                                            { key: "suspend", label: Strings.sessionSuspend, icon: "moon", danger: false },
+                                            { key: "reboot", label: Strings.sessionReboot, icon: "rotate-ccw", danger: false },
+                                            { key: "shutdown", label: Strings.sessionShutdown, icon: "power", danger: true }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            radius: Theme.bentoRowRadius
+                                            color: Theme.surfaceSecondary
+                                            border.width: 0
+
+                                            StateOverlay {
+                                                hovered: sessMouse.containsMouse
+                                                pressed: sessMouse.pressed
+                                                tintColor: modelData.danger ? Theme.danger : Theme.stateTint
+                                                hoverOpacity: modelData.danger ? 0.14 : Theme.stateHoverOpacity
+                                                pressOpacity: modelData.danger ? 0.22 : Theme.statePressOpacity
+                                            }
+
+                                            transformOrigin: Item.Center
+                                            scale: sessMouse.pressed ? Theme.pressScaleButton : 1.0
+                                            Behavior on scale {
+                                                NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                            }
+
+                                            Row {
+                                                anchors.centerIn: parent
+                                                spacing: 6
+
+                                                Icon {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    name: modelData.icon
+                                                    size: 16
+                                                    color: (modelData.danger && sessMouse.containsMouse)
+                                                        ? Theme.danger
+                                                        : Theme.textPrimary
+                                                }
+
+                                                UiText {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    role: "caption"
+                                                    font.weight: Font.Medium
+                                                    text: modelData.label
+                                                    color: (modelData.danger && sessMouse.containsMouse)
+                                                        ? Theme.danger
+                                                        : Theme.textPrimary
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: sessMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (modelData.key === "lock") {
+                                                        ControlCenterService.lock();
+                                                    } else if (modelData.key === "suspend") {
+                                                        ControlCenterService.suspend();
+                                                    } else if (modelData.key === "reboot" || modelData.key === "shutdown") {
+                                                        overlayWindow.pendingPowerAction = modelData.key;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Inline safety confirmation (replaces only the 44px power row)
+                                Item {
+                                    id: powerConfirmRow
+                                    readonly property bool shown: overlayWindow.pendingPowerAction.length > 0
+                                    visible: opacity > 0.01
+                                    enabled: shown
+                                    anchors.fill: parent
+                                    opacity: shown ? 1.0 : 0.0
+
+                                    transform: Translate {
+                                        y: powerConfirmRow.shown ? 0 : 5
+                                        Behavior on y {
+                                            NumberAnimation { duration: Theme.animInlineSwap; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: Theme.animInlineSwap; easing.type: Easing.OutCubic }
+                                    }
+
+                                    UiText {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 4
+                                        anchors.right: confirmBtns.left
+                                        anchors.rightMargin: Theme.space2
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "body"
+                                        font.weight: Font.DemiBold
+                                        text: overlayWindow.pendingPowerAction === "reboot"
+                                            ? Strings.sessionConfirmReboot
+                                            : Strings.sessionConfirmShutdown
+                                        color: Theme.textPrimary
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Row {
+                                        id: confirmBtns
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: Theme.space1
+
+                                        Rectangle {
+                                            height: 28
+                                            implicitWidth: cancelLabel.implicitWidth + 16
+                                            radius: Theme.bentoRowRadius
+                                            color: Theme.surfaceSecondary
+
+                                            StateOverlay {
+                                                hovered: cancelMouse.containsMouse
+                                                pressed: cancelMouse.pressed
+                                            }
+
+                                            UiText {
+                                                id: cancelLabel
+                                                anchors.centerIn: parent
+                                                role: "caption"
+                                                font.weight: Font.Medium
+                                                text: Strings.sessionCancel
+                                                color: Theme.textPrimary
+                                            }
+
+                                            MouseArea {
+                                                id: cancelMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: overlayWindow.pendingPowerAction = ""
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 28
+                                            implicitWidth: confirmLabel.implicitWidth + 16
+                                            radius: Theme.bentoRowRadius
+                                            color: confirmMouse.containsMouse ? Theme.danger : Theme.dangerSubtle
+                                            border.width: Theme.borderWidth
+                                            border.color: Theme.dangerBorder
+
+                                            UiText {
+                                                id: confirmLabel
+                                                anchors.centerIn: parent
+                                                role: "caption"
+                                                font.weight: Font.DemiBold
+                                                text: Strings.sessionConfirmAction
+                                                color: confirmMouse.containsMouse ? Theme.gray50 : Theme.danger
+                                            }
+
+                                            MouseArea {
+                                                id: confirmMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    const act = overlayWindow.pendingPowerAction;
+                                                    overlayWindow.pendingPowerAction = "";
+                                                    if (act === "reboot") {
+                                                        ControlCenterService.reboot();
+                                                    } else if (act === "shutdown") {
+                                                        ControlCenterService.shutdown();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ========================================================
+                    // LAZY INLINE SUB-VIEWS (fixed-height stage; inner ListViews scroll with fixed headers)
+                    // ========================================================
+                    Item {
+                        id: subViewHost
+                        width: parent.width
+                        height: parent.height
+                        visible: overlayWindow.renderedSubView.length > 0
+                        clip: true
+
+                        Loader {
+                            id: activeSubLoader
+                            active: overlayWindow.renderedSubView.length > 0
+                            width: subViewHost.width
+                            sourceComponent: overlayWindow.renderedSubView === "wifi"
+                                ? wifiSubComponent
+                                : btSubComponent
+                        }
+                    }
+                }
+            }
+
+            // ================================================================
+            // LAZY COMPONENT: WI-FI SUB-VIEW
+            // ================================================================
+            Component {
+                id: wifiSubComponent
+
+                Column {
+                    id: wifiSubRoot
+                    width: parent ? parent.width : 0
+                    spacing: Theme.bentoSpacing
+
+                    property string pendingWifiSsid: ""
+
+                    readonly property var visibleWifiNetworks: {
+                        const list = NetworkService.wifiNetworks || [];
+                        if (pendingWifiSsid.length === 0) {
+                            return list;
+                        }
+                        const out = [];
+                        for (let i = 0; i < list.length; ++i) {
+                            if (list[i] && list[i].ssid !== pendingWifiSsid) {
+                                out.push(list[i]);
+                            }
+                        }
+                        return out;
+                    }
+
+                    function wifiIconForSignal(signal) {
+                        if (signal >= 66) {
+                            return "wifi";
+                        }
+                        if (signal >= 33) {
+                            return "wifi-high";
+                        }
+                        return "wifi-low";
+                    }
+
+                    function clearPendingPassword() {
+                        if (pendingWifiSsid.length > 0) {
+                            pendingWifiSsid = "";
+                            wifiPasswordField.text = "";
+                            return true;
+                        }
+                        return false;
+                    }
+
+                    BentoCard {
+                        id: wifiTopCard
+                        spacing: Theme.space1
+
+                        Item {
+                            width: parent.width
+                            height: 24
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 24
+                                implicitWidth: wifiBackRow.implicitWidth + 10
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: wifiBackMouse.containsMouse
+                                    pressed: wifiBackMouse.pressed
+                                }
+
+                                Row {
+                                    id: wifiBackRow
+                                    anchors.centerIn: parent
+                                    spacing: 4
+
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "chevron-left"
+                                        size: 14
+                                        color: Theme.textPrimary
+                                    }
+
+                                    UiText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "title"
+                                        text: Strings.networkTitle
+                                        color: Theme.textPrimary
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: wifiBackMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ControlCenterService.closeSubView()
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            visible: NetworkService.available && NetworkService.connectionType !== "none"
+                            width: parent.width
+                            height: 34
+                            radius: Theme.bentoRowRadius
+                            color: "transparent"
+
+                            StateOverlay {
+                                hovered: activeNetMouse.containsMouse
+                                pressed: activeNetMouse.pressed
+                            }
+
+                            Rectangle {
+                                id: activeNetBadge
+                                anchors.left: parent.left
+                                anchors.leftMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 24
+                                height: 24
+                                radius: Theme.bentoRowRadius
+                                color: Theme.surfaceActive
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: NetworkService.connectionType === "ethernet" ? "network" : "wifi"
+                                    size: 14
+                                    color: Theme.textOnActive
+                                }
+                            }
+
+                            Column {
+                                anchors.left: activeNetBadge.right
+                                anchors.leftMargin: Theme.space2
+                                anchors.right: netDiscPill.visible ? netDiscPill.left : parent.right
+                                anchors.rightMargin: Theme.space2
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 0
+
+                                UiText {
+                                    width: parent.width
+                                    role: "body"
+                                    font.weight: Font.DemiBold
+                                    text: NetworkService.activeName
+                                    color: Theme.textPrimary
+                                    elide: Text.ElideRight
+                                }
+
+                                UiText {
+                                    width: parent.width
+                                    role: "micro"
+                                    text: {
+                                        const kind = NetworkService.connectionType === "ethernet"
+                                            ? Strings.networkEthernet
+                                            : Strings.networkWifi;
+                                        return NetworkService.activeDevice.length > 0
+                                            ? (kind + " · " + NetworkService.activeDevice)
+                                            : kind;
+                                    }
+                                    color: Theme.textMuted
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Rectangle {
+                                id: netDiscPill
+                                visible: activeNetMouse.containsMouse
+                                anchors.right: parent.right
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 20
+                                implicitWidth: netDiscLabel.implicitWidth + 12
+                                radius: 5
+                                color: "transparent"
+                                border.width: 0
+
+                                UiText {
+                                    id: netDiscLabel
+                                    anchors.centerIn: parent
+                                    role: "micro"
+                                    font.weight: Font.DemiBold
+                                    text: Strings.networkDisconnect
+                                    color: Theme.danger
+                                }
+                            }
+
+                            MouseArea {
+                                id: activeNetMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: !NetworkService.busy
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: NetworkService.disconnectActive()
+                            }
+                        }
+
+                        UiText {
+                            visible: !NetworkService.available
+                            width: parent.width
+                            leftPadding: 4
+                            role: "caption"
+                            text: Strings.networkUnavailable
+                            color: Theme.textMuted
+                        }
+
+                        UiText {
+                            visible: NetworkService.available && NetworkService.connectionType === "none"
+                            width: parent.width
+                            leftPadding: 4
+                            role: "caption"
+                            text: NetworkService.wifiEnabled ? Strings.networkDisconnected : Strings.networkWifiDisabled
+                            color: NetworkService.wifiEnabled ? Theme.warning : Theme.textMuted
+                        }
+
+                        UiText {
+                            visible: NetworkService.errorMessage.length > 0
+                            width: parent.width
+                            leftPadding: 4
+                            role: "caption"
+                            text: NetworkService.errorMessage
+                            color: Theme.danger
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    BentoCard {
+                        visible: NetworkService.available
+                        spacing: 4
+                        clip: true
+
+                        Item {
+                            width: parent.width
+                            height: 22
+
+                            UiText {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 4
+                                anchors.right: wifiHeaderControls.left
+                                anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                font.weight: Font.DemiBold
+                                text: !NetworkService.wifiEnabled
+                                    ? Strings.networkWifiDisabled
+                                    : Strings.networkWifiListHeader
+                                color: NetworkService.wifiEnabled ? Theme.textSecondary : Theme.textMuted
+                                elide: Text.ElideRight
+                            }
+
+                            Row {
+                                id: wifiHeaderControls
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+
+                                Rectangle {
+                                    visible: NetworkService.wifiEnabled
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 22
+                                    height: 22
+                                    radius: Theme.bentoRowRadius
+                                    color: NetworkService.scanning ? Theme.accentSubtle : "transparent"
+
+                                    StateOverlay {
+                                        hovered: wifiScanMouse.containsMouse
+                                        pressed: wifiScanMouse.pressed
+                                        activeSurface: NetworkService.scanning
+                                    }
+
+                                    Icon {
+                                        id: wifiRefreshIcon
+                                        anchors.centerIn: parent
+                                        name: "refresh-cw"
+                                        size: 14
+                                        color: NetworkService.scanning ? Theme.accent : Theme.textSecondary
+
+                                        RotationAnimation on rotation {
+                                            from: 0
+                                            to: 360
+                                            duration: 900
+                                            loops: Animation.Infinite
+                                            running: NetworkService.scanning
+                                            onRunningChanged: {
+                                                if (!running) {
+                                                    wifiRefreshIcon.rotation = 0;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: wifiScanMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: !NetworkService.scanning && !NetworkService.busy
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: NetworkService.scanWifi(true)
+                                    }
+                                }
+
+                                ToggleSwitch {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    compact: true
+                                    checked: NetworkService.wifiEnabled
+                                    enabled: !NetworkService.busy
+                                    onToggled: NetworkService.toggleWifi()
+                                }
+                            }
+                        }
+
+                        Item {
+                            visible: wifiSubRoot.pendingWifiSsid.length > 0
+                            width: parent.width
+                            height: visible ? (pwdBox.implicitHeight + 6) : 0
+
+                            Rectangle {
+                                id: pwdBox
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                implicitHeight: pwdCol.implicitHeight + (Theme.space2 * 2)
+                                radius: Theme.radiusControl
+                                color: Theme.surfaceSecondary
+
+                                Column {
+                                    id: pwdCol
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: Theme.space2
+                                    spacing: 6
+
+                                    UiText {
+                                        width: parent.width
+                                        leftPadding: 2
+                                        role: "body"
+                                        font.weight: Font.DemiBold
+                                        text: wifiSubRoot.pendingWifiSsid
+                                        color: Theme.textPrimary
+                                        elide: Text.ElideRight
+                                    }
+
+                                    TextField {
+                                        id: wifiPasswordField
+                                        width: parent.width
+                                        password: true
+                                        placeholder: Strings.networkPasswordPlaceholder
+                                        onAccepted: {
+                                            const ssid = wifiSubRoot.pendingWifiSsid;
+                                            const pwd = wifiPasswordField.text;
+                                            wifiSubRoot.pendingWifiSsid = "";
+                                            wifiPasswordField.text = "";
+                                            overlayWindow.focusRootKeys();
+                                            NetworkService.connectWifi(ssid, pwd);
+                                        }
+                                        onEscaped: {
+                                            wifiSubRoot.pendingWifiSsid = "";
+                                            wifiPasswordField.text = "";
+                                            overlayWindow.focusRootKeys();
+                                        }
+                                    }
+
+                                    Row {
+                                        anchors.right: parent.right
+                                        spacing: Theme.space1
+
+                                        ActionButton {
+                                            size: "small"
+                                            text: Strings.sessionCancel
+                                            onClicked: {
+                                                wifiSubRoot.pendingWifiSsid = "";
+                                                wifiPasswordField.text = "";
+                                                overlayWindow.focusRootKeys();
+                                            }
+                                        }
+
+                                        ActionButton {
+                                            size: "small"
+                                            variant: "primary"
+                                            text: Strings.networkConnect
+                                            enabled: wifiPasswordField.text.length > 0
+                                            onClicked: {
+                                                const ssid = wifiSubRoot.pendingWifiSsid;
+                                                const pwd = wifiPasswordField.text;
+                                                wifiSubRoot.pendingWifiSsid = "";
+                                                wifiPasswordField.text = "";
+                                                overlayWindow.focusRootKeys();
+                                                NetworkService.connectWifi(ssid, pwd);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        UiText {
+                            visible: NetworkService.wifiEnabled && wifiSubRoot.visibleWifiNetworks.length === 0
+                            width: parent.width
+                            leftPadding: 4
+                            topPadding: 4
+                            bottomPadding: 4
+                            role: "caption"
+                            text: NetworkService.scanning ? Strings.networkScanning : Strings.networkNoWifi
+                            color: Theme.textMuted
+                        }
+
+                        ListView {
+                            id: wifiListView
+                            readonly property bool scrollable: contentHeight > height + 2
+                            visible: NetworkService.wifiEnabled && wifiSubRoot.visibleWifiNetworks.length > 0
+                            width: parent.width
+                            height: Math.min(220, Math.max(30, contentHeight))
+                            clip: true
+                            spacing: 2
+                            bottomMargin: 2
+                            boundsBehavior: Flickable.StopAtBounds
+                            model: wifiSubRoot.visibleWifiNetworks
+
+                            ScrollBar.vertical: ScrollBar {
+                                policy: wifiListView.scrollable ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                width: 6
+                                background: Item {}
+                                contentItem: Rectangle {
+                                    implicitWidth: 4
+                                    radius: 2
+                                    color: Theme.textMuted
+                                    opacity: 0.42
+                                }
+                            }
+
+                            delegate: Rectangle {
+                                id: wifiRow
+                                required property var modelData
+                                readonly property bool isHovered: wifiRowMouse.containsMouse || wifiForgetMouse.containsMouse
+
+                                width: wifiListView.width - (wifiListView.scrollable ? 8 : 0)
+                                height: 30
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: wifiRow.isHovered
+                                    pressed: wifiRowMouse.pressed
+                                }
+
+                                Icon {
+                                    id: wSigIcon
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: wifiSubRoot.wifiIconForSignal(wifiRow.modelData.signal)
+                                    size: 14
+                                    color: wifiRow.modelData.active ? Theme.textPrimary : Theme.textSecondary
+                                }
+
+                                UiText {
+                                    anchors.left: wSigIcon.right
+                                    anchors.leftMargin: 8
+                                    anchors.right: wRightSlot.left
+                                    anchors.rightMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "body"
+                                    font.weight: wifiRow.modelData.active ? Font.DemiBold : Font.Medium
+                                    text: wifiRow.modelData.ssid
+                                    color: Theme.textPrimary
+                                    elide: Text.ElideRight
+                                }
+
+                                Row {
+                                    id: wRightSlot
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 4
+
+                                    UiText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "micro"
+                                        tabular: true
+                                        text: wifiRow.modelData.signal + "%"
+                                        color: Theme.textMuted
+                                    }
+
+                                    Rectangle {
+                                        visible: wifiRow.modelData.saved && wifiRow.isHovered
+                                        width: 20
+                                        height: 20
+                                        radius: 5
+                                        color: wifiForgetMouse.containsMouse ? Theme.dangerSubtle : "transparent"
+
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            name: "trash-2"
+                                            size: 12
+                                            color: wifiForgetMouse.containsMouse ? Theme.danger : Theme.textMuted
+                                        }
+
+                                        MouseArea {
+                                            id: wifiForgetMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: NetworkService.forgetNetwork(wifiRow.modelData.ssid)
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: wifiRowMouse
+                                    anchors.fill: parent
+                                    anchors.rightMargin: (wifiRow.modelData.saved && wifiRow.isHovered) ? 28 : 0
+                                    hoverEnabled: true
+                                    enabled: !NetworkService.busy
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: {
+                                        if (wifiRow.modelData.active) {
+                                            return;
+                                        }
+                                        if (wifiRow.modelData.secured && !wifiRow.modelData.saved) {
+                                            wifiSubRoot.pendingWifiSsid = wifiRow.modelData.ssid;
+                                            wifiPasswordField.text = "";
+                                            wifiPasswordField.focusInput();
+                                        } else {
+                                            NetworkService.connectWifi(wifiRow.modelData.ssid, "");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ================================================================
+            // LAZY COMPONENT: BLUETOOTH SUB-VIEW
+            // ================================================================
+            Component {
+                id: btSubComponent
+
+                Column {
+                    id: btSubRoot
+                    width: parent ? parent.width : 0
+                    spacing: Theme.bentoSpacing
+
+                    property bool showUnnamedBt: false
+
+                    readonly property var visibleBtDevices: showUnnamedBt
+                        ? BluetoothService.namedDevices.concat(BluetoothService.anonymousDevices)
+                        : BluetoothService.namedDevices
+
+                    BentoCard {
+                        id: wifiTopCard
+                        spacing: Theme.space1
+
+                        Item {
+                            width: parent.width
+                            height: 24
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 24
+                                implicitWidth: btBackRow.implicitWidth + 10
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: btBackMouse.containsMouse
+                                    pressed: btBackMouse.pressed
+                                }
+
+                                Row {
+                                    id: btBackRow
+                                    anchors.centerIn: parent
+                                    spacing: 4
+
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "chevron-left"
+                                        size: 14
+                                        color: Theme.textPrimary
+                                    }
+
+                                    UiText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "title"
+                                        text: Strings.bluetoothTitle
+                                        color: Theme.textPrimary
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: btBackMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ControlCenterService.closeSubView()
+                                }
+                            }
+
+                            Row {
+                                visible: BluetoothService.available
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+
+                                Rectangle {
+                                    visible: BluetoothService.powered
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 22
+                                    height: 22
+                                    radius: Theme.bentoRowRadius
+                                    color: BluetoothService.scanning ? Theme.accentSubtle : "transparent"
+
+                                    StateOverlay {
+                                        hovered: btScanMouse.containsMouse
+                                        pressed: btScanMouse.pressed
+                                        activeSurface: BluetoothService.scanning
+                                    }
+
+                                    Icon {
+                                        id: btRefreshIcon
+                                        anchors.centerIn: parent
+                                        name: "refresh-cw"
+                                        size: 14
+                                        color: BluetoothService.scanning ? Theme.accent : Theme.textSecondary
+
+                                        RotationAnimation on rotation {
+                                            from: 0
+                                            to: 360
+                                            duration: 900
+                                            loops: Animation.Infinite
+                                            running: BluetoothService.scanning
+                                            onRunningChanged: {
+                                                if (!running) {
+                                                    btRefreshIcon.rotation = 0;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: btScanMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: !BluetoothService.busy
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: {
+                                            if (BluetoothService.scanning) {
+                                                BluetoothService.stopScan();
+                                            } else {
+                                                BluetoothService.startScan();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                ToggleSwitch {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    compact: true
+                                    checked: BluetoothService.powered
+                                    enabled: !BluetoothService.busy
+                                    onToggled: BluetoothService.togglePower()
+                                }
+                            }
+                        }
+
+                        UiText {
+                            visible: !BluetoothService.available
+                            width: parent.width
+                            leftPadding: 4
+                            role: "caption"
+                            text: Strings.bluetoothUnavailable
+                            color: Theme.textMuted
+                        }
+
+                        UiText {
+                            visible: BluetoothService.available && !BluetoothService.powered
+                            width: parent.width
+                            leftPadding: 4
+                            role: "caption"
+                            text: Strings.bluetoothDisabled
+                            color: Theme.textMuted
+                        }
+
+                        Rectangle {
+                            readonly property var dev: BluetoothService.connectedDevice
+                            visible: BluetoothService.available && BluetoothService.powered && Boolean(dev)
+                            width: parent.width
+                            height: 34
+                            radius: Theme.bentoRowRadius
+                            color: "transparent"
+
+                            StateOverlay {
+                                hovered: connBtMouse.containsMouse
+                                pressed: connBtMouse.pressed
+                            }
+
+                            Rectangle {
+                                id: btConnBadge
+                                anchors.left: parent.left
+                                anchors.leftMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 24
+                                height: 24
+                                radius: Theme.bentoRowRadius
+                                color: Theme.surfaceActive
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "bluetooth-connected"
+                                    size: 14
+                                    color: Theme.textOnActive
+                                }
+                            }
+
+                            Column {
+                                anchors.left: btConnBadge.right
+                                anchors.leftMargin: Theme.space2
+                                anchors.right: btConnRight.left
+                                anchors.rightMargin: Theme.space2
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 0
+
+                                UiText {
+                                    width: parent.width
+                                    role: "body"
+                                    font.weight: Font.DemiBold
+                                    text: parent.parent.dev ? parent.parent.dev.name : ""
+                                    color: Theme.textPrimary
+                                    elide: Text.ElideRight
+                                }
+
+                                UiText {
+                                    width: parent.width
+                                    role: "micro"
+                                    text: Strings.bluetoothConnected
+                                    color: Theme.textMuted
+                                }
+                            }
+
+                            Item {
+                                id: btConnRight
+                                anchors.right: parent.right
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 20
+                                width: btDiscPill.visible
+                                    ? btDiscPill.implicitWidth
+                                    : (btBatChip.visible ? btBatChip.implicitWidth : 0)
+
+                                Rectangle {
+                                    id: btBatChip
+                                    visible: !connBtMouse.containsMouse && Boolean(parent.parent.dev) && parent.parent.dev.battery >= 0
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 20
+                                    implicitWidth: btBatLabel.implicitWidth + 10
+                                    radius: 5
+                                    color: Theme.surfaceSecondary
+
+                                    UiText {
+                                        id: btBatLabel
+                                        anchors.centerIn: parent
+                                        role: "micro"
+                                        tabular: true
+                                        font.weight: Font.DemiBold
+                                        text: (parent.parent.parent.dev && parent.parent.parent.dev.battery >= 0)
+                                            ? (parent.parent.parent.dev.battery + "%")
+                                            : ""
+                                        color: Theme.textSecondary
+                                    }
+                                }
+
+                                Rectangle {
+                                    id: btDiscPill
+                                    visible: connBtMouse.containsMouse
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 20
+                                    implicitWidth: btDiscLabel.implicitWidth + 12
+                                    radius: 5
+                                    color: "transparent"
+                                    border.width: 0
+
+                                    UiText {
+                                        id: btDiscLabel
+                                        anchors.centerIn: parent
+                                        role: "micro"
+                                        font.weight: Font.DemiBold
+                                        text: Strings.bluetoothDisconnect
+                                        color: Theme.danger
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: connBtMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: !BluetoothService.busy && Boolean(parent.dev)
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: {
+                                    if (parent.dev) {
+                                        BluetoothService.disconnectDevice(parent.dev.mac);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    BentoCard {
+                        visible: BluetoothService.available && BluetoothService.powered
+                        spacing: 2
+                        clip: true
+
+                        Item {
+                            width: parent.width
+                            height: 18
+
+                            UiText {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "micro"
+                                text: Strings.bluetoothDevicesHeader
+                                color: Theme.textMuted
+                            }
+
+                            UiText {
+                                visible: BluetoothService.anonymousCount > 0
+                                anchors.right: parent.right
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "micro"
+                                text: btSubRoot.showUnnamedBt
+                                    ? Strings.bluetoothHideUnnamed
+                                    : (Strings.bluetoothShowUnnamed + " (" + BluetoothService.anonymousCount + ")")
+                                color: unnamedMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+
+                                MouseArea {
+                                    id: unnamedMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: btSubRoot.showUnnamedBt = !btSubRoot.showUnnamedBt
+                                }
+                            }
+                        }
+
+                        UiText {
+                            visible: btSubRoot.visibleBtDevices.length === 0
+                            width: parent.width
+                            leftPadding: 4
+                            topPadding: 4
+                            bottomPadding: 4
+                            role: "caption"
+                            text: BluetoothService.scanning ? Strings.bluetoothScanning : Strings.bluetoothEmpty
+                            color: Theme.textMuted
+                        }
+
+                        ListView {
+                            id: btListView
+                            readonly property bool scrollable: contentHeight > height + 2
+                            visible: btSubRoot.visibleBtDevices.length > 0
+                            width: parent.width
+                            height: Math.min(220, Math.max(30, contentHeight))
+                            clip: true
+                            spacing: 2
+                            bottomMargin: 2
+                            boundsBehavior: Flickable.StopAtBounds
+                            model: btSubRoot.visibleBtDevices
+
+                            ScrollBar.vertical: ScrollBar {
+                                policy: btListView.scrollable ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                width: 6
+                                background: Item {}
+                                contentItem: Rectangle {
+                                    implicitWidth: 4
+                                    radius: 2
+                                    color: Theme.textMuted
+                                    opacity: 0.42
+                                }
+                            }
+
+                            delegate: Rectangle {
+                                id: btRow
+                                required property var modelData
+                                readonly property bool isHovered: btRowMouse.containsMouse || btForgetMouse.containsMouse
+
+                                width: btListView.width - (btListView.scrollable ? 8 : 0)
+                                height: 30
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: btRow.isHovered
+                                    pressed: btRowMouse.pressed
+                                }
+
+                                Icon {
+                                    id: btDevIcon
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "bluetooth"
+                                    size: 14
+                                    color: btRow.modelData.paired ? Theme.textPrimary : Theme.textSecondary
+                                }
+
+                                UiText {
+                                    anchors.left: btDevIcon.right
+                                    anchors.leftMargin: 8
+                                    anchors.right: btRowRight.left
+                                    anchors.rightMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "body"
+                                    font.weight: btRow.modelData.paired ? Font.Medium : Font.Normal
+                                    text: btRow.modelData.name
+                                    color: btRow.modelData.anonymous ? Theme.textMuted : Theme.textPrimary
+                                    elide: Text.ElideRight
+                                }
+
+                                Row {
+                                    id: btRowRight
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 4
+
+                                    UiText {
+                                        visible: btRow.modelData.paired && !btRow.isHovered
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "micro"
+                                        text: Strings.bluetoothPaired
+                                        color: Theme.textMuted
+                                    }
+
+                                    Rectangle {
+                                        visible: btRow.modelData.paired && btRow.isHovered
+                                        width: 20
+                                        height: 20
+                                        radius: 5
+                                        color: btForgetMouse.containsMouse ? Theme.dangerSubtle : "transparent"
+
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            name: "trash-2"
+                                            size: 12
+                                            color: btForgetMouse.containsMouse ? Theme.danger : Theme.textMuted
+                                        }
+
+                                        MouseArea {
+                                            id: btForgetMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: BluetoothService.forgetDevice(btRow.modelData.mac)
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: btRowMouse
+                                    anchors.fill: parent
+                                    anchors.rightMargin: (btRow.modelData.paired && btRow.isHovered) ? 28 : 0
+                                    hoverEnabled: true
+                                    enabled: !BluetoothService.busy
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: BluetoothService.connectDevice(btRow.modelData.mac)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

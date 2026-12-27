@@ -1,0 +1,1964 @@
+#!/usr/bin/env python3
+"""Hardened file manager backend for kj-shell (FilesWindow / FilesService).
+
+Security invariants:
+- Pure Python 3 stdlib; zero shell=True, os.system, eval, or exec.
+- Explicit argument arrays with `--` separator before user paths.
+- Strict filename validation (rejects empty, `.`, `..`, `/`, NUL, control chars).
+- Absolute protected-path blacklist for destructive or move operations.
+- Trash-first deletion via `gio trash --` (or atomic XDG Trash fallback); zero `rm -rf`.
+- Safe file opening: executables/scripts require explicit UI confirmation.
+- Hardened archive extraction: anti-Zip-Slip, anti-Symlink-Escape, anti-Zip-Bomb
+  (header + streaming byte cap), anti-tar-bomb smart folder wrapping, atomic
+  same-filesystem staging with SIGTERM cleanup, password via stdin only, NDJSON progress.
+"""
+
+import argparse
+import fcntl
+import io
+import json
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import termios
+import time
+import urllib.parse
+import zipfile
+from pathlib import Path
+
+
+# Smart anti-Zip-Bomb limits: ratio-based + real free disk space (supports legitimate 100+ GB archives)
+MAX_RATIO_THRESHOLD_BYTES = 512 * 1024 * 1024    # 512 MiB before applying ratio check
+MAX_COMPRESSION_RATIO = 100.0
+MAX_DISK_USAGE_FRACTION = 0.90
+STREAM_CHUNK_BYTES = 2 * 1024 * 1024             # 2 MiB chunks for high SSD throughput & low CPU
+
+PROTECTED_PATHS = {
+    "/",
+    "/bin",
+    "/boot",
+    "/dev",
+    "/etc",
+    "/home",
+    "/lib",
+    "/lib64",
+    "/proc",
+    "/root",
+    "/run",
+    "/sbin",
+    "/sys",
+    "/usr",
+    "/var",
+}
+
+EXECUTABLE_EXTENSIONS = {
+    ".desktop",
+    ".appimage",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".fish",
+    ".py",
+    ".pl",
+    ".rb",
+    ".run",
+    ".bin",
+    ".exe",
+    ".msi",
+    ".bat",
+    ".cmd",
+    ".com",
+}
+
+ARCHIVE_COMPOUND_EXTS = (
+    ".tar.gz",
+    ".tar.xz",
+    ".tar.bz2",
+    ".tar.zst",
+    ".tar.lz4",
+    ".tar.lz",
+)
+
+ARCHIVE_SINGLE_EXTS = {
+    ".zip",
+    ".tar",
+    ".tgz",
+    ".txz",
+    ".tbz2",
+    ".tzst",
+    ".7z",
+    ".rar",
+    ".iso",
+    ".cpio",
+    ".cab",
+}
+
+SPLIT_PART_RE = re.compile(r"^(.+?)\.part(\d+)\.(dat|rar|zip|7z)$", re.IGNORECASE)
+SPLIT_NUM_RE = re.compile(r"^(.+?)\.(\d{3})$")
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".avif", ".ico", ".tiff", ".tif"}
+VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".flv", ".wmv"}
+AUDIO_EXTS = {".mp3", ".flac", ".ogg", ".opus", ".wav", ".m4a", ".aac", ".wma"}
+CODE_EXTS = {
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".qml", ".c", ".cpp", ".h", ".hpp",
+    ".rs", ".go", ".java", ".kt", ".sh", ".bash", ".zsh", ".toml", ".json",
+    ".yaml", ".yml", ".xml", ".html", ".css", ".scss", ".sql", ".md", ".ini", ".conf",
+}
+TEXT_EXTS = {".txt", ".log", ".csv", ".rtf", ".pdf", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods"}
+
+
+def emit(obj: dict) -> None:
+    print(json.dumps(obj, ensure_ascii=False), flush=True)
+
+
+def home_real() -> str:
+    return os.path.realpath(str(Path.home()))
+
+
+def trash_root() -> Path:
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg else (Path.home() / ".local" / "share")
+    return base / "Trash"
+
+
+def is_protected_path(path_str: str) -> bool:
+    if not path_str:
+        return True
+    real = os.path.realpath(path_str)
+    norm = os.path.normpath(path_str)
+    h = home_real()
+    if real in PROTECTED_PATHS or norm in PROTECTED_PATHS:
+        return True
+    if real == h or norm == h:
+        return True
+    return False
+
+
+def validate_filename(name: str) -> tuple[bool, str]:
+    if not isinstance(name, str) or len(name) == 0:
+        return False, "El nombre no puede estar vacío."
+    if name in (".", ".."):
+        return False, "Nombre reservado no permitido."
+    if "/" in name or "\\" in name or "\x00" in name:
+        return False, "El nombre no puede contener barras ni caracteres nulos."
+    for ch in name:
+        if ord(ch) < 32:
+            return False, "El nombre contiene caracteres de control inválidos."
+    if len(name) > 255:
+        return False, "El nombre excede el límite de 255 caracteres."
+    return True, ""
+
+
+def split_archive_base(filename: str) -> str:
+    m = SPLIT_PART_RE.match(filename)
+    if m and m.group(1):
+        return m.group(1)
+    m2 = SPLIT_NUM_RE.match(filename)
+    if m2 and m2.group(1):
+        base = m2.group(1)
+        for ext in ARCHIVE_COMPOUND_EXTS:
+            if base.lower().endswith(ext) and len(base) > len(ext):
+                return base[: -len(ext)]
+        st, ex = os.path.splitext(base)
+        if ex.lower() in ARCHIVE_SINGLE_EXTS and st:
+            return st
+        return base
+    low = filename.lower()
+    for ext in ARCHIVE_COMPOUND_EXTS:
+        if low.endswith(ext) and len(filename) > len(ext):
+            return filename[: -len(ext)]
+    stem, ext = os.path.splitext(filename)
+    if ext.lower() in ARCHIVE_SINGLE_EXTS and stem:
+        return stem
+    return filename + "_extraido"
+
+
+def is_archive_name(filename: str) -> bool:
+    if SPLIT_PART_RE.match(filename) or SPLIT_NUM_RE.match(filename):
+        return True
+    low = filename.lower()
+    for ext in ARCHIVE_COMPOUND_EXTS:
+        if low.endswith(ext):
+            return True
+    _, ext = os.path.splitext(low)
+    return ext in ARCHIVE_SINGLE_EXTS
+
+
+def detect_magic_ext(file_path: str) -> str:
+    """Detect real archive format from magic bytes (used for .partXX.dat and .001 volumes)."""
+    try:
+        with open(file_path, "rb") as f:
+            head = f.read(512)
+    except OSError:
+        return ""
+    if head.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
+        return ".zip"
+    if head.startswith(b"7z\xbc\xaf\x27\x1c"):
+        return ".7z"
+    if head.startswith(b"Rar!\x1a\x07"):
+        return ".rar"
+    if head.startswith(b"\x1f\x8b"):
+        return ".tar.gz"
+    if head.startswith(b"\xfd7zXZ\x00"):
+        return ".tar.xz"
+    if head.startswith(b"\x28\xb5\x2f\xfd"):
+        return ".tar.zst"
+    if head.startswith(b"BZh"):
+        return ".tar.bz2"
+    if len(head) >= 263 and head[257:262] == b"ustar":
+        return ".tar"
+    return ""
+
+
+def find_split_parts(archive_path: str) -> tuple[bool, list[str]]:
+    """Find all numerically sorted sibling split parts for .partXX.dat / .001 archives."""
+    folder = os.path.dirname(archive_path)
+    fname = os.path.basename(archive_path)
+    m = SPLIT_PART_RE.match(fname)
+    if m:
+        base_prefix = m.group(1)
+        ext_tail = m.group(3).lower()
+        found = []
+        try:
+            for entry in os.scandir(folder):
+                if not entry.is_file():
+                    continue
+                em = SPLIT_PART_RE.match(entry.name)
+                if em and em.group(1) == base_prefix and em.group(3).lower() == ext_tail:
+                    found.append((int(em.group(2)), entry.path))
+        except OSError:
+            pass
+        if found:
+            found.sort(key=lambda x: x[0])
+            return True, [p for _, p in found]
+        return True, [archive_path]
+
+    m2 = SPLIT_NUM_RE.match(fname)
+    if m2:
+        base_prefix = m2.group(1)
+        found = []
+        try:
+            for entry in os.scandir(folder):
+                if not entry.is_file():
+                    continue
+                em = SPLIT_NUM_RE.match(entry.name)
+                if em and em.group(1) == base_prefix:
+                    found.append((int(em.group(2)), entry.path))
+        except OSError:
+            pass
+        if found:
+            found.sort(key=lambda x: x[0])
+            return True, [p for _, p in found]
+        return True, [archive_path]
+
+    return False, [archive_path]
+
+
+def archive_engine_for(filename: str) -> str:
+    low = filename.lower()
+    if low.endswith(".zip"):
+        return "zipfile"
+    if low.endswith((".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")):
+        return "tarfile"
+    if low.endswith((".tar.zst", ".tzst", ".7z", ".iso", ".cpio", ".cab")):
+        return "bsdtar"
+    if low.endswith(".rar"):
+        return "rar"
+    return "unknown"
+
+
+def unique_dest_path(dest_dir: str, name: str) -> str:
+    candidate = os.path.join(dest_dir, name)
+    if not os.path.lexists(candidate):
+        return candidate
+    low = name.lower()
+    stem, ext = os.path.splitext(name)
+    for cext in ARCHIVE_COMPOUND_EXTS:
+        if low.endswith(cext) and len(name) > len(cext):
+            stem = name[: -len(cext)]
+            ext = name[-len(cext) :]
+            break
+    idx = 1
+    while idx < 10000:
+        cand = os.path.join(dest_dir, f"{stem} ({idx}){ext}")
+        if not os.path.lexists(cand):
+            return cand
+        idx += 1
+    raise RuntimeError("No se pudo generar un nombre destino libre.")
+
+
+def safe_rmtree_no_follow(path: str) -> None:
+    """Remove a directory tree without ever following symlinks."""
+    if not os.path.lexists(path):
+        return
+    if os.path.islink(path) or not os.path.isdir(path):
+        os.unlink(path)
+        return
+    for root_dir, dirs, files in os.walk(path, topdown=False, followlinks=False):
+        for fn in files:
+            fp = os.path.join(root_dir, fn)
+            try:
+                os.unlink(fp)
+            except FileNotFoundError:
+                pass
+        for dn in dirs:
+            dp = os.path.join(root_dir, dn)
+            try:
+                if os.path.islink(dp):
+                    os.unlink(dp)
+                else:
+                    os.rmdir(dp)
+            except FileNotFoundError:
+                pass
+    try:
+        os.rmdir(path)
+    except FileNotFoundError:
+        pass
+
+
+def categorize_file(name: str, is_dir: bool) -> tuple[str, str]:
+    if is_dir:
+        return "folder", ""
+    low = name.lower()
+    ext = ""
+    for cext in ARCHIVE_COMPOUND_EXTS:
+        if low.endswith(cext):
+            ext = cext
+            break
+    if not ext:
+        _, ext = os.path.splitext(low)
+    if is_archive_name(name):
+        return "archive", ext
+    if ext in IMAGE_EXTS:
+        return "image", ext
+    if ext in VIDEO_EXTS:
+        return "video", ext
+    if ext in AUDIO_EXTS:
+        return "audio", ext
+    if ext in CODE_EXTS:
+        return "code", ext
+    if ext in TEXT_EXTS:
+        return "text", ext
+    return "file", ext
+
+
+# ==============================================================================
+# Subcommand: places
+# ==============================================================================
+def cmd_places() -> dict:
+    home = Path.home()
+    candidates = [
+        ("home", "Inicio", str(home), "home"),
+        ("downloads", "Descargas", str(home / "Descargas"), "download"),
+        ("downloads_en", "Descargas", str(home / "Downloads"), "download"),
+        ("documents", "Documentos", str(home / "Documentos"), "file-text"),
+        ("documents_en", "Documentos", str(home / "Documents"), "file-text"),
+        ("pictures", "Imágenes", str(home / "Imágenes"), "image"),
+        ("pictures_en", "Imágenes", str(home / "Pictures"), "image"),
+        ("music", "Música", str(home / "Música"), "music"),
+        ("music_en", "Música", str(home / "Music"), "music"),
+        ("videos", "Videos", str(home / "Videos"), "film"),
+        ("desktop", "Escritorio", str(home / "Escritorio"), "monitor"),
+        ("desktop_en", "Escritorio", str(home / "Desktop"), "monitor"),
+    ]
+    places = []
+    seen_paths = set()
+    seen_labels = set()
+    for pid, label, pstr, icon in candidates:
+        if os.path.isdir(pstr):
+            real = os.path.realpath(pstr)
+            if real not in seen_paths and label not in seen_labels:
+                seen_paths.add(real)
+                seen_labels.add(label)
+                places.append({"id": pid, "label": label, "path": pstr, "icon": icon, "isTrash": False})
+
+    # Always include Trash
+    t_files = trash_root() / "files"
+    t_files.mkdir(parents=True, exist_ok=True)
+    places.append({
+        "id": "trash",
+        "label": "Papelera",
+        "path": str(t_files),
+        "icon": "trash-2",
+        "isTrash": True,
+    })
+
+    # External mounted drives via findmnt
+    devices = []
+    if shutil.which("findmnt"):
+        try:
+            res = subprocess.run(
+                ["findmnt", "--json", "--real", "-o", "TARGET,SOURCE,FSTYPE,LABEL,SIZE,AVAIL"],
+                capture_output=True,
+                text=True,
+                timeout=2.0,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                data = json.loads(res.stdout)
+                skip_targets = {"/", "/boot", "/boot/efi", "/home", "/var", "/tmp", "/run"}
+                skip_fs = {"tmpfs", "devtmpfs", "proc", "sysfs", "efivarfs", "cgroup2", "squashfs", "overlay", "autofs"}
+
+                def walk_fs(nodes):
+                    for n in nodes or []:
+                        tgt = n.get("target") or ""
+                        src = n.get("source") or ""
+                        fst = (n.get("fstype") or "").lower()
+                        lbl = n.get("label") or ""
+                        if (
+                            tgt
+                            and tgt not in skip_targets
+                            and not tgt.startswith(("/boot/", "/sys/", "/proc/", "/dev/", "/run/user/"))
+                            and fst not in skip_fs
+                            and not src.startswith(("/dev/loop", "/dev/zram"))
+                            and os.path.isdir(tgt)
+                        ):
+                            name = lbl.strip() if lbl.strip() else os.path.basename(tgt.rstrip("/"))
+                            devices.append({
+                                "id": "dev:" + tgt,
+                                "label": name or tgt,
+                                "path": tgt,
+                                "icon": "hard-drive",
+                                "fstype": fst,
+                                "size": n.get("size") or "",
+                                "avail": n.get("avail") or "",
+                            })
+                        walk_fs(n.get("children"))
+
+                walk_fs(data.get("filesystems"))
+        except Exception:
+            pass
+
+    return {"ok": True, "home": str(home), "trashPath": str(t_files), "places": places, "devices": devices}
+
+
+# ==============================================================================
+# Subcommand: list
+# ==============================================================================
+def cmd_list(args: argparse.Namespace) -> dict:
+    raw_dir = args.directory or str(Path.home())
+    target = os.path.expanduser(raw_dir)
+    if not os.path.exists(target):
+        return {"ok": False, "error": "La carpeta no existe."}
+    if not os.path.isdir(target):
+        return {"ok": False, "error": "La ruta indicada no es una carpeta."}
+
+    real_dir = os.path.realpath(target)
+    t_files_real = os.path.realpath(str(trash_root() / "files"))
+    in_trash = (real_dir == t_files_real)
+
+    items = []
+    truncated = False
+    limit = max(50, min(int(args.limit), 10000))
+
+    try:
+        with os.scandir(real_dir) as it:
+            for entry in it:
+                name = entry.name
+                if not args.hidden and name.startswith("."):
+                    continue
+                is_symlink = False
+                is_dir = False
+                size = 0
+                mtime = 0
+                is_exec = False
+                try:
+                    is_symlink = entry.is_symlink()
+                    st = entry.stat(follow_symlinks=True)
+                    is_dir = stat.S_ISDIR(st.st_mode)
+                    size = 0 if is_dir else int(st.st_size)
+                    mtime = int(st.st_mtime)
+                    if not is_dir:
+                        _, ext_low = os.path.splitext(name.lower())
+                        is_exec = bool(st.st_mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)) or (
+                            ext_low in EXECUTABLE_EXTENSIONS
+                        )
+                except OSError:
+                    try:
+                        lst = entry.stat(follow_symlinks=False)
+                        mtime = int(lst.st_mtime)
+                    except OSError:
+                        pass
+
+                cat, ext = categorize_file(name, is_dir)
+                items.append({
+                    "name": name,
+                    "path": os.path.join(real_dir, name),
+                    "isDir": is_dir,
+                    "isSymlink": is_symlink,
+                    "isExecutable": is_exec,
+                    "isArchive": (not is_dir) and (cat == "archive"),
+                    "isImage": (not is_dir) and (cat == "image"),
+                    "size": size,
+                    "mtime": mtime,
+                    "extension": ext,
+                    "mimeCategory": cat,
+                })
+                if len(items) >= limit:
+                    truncated = True
+                    break
+    except PermissionError:
+        return {"ok": False, "error": "Sin permisos para leer esta carpeta."}
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo leer la carpeta: {exc.strerror or exc}"}
+
+    sort_key = args.sort
+    desc = bool(args.desc)
+    if sort_key == "size":
+        items.sort(key=lambda x: (0 if x["isDir"] else 1, -x["size"] if desc else x["size"], x["name"].lower()))
+    elif sort_key == "mtime":
+        items.sort(key=lambda x: (0 if x["isDir"] else 1, -x["mtime"] if desc else x["mtime"], x["name"].lower()))
+    else:
+        items.sort(key=lambda x: (0 if x["isDir"] else 1, x["name"].lower()), reverse=False)
+        if desc:
+            dirs = [x for x in items if x["isDir"]]
+            files = [x for x in items if not x["isDir"]]
+            dirs.reverse()
+            files.reverse()
+            items = dirs + files
+
+    parent_dir = os.path.dirname(real_dir) if real_dir != "/" else "/"
+    return {
+        "ok": True,
+        "path": real_dir,
+        "parent": parent_dir,
+        "isTrash": in_trash,
+        "truncated": truncated,
+        "count": len(items),
+        "items": items,
+    }
+
+
+# ==============================================================================
+# Subcommands: mkdir, rename, copy, move
+# ==============================================================================
+def cmd_mkdir(args: argparse.Namespace) -> dict:
+    ok, err = validate_filename(args.name)
+    if not ok:
+        return {"ok": False, "error": err}
+    parent = os.path.realpath(os.path.expanduser(args.parent))
+    if not os.path.isdir(parent):
+        return {"ok": False, "error": "La carpeta destino no existe."}
+    dest = os.path.join(parent, args.name)
+    if os.path.lexists(dest):
+        return {"ok": False, "error": "Ya existe un elemento con ese nombre."}
+    try:
+        os.mkdir(dest)
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo crear la carpeta: {exc.strerror or exc}"}
+    return {"ok": True, "path": dest}
+
+
+def cmd_rename(args: argparse.Namespace) -> dict:
+    ok, err = validate_filename(args.new_name)
+    if not ok:
+        return {"ok": False, "error": err}
+    src = os.path.expanduser(args.path)
+    if not os.path.lexists(src):
+        return {"ok": False, "error": "El elemento origen no existe."}
+    if is_protected_path(src):
+        return {"ok": False, "error": "Operación bloqueada sobre ruta protegida del sistema."}
+    parent = os.path.dirname(os.path.normpath(src))
+    dest = os.path.join(parent, args.new_name)
+    if os.path.lexists(dest):
+        return {"ok": False, "error": "Ya existe un elemento con ese nombre."}
+    try:
+        os.rename(src, dest)
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo renombrar: {exc.strerror or exc}"}
+    return {"ok": True, "path": dest}
+
+
+def cmd_copy_or_move(args: argparse.Namespace, is_move: bool) -> dict:
+    dest_dir = os.path.realpath(os.path.expanduser(args.dest))
+    if not os.path.isdir(dest_dir):
+        return {"ok": False, "error": "La carpeta destino no existe."}
+    created = []
+    for raw_src in args.paths:
+        src = os.path.expanduser(raw_src)
+        if not os.path.lexists(src):
+            return {"ok": False, "error": f"No existe: {os.path.basename(src)}"}
+        if is_move and is_protected_path(src):
+            return {"ok": False, "error": "Operación bloqueada sobre ruta protegida del sistema."}
+        src_real = os.path.realpath(src)
+        # Prevent copying/moving a directory into itself
+        if os.path.isdir(src) and not os.path.islink(src):
+            try:
+                if os.path.commonpath([src_real, dest_dir]) == src_real:
+                    return {"ok": False, "error": "No se puede copiar o mover una carpeta dentro de sí misma."}
+            except ValueError:
+                pass
+        base = os.path.basename(os.path.normpath(src))
+        target = unique_dest_path(dest_dir, base)
+        try:
+            if is_move:
+                shutil.move(src, target)
+            else:
+                if os.path.islink(src):
+                    os.symlink(os.readlink(src), target)
+                elif os.path.isdir(src):
+                    shutil.copytree(src, target, symlinks=True)
+                else:
+                    shutil.copy2(src, target, follow_symlinks=False)
+            created.append(target)
+        except OSError as exc:
+            return {"ok": False, "error": f"Error al procesar {base}: {exc.strerror or exc}"}
+    return {"ok": True, "paths": created}
+
+
+# ==============================================================================
+# Subcommands: trash, restore-trash, empty-trash
+# ==============================================================================
+def fallback_trash_one(src: str) -> None:
+    troot = trash_root()
+    tfiles = troot / "files"
+    tinfo = troot / "info"
+    tfiles.mkdir(parents=True, exist_ok=True)
+    tinfo.mkdir(parents=True, exist_ok=True)
+    base = os.path.basename(os.path.normpath(src))
+    dest = unique_dest_path(str(tfiles), base)
+    dest_name = os.path.basename(dest)
+    info_path = tinfo / (dest_name + ".trashinfo")
+    info_tmp = tinfo / (f".{dest_name}.trashinfo.tmp.{os.getpid()}")
+    encoded_path = urllib.parse.quote(os.path.abspath(src), safe="/")
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+    info_tmp.write_text(f"[Trash Info]\nPath={encoded_path}\nDeletionDate={ts}\n", encoding="utf-8")
+    os.replace(info_tmp, info_path)
+    shutil.move(src, dest)
+
+
+def cmd_trash(args: argparse.Namespace) -> dict:
+    clean_paths = []
+    for raw_p in args.paths:
+        p = os.path.expanduser(raw_p)
+        if not os.path.lexists(p):
+            return {"ok": False, "error": f"No existe: {os.path.basename(p)}"}
+        if is_protected_path(p):
+            return {"ok": False, "error": "Operación bloqueada sobre ruta protegida del sistema."}
+        clean_paths.append(os.path.abspath(p))
+
+    gio_bin = shutil.which("gio")
+    if gio_bin:
+        res = subprocess.run(
+            [gio_bin, "trash", "--", *clean_paths],
+            capture_output=True,
+            text=True,
+            timeout=15.0,
+            check=False,
+        )
+        if res.returncode == 0:
+            return {"ok": True, "count": len(clean_paths)}
+        # Fallback if gio failed (e.g. headless/missing gvfs)
+        try:
+            for p in clean_paths:
+                if os.path.lexists(p):
+                    fallback_trash_one(p)
+            return {"ok": True, "count": len(clean_paths)}
+        except OSError as exc:
+            err = (res.stderr or "").strip() or (exc.strerror or str(exc))
+            return {"ok": False, "error": f"No se pudo mover a la papelera: {err}"}
+
+    try:
+        for p in clean_paths:
+            fallback_trash_one(p)
+        return {"ok": True, "count": len(clean_paths)}
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo mover a la papelera: {exc.strerror or exc}"}
+
+
+def cmd_restore_trash(args: argparse.Namespace) -> dict:
+    troot = trash_root()
+    tfiles = os.path.realpath(str(troot / "files"))
+    tinfo = troot / "info"
+    restored = []
+    for raw_p in args.paths:
+        p = os.path.abspath(os.path.expanduser(raw_p))
+        try:
+            if os.path.commonpath([tfiles, os.path.dirname(p)]) != tfiles:
+                return {"ok": False, "error": "El elemento no pertenece a la papelera."}
+        except ValueError:
+            return {"ok": False, "error": "El elemento no pertenece a la papelera."}
+        if not os.path.lexists(p):
+            continue
+        name = os.path.basename(p)
+        info_file = tinfo / (name + ".trashinfo")
+        orig_path = ""
+        if info_file.is_file():
+            for ln in info_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ln.startswith("Path="):
+                    orig_path = urllib.parse.unquote(ln[5:].strip())
+                    break
+        if orig_path and orig_path.startswith("/"):
+            dest_dir = os.path.dirname(orig_path)
+            dest_name = os.path.basename(orig_path)
+        else:
+            dest_dir = str(Path.home())
+            dest_name = name
+        os.makedirs(dest_dir, exist_ok=True)
+        dest = unique_dest_path(dest_dir, dest_name)
+        shutil.move(p, dest)
+        if info_file.exists():
+            try:
+                info_file.unlink()
+            except OSError:
+                pass
+        restored.append(dest)
+    return {"ok": True, "paths": restored}
+
+
+def cmd_empty_trash() -> dict:
+    troot = trash_root()
+    tfiles = troot / "files"
+    tinfo = troot / "info"
+    for folder in (tfiles, tinfo):
+        if not folder.is_dir() or folder.is_symlink():
+            continue
+        for entry in os.scandir(folder):
+            safe_rmtree_no_follow(entry.path)
+    return {"ok": True}
+
+
+def cmd_delete_permanent(args: argparse.Namespace) -> dict:
+    deleted = 0
+    for raw_p in args.paths:
+        p = os.path.expanduser(raw_p)
+        if not os.path.lexists(p):
+            continue
+        if is_protected_path(p):
+            return {"ok": False, "error": "Operación bloqueada sobre ruta protegida del sistema."}
+        try:
+            safe_rmtree_no_follow(os.path.abspath(p))
+            deleted += 1
+        except OSError as exc:
+            return {"ok": False, "error": f"No se pudo eliminar {os.path.basename(p)}: {exc.strerror or exc}"}
+    return {"ok": True, "count": deleted}
+
+
+# ==============================================================================
+# Subcommand: open
+# ==============================================================================
+def cmd_open(args: argparse.Namespace) -> dict:
+    p = os.path.expanduser(args.path)
+    if not os.path.exists(p):
+        return {"ok": False, "error": "El archivo no existe."}
+    real = os.path.realpath(p)
+    if os.path.isdir(real):
+        return {"ok": True, "isDir": True, "path": real}
+
+    _, ext_low = os.path.splitext(os.path.basename(real).lower())
+    is_exec = os.access(real, os.X_OK) or (ext_low in EXECUTABLE_EXTENSIONS)
+    if is_exec and not args.allow_text:
+        return {
+            "ok": True,
+            "requires_confirm": True,
+            "reason": "executable",
+            "path": real,
+            "name": os.path.basename(real),
+        }
+
+    opener = shutil.which("xdg-open")
+    if not opener:
+        return {"ok": False, "error": "No se encontró xdg-open en el sistema."}
+
+    try:
+        subprocess.Popen(
+            [opener, real],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo abrir el archivo: {exc.strerror or exc}"}
+    return {"ok": True, "opened": True, "path": real}
+
+
+# ==============================================================================
+# Archive Hardening Helpers (Anti Zip-Slip, Symlink Escape, Zip Bomb, Tar-Bomb)
+# ==============================================================================
+def validate_member_relpath(raw_name: str) -> tuple[bool, str, str]:
+    if not raw_name or "\x00" in raw_name:
+        return False, "", "Entrada inválida con byte nulo."
+    norm_slash = raw_name.replace("\\", "/")
+    if norm_slash.startswith("/") or re.match(r"^[A-Za-z]:", norm_slash):
+        return False, "", f"Ruta absoluta bloqueada por seguridad (Zip Slip): {raw_name}"
+    parts = [p for p in norm_slash.split("/") if p not in ("", ".")]
+    if any(p == ".." for p in parts):
+        return False, "", f"Recorrido de directorios '..' bloqueado (Zip Slip): {raw_name}"
+    if not parts:
+        return True, "", ""
+    return True, "/".join(parts), ""
+
+
+def validate_link_target(dest_root_real: str, member_rel: str, link_target: str, is_hardlink: bool) -> tuple[bool, str]:
+    if not link_target or "\x00" in link_target:
+        return False, "Enlace vacío o con byte nulo bloqueado."
+    norm_t = link_target.replace("\\", "/")
+    if norm_t.startswith("/") or re.match(r"^[A-Za-z]:", norm_t):
+        return False, f"Enlace absoluto bloqueado por seguridad (Symlink Escape): {link_target}"
+    member_abs = os.path.normpath(os.path.join(dest_root_real, member_rel))
+    if is_hardlink:
+        resolved = os.path.normpath(os.path.join(dest_root_real, norm_t))
+    else:
+        resolved = os.path.normpath(os.path.join(os.path.dirname(member_abs), norm_t))
+    try:
+        if os.path.commonpath([dest_root_real, resolved]) != dest_root_real:
+            return False, f"Enlace fuera de la carpeta destino bloqueado (Symlink Escape): {link_target}"
+    except ValueError:
+        return False, f"Enlace inválido bloqueado: {link_target}"
+    return True, ""
+
+
+class MultiPartReader(io.RawIOBase):
+    """Zero-copy seekable virtual file over sorted split archive parts (.part00.dat, .001, etc.).
+
+    Allows zipfile.ZipFile / tarfile to read 200+ GB multi-part archives directly with
+    0 bytes of temporary reassembly disk usage and instant central-directory inspection.
+    """
+
+    def __init__(self, part_paths: list[str]):
+        self._paths = list(part_paths)
+        self._sizes = [os.path.getsize(p) for p in self._paths]
+        self._offsets: list[int] = []
+        acc = 0
+        for sz in self._sizes:
+            self._offsets.append(acc)
+            acc += sz
+        self._total = acc
+        self._pos = 0
+        self._cur_idx = -1
+        self._cur_file = None
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._pos
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        if whence == io.SEEK_SET:
+            target = offset
+        elif whence == io.SEEK_CUR:
+            target = self._pos + offset
+        elif whence == io.SEEK_END:
+            target = self._total + offset
+        else:
+            raise ValueError("Invalid whence")
+        self._pos = max(0, min(self._total, target))
+        return self._pos
+
+    def _open_part(self, idx: int):
+        if self._cur_idx != idx:
+            if self._cur_file is not None:
+                self._cur_file.close()
+            self._cur_file = open(self._paths[idx], "rb")
+            self._cur_idx = idx
+        return self._cur_file
+
+    def _find_part(self, pos: int) -> int:
+        lo, hi = 0, len(self._offsets) - 1
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            start = self._offsets[mid]
+            end = start + self._sizes[mid]
+            if start <= pos < end:
+                return mid
+            if pos < start:
+                hi = mid - 1
+            else:
+                lo = mid + 1
+        return len(self._offsets)
+
+    def read(self, size: int = -1) -> bytes:
+        if self._pos >= self._total:
+            return b""
+        if size is None or size < 0:
+            size = self._total - self._pos
+        chunks = []
+        remaining = min(size, self._total - self._pos)
+        while remaining > 0 and self._pos < self._total:
+            idx = self._find_part(self._pos)
+            if idx >= len(self._paths):
+                break
+            part_off = self._pos - self._offsets[idx]
+            avail = self._sizes[idx] - part_off
+            to_read = min(remaining, avail)
+            fh = self._open_part(idx)
+            fh.seek(part_off)
+            data = fh.read(to_read)
+            if not data:
+                break
+            chunks.append(data)
+            self._pos += len(data)
+            remaining -= len(data)
+        return b"".join(chunks)
+
+    def readinto(self, b) -> int:
+        data = self.read(len(b))
+        n = len(data)
+        b[:n] = data
+        return n
+
+    def close(self) -> None:
+        if self._cur_file is not None:
+            try:
+                self._cur_file.close()
+            except OSError:
+                pass
+            self._cur_file = None
+        super().close()
+
+
+def lower_bg_priority() -> None:
+    """Lower CPU & I/O priority so huge multi-GB extractions never stutter the desktop."""
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+    ionice = shutil.which("ionice")
+    if ionice:
+        try:
+            subprocess.run(
+                [ionice, "-c", "2", "-n", "7", "-p", str(os.getpid())],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.0,
+                check=False,
+            )
+        except Exception:
+            pass
+
+
+def check_zip_bomb(archive_size: int, total_uncompressed: int, dest_dir: str) -> tuple[bool, str]:
+    try:
+        free_bytes = shutil.disk_usage(dest_dir).free
+        if free_bytes > 0 and total_uncompressed > int(free_bytes * MAX_DISK_USAGE_FRACTION):
+            need_gb = total_uncompressed / (1024 ** 3)
+            free_gb = free_bytes / (1024 ** 3)
+            return False, f"Espacio insuficiente: se necesitan {need_gb:.1f} GB y hay {free_gb:.1f} GB libres."
+    except OSError:
+        pass
+    if archive_size > 0 and total_uncompressed > MAX_RATIO_THRESHOLD_BYTES:
+        ratio = float(total_uncompressed) / float(archive_size)
+        if ratio > MAX_COMPRESSION_RATIO:
+            return False, f"Extracción bloqueada por posible Zip Bomb (ratio {ratio:.0f}:1)."
+    return True, ""
+
+
+def inspect_archive_entries(archive_path: str, dest_dir: str, split_parts: list[str] | None = None, forced_ext: str = "") -> dict:
+    if not split_parts and not os.path.isfile(archive_path):
+        return {"ok": False, "error": "El archivo comprimido no existe."}
+    engine = archive_engine_for(forced_ext if forced_ext else archive_path)
+    if engine == "unknown":
+        return {"ok": False, "error": "Formato de archivo comprimido no soportado."}
+
+    archive_size = sum(os.path.getsize(p) for p in split_parts) if split_parts else os.path.getsize(archive_path)
+    dest_root_real = os.path.realpath(dest_dir)
+    top_roots = set()
+    top_is_single_dir = False
+    total_size = 0
+    entry_count = 0
+    encrypted = False
+
+    if engine == "zipfile":
+        try:
+            src_obj = MultiPartReader(split_parts) if split_parts else archive_path
+            with zipfile.ZipFile(src_obj, "r") as zf:
+                infos = zf.infolist()
+                for info in infos:
+                    if info.flag_bits & 0x1:
+                        encrypted = True
+                    ok, rel, err = validate_member_relpath(info.filename)
+                    if not ok:
+                        return {"ok": False, "error": err}
+                    if not rel:
+                        continue
+                    mode = info.external_attr >> 16
+                    if stat.S_ISLNK(mode):
+                        return {"ok": False, "error": f"Symlink dentro de ZIP bloqueado por seguridad: {info.filename}"}
+                    if stat.S_ISCHR(mode) or stat.S_ISBLK(mode) or stat.S_ISFIFO(mode):
+                        return {"ok": False, "error": f"Tipo de dispositivo peligroso bloqueado: {info.filename}"}
+                    member_abs = os.path.normpath(os.path.join(dest_root_real, rel))
+                    if os.path.commonpath([dest_root_real, member_abs]) != dest_root_real:
+                        return {"ok": False, "error": f"Ruta fuera del destino bloqueada: {info.filename}"}
+                    root_seg = rel.split("/", 1)[0]
+                    top_roots.add(root_seg)
+                    if "/" in rel or info.is_dir():
+                        if len(top_roots) == 1:
+                            top_is_single_dir = True
+                    total_size += max(0, int(info.file_size))
+                    entry_count += 1
+            if split_parts and hasattr(src_obj, "close"):
+                src_obj.close()
+        except zipfile.BadZipFile:
+            return {"ok": False, "error": "Archivo ZIP dañado o incompleto (verificá que estén todas las partes)."}
+        except OSError as exc:
+            return {"ok": False, "error": f"Error leyendo ZIP: {exc.strerror or exc}"}
+
+    elif engine == "tarfile":
+        try:
+            src_obj = MultiPartReader(split_parts) if split_parts else None
+            tf_ctx = tarfile.open(fileobj=src_obj, mode="r:*") if src_obj else tarfile.open(archive_path, "r:*")
+            with tf_ctx as tf:
+                for m in tf.getmembers():
+                    if m.ischr() or m.isblk() or m.isfifo():
+                        return {"ok": False, "error": f"Tipo de dispositivo peligroso bloqueado: {m.name}"}
+                    ok, rel, err = validate_member_relpath(m.name)
+                    if not ok:
+                        return {"ok": False, "error": err}
+                    if not rel:
+                        continue
+                    member_abs = os.path.normpath(os.path.join(dest_root_real, rel))
+                    if os.path.commonpath([dest_root_real, member_abs]) != dest_root_real:
+                        return {"ok": False, "error": f"Ruta fuera del destino bloqueada: {m.name}"}
+                    if m.issym() or m.islnk():
+                        lok, lerr = validate_link_target(dest_root_real, rel, m.linkname, is_hardlink=m.islnk())
+                        if not lok:
+                            return {"ok": False, "error": lerr}
+                    root_seg = rel.split("/", 1)[0]
+                    top_roots.add(root_seg)
+                    if "/" in rel or m.isdir():
+                        if len(top_roots) == 1:
+                            top_is_single_dir = True
+                    total_size += max(0, int(m.size))
+                    entry_count += 1
+            if src_obj is not None:
+                src_obj.close()
+        except tarfile.TarError as exc:
+            return {"ok": False, "error": f"Archivo TAR inválido o dañado: {exc}"}
+        except OSError as exc:
+            return {"ok": False, "error": f"Error leyendo TAR: {exc.strerror or exc}"}
+
+    elif engine == "bsdtar":
+        bsdtar = shutil.which("bsdtar")
+        if not bsdtar:
+            return {"ok": False, "error": "No se encontró bsdtar (paquete libarchive) para inspeccionar este formato."}
+        res = subprocess.run(
+            [bsdtar, "-tvf", archive_path],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            err_txt = (res.stderr or "").strip()
+            if "passphrase" in err_txt.lower() or "password" in err_txt.lower() or "encrypted" in err_txt.lower():
+                encrypted = True
+            else:
+                return {"ok": False, "error": f"No se pudo inspeccionar el archivo: {err_txt or 'formato inválido'}"}
+        else:
+            for ln in res.stdout.splitlines():
+                ln = ln.strip()
+                if not ln:
+                    continue
+                ftype = ln[0]
+                if ftype in ("c", "b", "p"):
+                    return {"ok": False, "error": "Tipo de dispositivo peligroso bloqueado en archivo."}
+                parts = ln.split(None, 8)
+                if len(parts) < 9:
+                    continue
+                try:
+                    sz = int(parts[4])
+                except ValueError:
+                    sz = 0
+                raw_tail = parts[8]
+                link_tgt = ""
+                is_hard = False
+                if ftype == "l" and " -> " in raw_tail:
+                    raw_name, link_tgt = raw_tail.split(" -> ", 1)
+                elif " link to " in raw_tail:
+                    raw_name, link_tgt = raw_tail.split(" link to ", 1)
+                    is_hard = True
+                else:
+                    raw_name = raw_tail
+
+                ok, rel, err = validate_member_relpath(raw_name)
+                if not ok:
+                    return {"ok": False, "error": err}
+                if not rel:
+                    continue
+                if link_tgt:
+                    lok, lerr = validate_link_target(dest_root_real, rel, link_tgt, is_hardlink=is_hard)
+                    if not lok:
+                        return {"ok": False, "error": lerr}
+                root_seg = rel.split("/", 1)[0]
+                top_roots.add(root_seg)
+                if "/" in rel or ftype == "d":
+                    if len(top_roots) == 1:
+                        top_is_single_dir = True
+                total_size += max(0, sz)
+                entry_count += 1
+
+    elif engine == "rar":
+        unrar = shutil.which("unrar")
+        sevenz = shutil.which("7z")
+        if not unrar and not sevenz:
+            return {
+                "ok": False,
+                "error": "Para extraer archivos .rar instalá el paquete opcional: sudo pacman -S unrar (o 7zip)",
+            }
+        if unrar:
+            # Official unrar handles RAR4/RAR5 and native multi-volume (.partXX.dat / .partXX.rar)
+            # -p- guarantees non-interactive exit on encrypted headers (zero hang)
+            res = subprocess.run(
+                [unrar, "lt", "-p-", "--", archive_path],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            combined_low = ((res.stderr or "") + "\n" + (res.stdout or "")).lower()
+            if res.returncode != 0:
+                if any(tok in combined_low for tok in ("password", "encrypted", "wrong password", "checksum error")):
+                    encrypted = True
+                else:
+                    return {"ok": False, "error": "No se pudo inspeccionar el archivo .rar."}
+            else:
+                if "is not rar archive" in combined_low:
+                    return {"ok": False, "error": "El archivo no es un RAR válido."}
+                cur_name = ""
+                cur_size = 0
+                cur_type = ""
+                cur_link = ""
+
+                def _flush_unrar_entry() -> str | None:
+                    nonlocal total_size, entry_count, top_is_single_dir
+                    if not cur_name:
+                        return None
+                    ok, rel, err = validate_member_relpath(cur_name)
+                    if not ok:
+                        return err
+                    if not rel:
+                        return None
+                    if cur_type in ("symlink", "hardlink") or cur_link:
+                        if not cur_link:
+                            return f"Enlace sin destino verificable bloqueado: {cur_name}"
+                        lok, lerr = validate_link_target(
+                            dest_root_real, rel, cur_link, is_hardlink=(cur_type == "hardlink")
+                        )
+                        if not lok:
+                            return lerr
+                    top_roots.add(rel.split("/", 1)[0])
+                    if "/" in rel or cur_type == "directory":
+                        if len(top_roots) == 1:
+                            top_is_single_dir = True
+                    total_size += max(0, cur_size)
+                    entry_count += 1
+                    return None
+
+                for raw_ln in (res.stdout or "").splitlines():
+                    ln = raw_ln.strip()
+                    if not ln:
+                        err = _flush_unrar_entry()
+                        if err:
+                            return {"ok": False, "error": err}
+                        cur_name = ""
+                        cur_size = 0
+                        cur_type = ""
+                        cur_link = ""
+                        continue
+                    if ln.startswith("Name:"):
+                        cur_name = ln.split(":", 1)[1].strip()
+                    elif ln.startswith("Size:"):
+                        try:
+                            cur_size = int(ln.split(":", 1)[1].strip())
+                        except ValueError:
+                            cur_size = 0
+                    elif ln.startswith("Type:"):
+                        cur_type = ln.split(":", 1)[1].strip().lower()
+                    elif ln.startswith("Target:"):
+                        cur_link = ln.split(":", 1)[1].strip()
+                    elif ln.startswith("Flags:") or ln.startswith("Details:"):
+                        if "encrypted" in ln.lower():
+                            encrypted = True
+                err = _flush_unrar_entry()
+                if err:
+                    return {"ok": False, "error": err}
+        else:
+            # Fallback to 7z with empty stdin so encrypted headers never hang
+            res = subprocess.run(
+                [sevenz, "l", "-slt", "--", archive_path],
+                input="\n",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode != 0:
+                err_txt = ((res.stderr or "") + "\n" + (res.stdout or "")).lower()
+                if any(tok in err_txt for tok in ("password", "encrypted", "wrong password", "headers error")):
+                    encrypted = True
+                else:
+                    return {"ok": False, "error": "No se pudo inspeccionar el archivo .rar."}
+            else:
+                cur_path = ""
+                cur_size = 0
+                cur_link = ""
+                cur_is_dir = False
+                cur_is_sym = False
+                in_entries = False
+
+                def _flush_7z_entry() -> str | None:
+                    nonlocal total_size, entry_count, top_is_single_dir
+                    if not cur_path or cur_path == archive_path:
+                        return None
+                    ok, rel, err = validate_member_relpath(cur_path)
+                    if not ok:
+                        return err
+                    if not rel:
+                        return None
+                    if cur_is_sym or cur_link:
+                        if not cur_link:
+                            return f"Enlace simbólico sin destino verificable bloqueado: {cur_path}"
+                        lok, lerr = validate_link_target(dest_root_real, rel, cur_link, is_hardlink=False)
+                        if not lok:
+                            return lerr
+                    top_roots.add(rel.split("/", 1)[0])
+                    if "/" in rel or cur_is_dir:
+                        if len(top_roots) == 1:
+                            top_is_single_dir = True
+                    total_size += max(0, cur_size)
+                    entry_count += 1
+                    return None
+
+                for raw_ln in res.stdout.splitlines():
+                    ln = raw_ln.strip()
+                    if ln == "----------":
+                        in_entries = True
+                        continue
+                    if not in_entries:
+                        continue
+                    if not ln:
+                        err = _flush_7z_entry()
+                        if err:
+                            return {"ok": False, "error": err}
+                        cur_path = ""
+                        cur_size = 0
+                        cur_link = ""
+                        cur_is_dir = False
+                        cur_is_sym = False
+                        continue
+                    if ln.startswith("Path = "):
+                        cur_path = ln[7:].strip()
+                    elif ln.startswith("Size = "):
+                        try:
+                            cur_size = int(ln[7:].strip())
+                        except ValueError:
+                            cur_size = 0
+                    elif ln.startswith("Encrypted = +"):
+                        encrypted = True
+                    elif ln.startswith("Folder = +"):
+                        cur_is_dir = True
+                    elif ln.startswith("Symbolic Link = "):
+                        cur_is_sym = True
+                        cur_link = ln[16:].strip()
+                    elif ln.startswith("Attributes = ") and "l" in ln[13:].lower():
+                        cur_is_sym = True
+                err = _flush_7z_entry()
+                if err:
+                    return {"ok": False, "error": err}
+
+    bomb_ok, bomb_err = check_zip_bomb(archive_size, total_size, dest_root_real)
+    if not bomb_ok:
+        return {"ok": False, "error": bomb_err}
+
+    single_root = (len(top_roots) == 1 and top_is_single_dir)
+    return {
+        "ok": True,
+        "engine": engine,
+        "encrypted": encrypted,
+        "entryCount": entry_count,
+        "totalUncompressed": total_size,
+        "archiveSize": archive_size,
+        "singleRootDir": single_root,
+        "singleRootName": next(iter(top_roots)) if single_root else "",
+        "suggestedFolder": split_archive_base(os.path.basename(archive_path)),
+    }
+
+
+def cmd_archive_inspect(args: argparse.Namespace) -> dict:
+    arch = os.path.realpath(os.path.expanduser(args.archive))
+    dest = os.path.dirname(arch)
+    return inspect_archive_entries(arch, dest)
+
+
+def _dir_size_bytes(root_path: str) -> int:
+    total = 0
+    stack = [root_path]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        else:
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    return total
+
+
+def _fmt_bytes_short(n: int) -> str:
+    if n >= 1024 ** 3:
+        return f"{n / (1024 ** 3):.1f} GB"
+    if n >= 1024 ** 2:
+        return f"{n / (1024 ** 2):.0f} MB"
+    if n >= 1024:
+        return f"{n / 1024:.0f} KB"
+    return f"{n} B"
+
+
+def run_unrar_extract(
+    unrar_bin: str,
+    arch_path: str,
+    extract_stage: str,
+    password_bytes: bytes | None,
+    cancelled_ref: dict,
+    expected_bytes: int = 0,
+) -> None:
+    """Run `unrar x` over a private PTY so passwords never appear in argv and progress streams live."""
+    cmd = [
+        unrar_bin,
+        "x",
+        "-y",
+        "-o-",
+    ]
+    if not password_bytes:
+        cmd.append("-p-")
+    cmd += ["--", arch_path, extract_stage + "/"]
+
+    master_fd, slave_fd = pty.openpty()
+    proc = None
+    out_tail: list[str] = []
+    pw_sent = False
+    cur_file = os.path.basename(arch_path)
+    last_pct = -1
+    last_emit = 0.0
+    buf = ""
+
+    def _setup_ctty() -> None:
+        os.setsid()
+        fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            preexec_fn=_setup_ctty,
+            close_fds=True,
+        )
+        os.close(slave_fd)
+        slave_fd = -1
+
+        def _emit_real_progress(force: bool = False) -> None:
+            nonlocal last_pct, last_emit
+            now_t = time.monotonic()
+            if not force and (now_t - last_emit < 0.6):
+                return
+            last_emit = now_t
+            extracted = _dir_size_bytes(extract_stage)
+            if expected_bytes > 0 and extracted > 0:
+                pct = max(1, min(99, int((extracted * 100) / expected_bytes)))
+            else:
+                pct = max(1, last_pct) if last_pct >= 0 else 1
+            last_pct = pct
+            if extracted > 0 and expected_bytes > 0 and extracted <= expected_bytes:
+                label = f"{_fmt_bytes_short(extracted)} / {_fmt_bytes_short(expected_bytes)} · {cur_file}"
+            elif extracted > 0:
+                label = f"{_fmt_bytes_short(extracted)} · {cur_file}"
+            else:
+                label = cur_file
+            emit({"type": "progress", "percent": pct, "current": label})
+
+        while True:
+            if cancelled_ref.get("flag"):
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+                raise InterruptedError("cancelled")
+
+            rlist, _, _ = select.select([master_fd], [], [], 0.3)
+            if not rlist:
+                if proc.poll() is not None:
+                    break
+                if pw_sent or not password_bytes:
+                    _emit_real_progress()
+                continue
+            try:
+                chunk = os.read(master_fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            text = chunk.decode("utf-8", errors="ignore")
+            buf += text
+            if len(buf) > 8192:
+                buf = buf[-4096:]
+
+            # Deliver password via PTY controlling terminal (never argv) after full ':' prompt
+            low_buf = buf.lower()
+            if password_bytes and not pw_sent and "enter password" in low_buf and ":" in low_buf.split("enter password", 1)[1]:
+                time.sleep(0.05)
+                os.write(master_fd, password_bytes + b"\n")
+                pw_sent = True
+                buf = ""
+            elif password_bytes and pw_sent and "reenter password" in low_buf and ":" in low_buf.split("reenter password", 1)[1]:
+                time.sleep(0.05)
+                os.write(master_fd, password_bytes + b"\n")
+                buf = ""
+            elif password_bytes and pw_sent and "enter password" in low_buf and ":" in low_buf.split("enter password", 1)[1]:
+                # unrar re-prompted because the supplied password was rejected
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+                raise RuntimeError("Contraseña incorrecta.")
+
+            # Track active filename from unrar output and emit global byte-accurate progress
+            for seg in re.split(r"[\r\n\b]+", text):
+                s = seg.strip()
+                if not s:
+                    continue
+                out_tail.append(s)
+                if len(out_tail) > 40:
+                    out_tail.pop(0)
+                if s.startswith("Extracting  ") or s.startswith("...         "):
+                    candidate = s[12:].strip()
+                    candidate = re.sub(r"\s+\d{1,3}%.*$", "", candidate).strip()
+                    if candidate:
+                        cur_file = os.path.basename(candidate) or candidate
+            if pw_sent or not password_bytes:
+                _emit_real_progress()
+
+        rc = proc.wait()
+        if rc != 0:
+            joined = "\n".join(out_tail)
+            low = joined.lower()
+            if any(tok in low for tok in ("incorrect password", "wrong password", "checksum error", "cannot open encrypted")):
+                raise RuntimeError("Contraseña incorrecta.")
+            # Pick last non-prompt line as error detail
+            err_lines = [ln for ln in out_tail if "enter password" not in ln.lower()]
+            raise RuntimeError(err_lines[-1] if err_lines else "unrar falló al extraer.")
+    finally:
+        if slave_fd >= 0:
+            try:
+                os.close(slave_fd)
+            except OSError:
+                pass
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                pass
+
+
+def cmd_extract(args: argparse.Namespace) -> int:
+    lower_bg_priority()
+    orig_arch = os.path.realpath(os.path.expanduser(args.archive))
+    dest_dir = os.path.realpath(os.path.expanduser(args.dest or os.path.dirname(orig_arch)))
+    if not os.path.isdir(dest_dir):
+        emit({"type": "error", "message": "La carpeta destino no existe."})
+        return 1
+
+    staging_dir = tempfile.mkdtemp(prefix=".kj-extract-", dir=dest_dir)
+    cancelled = {"flag": False}
+
+    def handle_sig(signum, frame):
+        cancelled["flag"] = True
+        safe_rmtree_no_follow(staging_dir)
+        emit({"type": "error", "cancelled": True, "message": "Extracción cancelada."})
+        sys.exit(130)
+
+    signal.signal(signal.SIGTERM, handle_sig)
+    signal.signal(signal.SIGINT, handle_sig)
+
+    arch = orig_arch
+    suggested_override = split_archive_base(os.path.basename(orig_arch))
+
+    try:
+        is_split, parts = find_split_parts(orig_arch)
+        magic_ext = ""
+        use_virtual_stream = False
+        use_native_multivol = False
+
+        if is_split:
+            magic_ext = detect_magic_ext(parts[0])
+            if not magic_ext:
+                safe_rmtree_no_follow(staging_dir)
+                emit({"type": "error", "message": "No se reconoció un formato comprimido válido dentro de los archivos .part/.dat."})
+                return 1
+            split_engine = archive_engine_for(magic_ext)
+            if split_engine in ("zipfile", "tarfile"):
+                # Zero-copy virtual stream over all split parts (0 extra disk space, instant open!)
+                use_virtual_stream = True
+                emit({"type": "progress", "percent": 1, "current": f"Leyendo {len(parts)} partes..."})
+            elif split_engine == "rar":
+                # Native RAR multi-volume (.part00.dat / .part01.rar): pass first volume directly (0-copy!)
+                use_native_multivol = True
+                arch = parts[0]
+                emit({"type": "progress", "percent": 1, "current": f"Inspeccionando {len(parts)} partes RAR..."})
+            else:
+                # External tools (7z/rar/bsdtar) need a contiguous file when parts are raw-split .dat
+                total_parts_size = sum(os.path.getsize(p) for p in parts if os.path.isfile(p))
+                free_bytes = shutil.disk_usage(dest_dir).free
+                if free_bytes > 0 and total_parts_size * 2 > int(free_bytes * MAX_DISK_USAGE_FRACTION):
+                    safe_rmtree_no_follow(staging_dir)
+                    emit({"type": "error", "message": "Espacio libre insuficiente para unir y extraer las partes."})
+                    return 1
+                reassembled_tmp = os.path.join(staging_dir, ".kj-reassembled" + magic_ext)
+                copied = 0
+                last_t = 0.0
+                with open(reassembled_tmp, "wb") as out_f:
+                    for p in parts:
+                        if cancelled["flag"]:
+                            raise InterruptedError("cancelled")
+                        with open(p, "rb") as in_f:
+                            while True:
+                                chunk = in_f.read(STREAM_CHUNK_BYTES)
+                                if not chunk:
+                                    break
+                                out_f.write(chunk)
+                                copied += len(chunk)
+                                now_t = time.monotonic()
+                                if now_t - last_t >= 0.25:
+                                    last_t = now_t
+                                    pct = min(25, int((copied * 25) / max(1, total_parts_size)))
+                                    emit({"type": "progress", "percent": pct, "current": os.path.basename(p)})
+                arch = reassembled_tmp
+
+        meta = inspect_archive_entries(
+            arch,
+            dest_dir,
+            split_parts=parts if (use_virtual_stream or use_native_multivol) else None,
+            forced_ext=magic_ext if (use_virtual_stream or use_native_multivol) else "",
+        )
+        if not meta.get("ok"):
+            safe_rmtree_no_follow(staging_dir)
+            emit({"type": "error", "message": meta.get("error", "Error al inspeccionar el archivo.")})
+            return 1
+
+        password_bytes = None
+        if args.password_stdin:
+            pw = sys.stdin.readline().rstrip("\r\n")
+            if pw:
+                password_bytes = pw.encode("utf-8")
+        elif meta.get("encrypted"):
+            safe_rmtree_no_follow(staging_dir)
+            emit({"type": "error", "needs_password": True, "message": "El archivo está protegido con contraseña."})
+            return 2
+
+        engine = meta["engine"]
+        single_root = bool(meta["singleRootDir"])
+        single_root_name = meta.get("singleRootName") or ""
+        suggested_folder = suggested_override if is_split else (meta.get("suggestedFolder") or "extraido")
+        total_uncompressed = max(1, int(meta.get("totalUncompressed") or 1))
+        total_entries = max(1, int(meta.get("entryCount") or 1))
+        archive_size = max(1, int(meta.get("archiveSize") or 1))
+        free_cap = int(shutil.disk_usage(dest_dir).free * MAX_DISK_USAGE_FRACTION)
+        ratio_cap = max(MAX_RATIO_THRESHOLD_BYTES, int(archive_size * MAX_COMPRESSION_RATIO))
+        max_written = min(free_cap, ratio_cap) if free_cap > 0 else ratio_cap
+
+        extract_stage = os.path.join(staging_dir, "out")
+        os.makedirs(extract_stage, exist_ok=True)
+        written_bytes = 0
+        done_entries = 0
+        last_pct = -1
+        last_emit_t = 0.0
+
+        def report_progress(cur_name: str) -> None:
+            nonlocal last_pct, last_emit_t
+            now_t = time.monotonic()
+            pct = min(99, int((written_bytes * 100) / total_uncompressed)) if total_uncompressed > 1 else min(99, int((done_entries * 100) / total_entries))
+            if pct != last_pct or (now_t - last_emit_t) >= 0.4:
+                last_pct = pct
+                last_emit_t = now_t
+                emit({"type": "progress", "percent": pct, "current": cur_name})
+
+        if engine == "zipfile":
+            src_obj = MultiPartReader(parts) if use_virtual_stream else arch
+            try:
+                with zipfile.ZipFile(src_obj, "r") as zf:
+                    for info in zf.infolist():
+                        if cancelled["flag"]:
+                            raise InterruptedError("cancelled")
+                        ok, rel, err = validate_member_relpath(info.filename)
+                        if not ok:
+                            raise ValueError(err)
+                        if not rel:
+                            continue
+                        out_path = os.path.normpath(os.path.join(extract_stage, rel))
+                        if os.path.commonpath([extract_stage, out_path]) != extract_stage:
+                            raise ValueError("Zip Slip bloqueado.")
+                        if info.is_dir():
+                            os.makedirs(out_path, exist_ok=True)
+                        else:
+                            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                            cur_base = os.path.basename(rel)
+                            with zf.open(info, "r", pwd=password_bytes) as src_f, open(out_path, "wb") as dst_f:
+                                while True:
+                                    chunk = src_f.read(STREAM_CHUNK_BYTES)
+                                    if not chunk:
+                                        break
+                                    written_bytes += len(chunk)
+                                    if written_bytes > max_written:
+                                        raise ValueError("Extracción abortada: espacio insuficiente o posible Zip Bomb.")
+                                    dst_f.write(chunk)
+                                    report_progress(cur_base)
+                        done_entries += 1
+                        report_progress(os.path.basename(rel))
+            except NotImplementedError:
+                if use_virtual_stream:
+                    raise RuntimeError("Este ZIP multi-parte usa cifrado AES. Instalá 7zip (sudo pacman -S 7zip) para extraerlo.")
+                sevenz = shutil.which("7z")
+                if not sevenz:
+                    raise RuntimeError("Este ZIP usa cifrado AES. Instalá el paquete opcional: sudo pacman -S 7zip")
+                pw_str = (password_bytes.decode("utf-8") + "\n") if password_bytes else "\n"
+                proc = subprocess.run(
+                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
+                    input=pw_str,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode != 0:
+                    raise RuntimeError("Contraseña incorrecta o error al extraer ZIP AES.")
+            finally:
+                if use_virtual_stream and hasattr(src_obj, "close"):
+                    src_obj.close()
+
+        elif engine == "tarfile":
+            src_obj = MultiPartReader(parts) if use_virtual_stream else None
+            try:
+                tf_ctx = tarfile.open(fileobj=src_obj, mode="r:*") if src_obj else tarfile.open(arch, "r:*")
+                with tf_ctx as tf:
+                    for m in tf.getmembers():
+                        if cancelled["flag"]:
+                            raise InterruptedError("cancelled")
+                        ok, rel, err = validate_member_relpath(m.name)
+                        if not ok:
+                            raise ValueError(err)
+                        if not rel:
+                            continue
+                        out_path = os.path.normpath(os.path.join(extract_stage, rel))
+                        if os.path.commonpath([extract_stage, out_path]) != extract_stage:
+                            raise ValueError("Zip Slip bloqueado.")
+                        if m.isdir():
+                            os.makedirs(out_path, exist_ok=True)
+                        elif m.issym():
+                            lok, lerr = validate_link_target(extract_stage, rel, m.linkname, is_hardlink=False)
+                            if not lok:
+                                raise ValueError(lerr)
+                            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                            if os.path.lexists(out_path):
+                                os.unlink(out_path)
+                            os.symlink(m.linkname, out_path)
+                        elif m.islnk():
+                            lok, lerr = validate_link_target(extract_stage, rel, m.linkname, is_hardlink=True)
+                            if not lok:
+                                raise ValueError(lerr)
+                            link_src = os.path.normpath(os.path.join(extract_stage, m.linkname.replace("\\", "/")))
+                            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                            if os.path.exists(link_src):
+                                os.link(link_src, out_path)
+                        elif m.isfile():
+                            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                            cur_base = os.path.basename(rel)
+                            src_f = tf.extractfile(m)
+                            if src_f is not None:
+                                with src_f, open(out_path, "wb") as dst_f:
+                                    while True:
+                                        chunk = src_f.read(STREAM_CHUNK_BYTES)
+                                        if not chunk:
+                                            break
+                                        written_bytes += len(chunk)
+                                        if written_bytes > max_written:
+                                            raise ValueError("Extracción abortada: espacio insuficiente o posible Zip Bomb.")
+                                        dst_f.write(chunk)
+                                        report_progress(cur_base)
+                        done_entries += 1
+                        report_progress(os.path.basename(rel))
+            finally:
+                if src_obj is not None:
+                    src_obj.close()
+
+        elif engine == "bsdtar":
+            if password_bytes:
+                sevenz = shutil.which("7z")
+                if not sevenz:
+                    raise RuntimeError("Para extraer archivos .7z con contraseña instalá: sudo pacman -S 7zip")
+                proc = subprocess.run(
+                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
+                    input=password_bytes.decode("utf-8") + "\n",
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode != 0:
+                    raise RuntimeError("Contraseña incorrecta o error al extraer con 7z.")
+            else:
+                bsdtar = shutil.which("bsdtar")
+                emit({"type": "progress", "percent": 30, "current": os.path.basename(orig_arch)})
+                proc = subprocess.run(
+                    [bsdtar, "-xf", arch, "-C", extract_stage, "--no-same-owner", "--no-same-permissions"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode != 0:
+                    err_txt = (proc.stderr or "").strip()
+                    if "passphrase" in err_txt.lower() or "password" in err_txt.lower() or "encrypted" in err_txt.lower():
+                        safe_rmtree_no_follow(staging_dir)
+                        emit({"type": "error", "needs_password": True, "message": "El archivo está protegido con contraseña."})
+                        return 2
+                    raise RuntimeError(err_txt or "bsdtar falló al extraer.")
+                emit({"type": "progress", "percent": 90, "current": os.path.basename(orig_arch)})
+
+        elif engine == "rar":
+            unrar = shutil.which("unrar")
+            sevenz = shutil.which("7z")
+            if unrar:
+                expected_sz = int(meta.get("totalUncompressed") or 0) or archive_size
+                run_unrar_extract(unrar, arch, extract_stage, password_bytes, cancelled, expected_bytes=expected_sz)
+            elif sevenz:
+                pw_str = (password_bytes.decode("utf-8") + "\n") if password_bytes else "\n"
+                proc = subprocess.run(
+                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
+                    input=pw_str,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode != 0:
+                    raise RuntimeError("Contraseña incorrecta o error al extraer .rar.")
+            else:
+                raise RuntimeError("Para extraer .rar instalá el paquete opcional: sudo pacman -S unrar (o 7zip)")
+
+        # Move atomically from extract_stage to final non-colliding path (smart anti-tar-bomb)
+        if single_root and single_root_name and os.path.isdir(os.path.join(extract_stage, single_root_name)):
+            src_root = os.path.join(extract_stage, single_root_name)
+            final_path = unique_dest_path(dest_dir, single_root_name)
+            os.replace(src_root, final_path)
+        else:
+            final_path = unique_dest_path(dest_dir, suggested_folder)
+            os.replace(extract_stage, final_path)
+
+        safe_rmtree_no_follow(staging_dir)
+        emit({"type": "progress", "percent": 100, "current": os.path.basename(final_path)})
+        emit({"type": "done", "created_path": final_path})
+        return 0
+
+    except RuntimeError as exc:
+        safe_rmtree_no_follow(staging_dir)
+        msg = str(exc)
+        if "Bad password" in msg or "password" in msg.lower() or "contraseña" in msg.lower():
+            emit({"type": "error", "needs_password": True, "message": "Contraseña incorrecta."})
+            return 2
+        emit({"type": "error", "message": msg})
+        return 1
+    except Exception as exc:
+        safe_rmtree_no_follow(staging_dir)
+        emit({"type": "error", "message": str(exc)})
+        return 1
+
+
+# ==============================================================================
+# Subcommand: compress (safe .zip creation with NDJSON progress)
+# ==============================================================================
+def cmd_compress(args: argparse.Namespace) -> int:
+    sources = [os.path.abspath(os.path.expanduser(p)) for p in args.paths if os.path.lexists(os.path.expanduser(p))]
+    if not sources:
+        emit({"type": "error", "message": "No se seleccionaron archivos válidos para comprimir."})
+        return 1
+
+    dest_dir = os.path.realpath(os.path.expanduser(args.dest or os.path.dirname(sources[0])))
+    if not os.path.isdir(dest_dir):
+        emit({"type": "error", "message": "La carpeta destino no existe."})
+        return 1
+
+    if args.name:
+        ok, err = validate_filename(args.name)
+        if not ok:
+            emit({"type": "error", "message": err})
+            return 1
+        zip_name = args.name if args.name.lower().endswith(".zip") else (args.name + ".zip")
+    else:
+        base = os.path.basename(sources[0]) if len(sources) == 1 else "archivo"
+        stem = os.path.splitext(base)[0] if len(sources) == 1 else base
+        zip_name = (stem or "archivo") + ".zip"
+
+    final_zip = unique_dest_path(dest_dir, zip_name)
+    tmp_zip = os.path.join(dest_dir, f".kj-zip-{os.getpid()}.tmp")
+
+    def cleanup_sig(signum, frame):
+        try:
+            if os.path.lexists(tmp_zip):
+                os.unlink(tmp_zip)
+        except OSError:
+            pass
+        emit({"type": "error", "cancelled": True, "message": "Compresión cancelada."})
+        sys.exit(130)
+
+    signal.signal(signal.SIGTERM, cleanup_sig)
+    signal.signal(signal.SIGINT, cleanup_sig)
+
+    # Collect files without following symlinks (prevents infinite recursion or escaping root)
+    entries: list[tuple[str, str]] = []
+    for src in sources:
+        base = os.path.basename(src)
+        if os.path.islink(src):
+            continue
+        if os.path.isfile(src):
+            entries.append((src, base))
+        elif os.path.isdir(src):
+            for rdir, dirs, files in os.walk(src, followlinks=False):
+                dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(rdir, d))]
+                for fn in files:
+                    fp = os.path.join(rdir, fn)
+                    if os.path.islink(fp):
+                        continue
+                    rel = os.path.relpath(fp, os.path.dirname(src))
+                    entries.append((fp, rel))
+
+    total = max(1, len(entries))
+    try:
+        with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            last_pct = -1
+            for idx, (fp, arcname) in enumerate(entries, start=1):
+                zf.write(fp, arcname=arcname)
+                pct = min(99, int((idx * 100) / total))
+                if pct != last_pct:
+                    last_pct = pct
+                    emit({"type": "progress", "percent": pct, "current": os.path.basename(fp)})
+        os.replace(tmp_zip, final_zip)
+        emit({"type": "progress", "percent": 100, "current": os.path.basename(final_zip)})
+        emit({"type": "done", "created_path": final_zip})
+        return 0
+    except Exception as exc:
+        try:
+            if os.path.lexists(tmp_zip):
+                os.unlink(tmp_zip)
+        except OSError:
+            pass
+        emit({"type": "error", "message": f"No se pudo crear el archivo .zip: {exc}"})
+        return 1
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Hardened file manager backend for kj-shell")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("places")
+
+    p_list = sub.add_parser("list")
+    p_list.add_argument("directory", nargs="?", default="")
+    p_list.add_argument("--hidden", action="store_true")
+    p_list.add_argument("--sort", choices=("name", "size", "mtime"), default="name")
+    p_list.add_argument("--desc", action="store_true")
+    p_list.add_argument("--limit", type=int, default=2000)
+
+    p_mk = sub.add_parser("mkdir")
+    p_mk.add_argument("--parent", required=True)
+    p_mk.add_argument("--name", required=True)
+
+    p_rn = sub.add_parser("rename")
+    p_rn.add_argument("--path", required=True)
+    p_rn.add_argument("--new-name", required=True)
+
+    p_cp = sub.add_parser("copy")
+    p_cp.add_argument("--dest", required=True)
+    p_cp.add_argument("paths", nargs="+")
+
+    p_mv = sub.add_parser("move")
+    p_mv.add_argument("--dest", required=True)
+    p_mv.add_argument("paths", nargs="+")
+
+    p_tr = sub.add_parser("trash")
+    p_tr.add_argument("paths", nargs="+")
+
+    p_rt = sub.add_parser("restore-trash")
+    p_rt.add_argument("paths", nargs="+")
+
+    sub.add_parser("empty-trash")
+
+    p_dp = sub.add_parser("delete-permanent")
+    p_dp.add_argument("paths", nargs="+")
+
+    p_op = sub.add_parser("open")
+    p_op.add_argument("--allow-text", action="store_true")
+    p_op.add_argument("path")
+
+    p_ai = sub.add_parser("archive-inspect")
+    p_ai.add_argument("archive")
+
+    p_ex = sub.add_parser("extract")
+    p_ex.add_argument("--dest", default="")
+    p_ex.add_argument("--password-stdin", action="store_true")
+    p_ex.add_argument("archive")
+
+    p_co = sub.add_parser("compress")
+    p_co.add_argument("--dest", default="")
+    p_co.add_argument("--name", default="")
+    p_co.add_argument("paths", nargs="+")
+
+    args = parser.parse_args()
+
+    if args.cmd == "extract":
+        sys.exit(cmd_extract(args))
+    if args.cmd == "compress":
+        sys.exit(cmd_compress(args))
+
+    if args.cmd == "places":
+        out = cmd_places()
+    elif args.cmd == "list":
+        out = cmd_list(args)
+    elif args.cmd == "mkdir":
+        out = cmd_mkdir(args)
+    elif args.cmd == "rename":
+        out = cmd_rename(args)
+    elif args.cmd == "copy":
+        out = cmd_copy_or_move(args, is_move=False)
+    elif args.cmd == "move":
+        out = cmd_copy_or_move(args, is_move=True)
+    elif args.cmd == "trash":
+        out = cmd_trash(args)
+    elif args.cmd == "restore-trash":
+        out = cmd_restore_trash(args)
+    elif args.cmd == "empty-trash":
+        out = cmd_empty_trash()
+    elif args.cmd == "delete-permanent":
+        out = cmd_delete_permanent(args)
+    elif args.cmd == "open":
+        out = cmd_open(args)
+    elif args.cmd == "archive-inspect":
+        out = cmd_archive_inspect(args)
+    else:
+        out = {"ok": False, "error": f"Subcomando desconocido: {args.cmd}"}
+
+    emit(out)
+    sys.exit(0 if out.get("ok") else 1)
+
+
+if __name__ == "__main__":
+    main()

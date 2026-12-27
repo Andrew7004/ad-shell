@@ -1,0 +1,1139 @@
+#!/usr/bin/env python3
+"""Atomic, comment-preserving Umbriel config.toml tool for kj-shell (stdlib only, zero shell)."""
+
+import argparse
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+DEFAULT_CONFIG = Path.home() / ".config" / "umbriel" / "config.toml"
+
+HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+ARRAY_HEADER_RE = re.compile(r"^\s*\[\[([^\[\]]+)\]\]\s*(?:#.*)?$")
+
+
+def resolve_config_path(raw_path: str) -> Path:
+    candidate = Path(raw_path).expanduser() if raw_path else DEFAULT_CONFIG
+    if candidate.exists() or candidate.is_symlink():
+        return candidate.resolve()
+    return candidate
+
+
+def format_toml_value(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return format_toml_float(value)
+    if isinstance(value, str):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    if isinstance(value, list):
+        inner = ", ".join(format_toml_value(v) for v in value)
+        return f"[{inner}]"
+    raise ValueError(f"Unsupported TOML value type: {type(value).__name__}")
+
+
+def format_toml_float(value: float) -> str:
+    # Ensure floats stay floats in TOML (e.g. 0.0, -0.4, 1.0)
+    rounded = round(float(value), 2)
+    s = f"{rounded:.2f}".rstrip("0")
+    if s.endswith("."):
+        s += "0"
+    return s
+
+
+def split_inline_comment(line: str) -> str:
+    in_str = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_str:
+            escaped = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            continue
+        if ch == "#" and not in_str:
+            return "  " + line[idx:].strip()
+    return ""
+
+
+def patch_toml_text(original: str, section_patches: dict) -> str:
+    """Surgically patch [section] keys while preserving all comments and unrelated lines."""
+    lines = original.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+
+    # Build map of section -> (header_idx, end_idx_exclusive)
+    def scan_sections(buf):
+        found = {}
+        cur_sec = None
+        cur_start = 0
+        for i, ln in enumerate(buf):
+            if ARRAY_HEADER_RE.match(ln):
+                if cur_sec is not None:
+                    found[cur_sec] = (cur_start, i)
+                    cur_sec = None
+                continue
+            m = HEADER_RE.match(ln)
+            if m:
+                if cur_sec is not None:
+                    found[cur_sec] = (cur_start, i)
+                cur_sec = m.group(1).strip()
+                cur_start = i
+        if cur_sec is not None:
+            found[cur_sec] = (cur_start, len(buf))
+        return found
+
+    for section, kv in section_patches.items():
+        if not kv:
+            continue
+        sections = scan_sections(lines)
+        if section in sections:
+            start, end = sections[section]
+            remaining = dict(kv)
+            new_body = []
+            for ln in lines[start + 1 : end]:
+                matched_key = None
+                for key in list(remaining.keys()):
+                    if re.match(rf"^\s*{re.escape(key)}\s*=", ln):
+                        matched_key = key
+                        break
+                if matched_key is not None:
+                    val = remaining.pop(matched_key)
+                    if val is None:
+                        continue  # Remove key
+                    comment = split_inline_comment(ln)
+                    val_str = format_toml_float(val) if isinstance(val, float) else format_toml_value(val)
+                    new_body.append(f"{matched_key} = {val_str}{comment}\n")
+                else:
+                    new_body.append(ln)
+
+            if remaining:
+                # Insert new keys right after the last non-blank/non-comment line in this section
+                insert_at = len(new_body)
+                while insert_at > 0 and (new_body[insert_at - 1].strip() == "" or new_body[insert_at - 1].lstrip().startswith("#")):
+                    insert_at -= 1
+                additions = []
+                for key, val in remaining.items():
+                    if val is None:
+                        continue
+                    val_str = format_toml_float(val) if isinstance(val, float) else format_toml_value(val)
+                    additions.append(f"{key} = {val_str}\n")
+                new_body[insert_at:insert_at] = additions
+
+            lines[start + 1 : end] = new_body
+        else:
+            # Create new section block cleanly near [input.keyboard] if input.* else at end
+            block = [f"\n[{section}]\n"]
+            for key, val in kv.items():
+                if val is None:
+                    continue
+                val_str = format_toml_float(val) if isinstance(val, float) else format_toml_value(val)
+                block.append(f"{key} = {val_str}\n")
+            if len(block) == 1:
+                continue
+
+            insert_pos = len(lines)
+            if section.startswith("input.") and "input.keyboard" in sections:
+                kb_start, kb_end = sections["input.keyboard"]
+                insert_pos = kb_end
+                # Walk back past blank lines and the next section's leading comment banner
+                while insert_pos > kb_start + 1 and (
+                    lines[insert_pos - 1].strip() == "" or lines[insert_pos - 1].lstrip().startswith("#")
+                ):
+                    insert_pos -= 1
+                block.append("\n")
+            lines[insert_pos:insert_pos] = block
+
+    return "".join(lines)
+
+
+def validate_with_umbriel(config_path: Path):
+    res = subprocess.run(
+        ["umbriel", "config", "validate", "-c", str(config_path), "--json"],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    out = (res.stdout or "").strip()
+    err = (res.stderr or "").strip()
+    diagnostics = None
+    if out:
+        try:
+            diagnostics = json.loads(out)
+        except Exception:
+            diagnostics = out
+    return res.returncode == 0, diagnostics, err or out
+
+
+def atomic_apply_text(real_path: Path, new_text: str, keep_backup: bool = False, backup_text: str | None = None) -> dict:
+    # 1. Verify valid TOML syntax via stdlib tomllib before touching disk
+    try:
+        tomllib.loads(new_text)
+    except Exception as exc:
+        return {"ok": False, "error": f"Invalid TOML syntax: {exc}", "diagnostics": str(exc)}
+
+    # 2. Write temp file in the exact same directory (preserves atomic os.replace & symlinks)
+    fd, tmp_name = tempfile.mkstemp(prefix=".config.toml.", suffix=".tmp", dir=str(real_path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(new_text)
+            fh.flush()
+            os.fsync(fh.fileno())
+
+        # 3. Mandatory validation via umbriel config validate -c <tmp> --json
+        ok, diag, raw_err = validate_with_umbriel(tmp_path)
+        if not ok:
+            tmp_path.unlink(missing_ok=True)
+            msg = raw_err or "umbriel config validate failed"
+            if isinstance(diag, dict) and diag.get("errors"):
+                first = diag["errors"][0]
+                if isinstance(first, dict):
+                    msg = first.get("message", msg)
+            return {"ok": False, "error": msg, "diagnostics": diag}
+
+        # 4. Backup original (unless --keep-backup preserves the last confirmed-good backup)
+        backup_path = real_path.with_name(real_path.name + ".bak")
+        if backup_text is not None:
+            backup_path.write_text(backup_text, encoding="utf-8")
+        elif real_path.is_file() and not (keep_backup and backup_path.is_file()):
+            shutil.copy2(real_path, backup_path)
+        os.replace(tmp_path, real_path)
+        return {"ok": True, "path": str(real_path), "backup": str(backup_path)}
+    except Exception as exc:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return {"ok": False, "error": str(exc), "diagnostics": None}
+
+
+def detect_touchpad() -> bool:
+    try:
+        txt = Path("/proc/bus/input/devices").read_text(encoding="utf-8", errors="ignore").lower()
+        return any(tok in txt for tok in ("touchpad", "synaptics", "elan", "trackpad", "bcm5974"))
+    except Exception:
+        return False
+
+
+def read_live_keyboard_layout() -> str:
+    try:
+        res = subprocess.run(
+            ["umbriel", "keyboard-layouts"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout:
+            for ln in res.stdout.splitlines():
+                clean = ln.strip()
+                if clean:
+                    if "*" in ln:
+                        return clean.lstrip("* ").strip()
+            for ln in res.stdout.splitlines():
+                if ln.strip():
+                    return ln.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def cmd_read_input(config_path: Path) -> int:
+    data = {}
+    if config_path.is_file():
+        with config_path.open("rb") as fh:
+            data = tomllib.load(fh)
+
+    inp = data.get("input", {}) if isinstance(data.get("input"), dict) else {}
+    kb = inp.get("keyboard", {}) if isinstance(inp.get("keyboard"), dict) else {}
+    ms = inp.get("mouse", {}) if isinstance(inp.get("mouse"), dict) else {}
+    tp = inp.get("touchpad", {}) if isinstance(inp.get("touchpad"), dict) else {}
+
+    raw_layout = str(kb.get("layout", "") or "").strip()
+    layouts = [x.strip() for x in raw_layout.split(",") if x.strip()] if raw_layout else ["us"]
+
+    raw_opts = str(kb.get("options", "") or "").strip()
+    opts_list = [x.strip() for x in raw_opts.split(",") if x.strip()]
+    toggle_opt = ""
+    for opt in opts_list:
+        if opt.startswith("grp:"):
+            toggle_opt = opt
+            break
+
+    payload = {
+        "ok": True,
+        "configPath": str(config_path),
+        "hasTouchpad": detect_touchpad(),
+        "liveLayout": read_live_keyboard_layout(),
+        "keyboard": {
+            "layouts": layouts,
+            "variant": str(kb.get("variant", "") or "").strip(),
+            "options": raw_opts,
+            "toggleOption": toggle_opt,
+            "repeatDelay": int(kb.get("repeat_delay", 600)),
+            "repeatRate": int(kb.get("repeat_rate", 25)),
+            "numlockToggle": bool(kb.get("numlock_toggle", False)),
+        },
+        "mouse": {
+            "sensitivity": float(ms.get("sensitivity", 0.0)),
+            "accelProfile": str(ms.get("accel_profile", "adaptive") or "adaptive").strip(),
+            "naturalScroll": bool(ms.get("natural_scroll", False)),
+            "leftHanded": bool(ms.get("left_handed", False)),
+        },
+        "touchpad": {
+            "enabled": bool(tp.get("enabled", True)),
+            "tap": bool(tp.get("tap", True)),
+            "naturalScroll": bool(tp.get("natural_scroll", False)),
+            "disableWhileTyping": bool(tp.get("disable_while_typing", True)),
+        },
+    }
+    print(json.dumps(payload, ensure_ascii=False))
+    return 0
+
+
+def cmd_apply_input(config_path: Path, raw_json: str) -> int:
+    try:
+        patch = json.loads(raw_json)
+        if not isinstance(patch, dict):
+            raise ValueError("Patch must be a JSON object")
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": f"Invalid JSON payload: {exc}", "diagnostics": None}))
+        return 1
+
+    original = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    existing_data = tomllib.loads(original) if original.strip() else {}
+    existing_kb = existing_data.get("input", {}).get("keyboard", {})
+
+    section_patches = {}
+
+    if "keyboard" in patch and isinstance(patch["keyboard"], dict):
+        kb_in = patch["keyboard"]
+        kb_out = {}
+        if "layouts" in kb_in:
+            if not isinstance(kb_in["layouts"], list) or len(kb_in["layouts"]) == 0:
+                print(json.dumps({"ok": False, "error": "At least one keyboard layout is required", "diagnostics": None}))
+                return 1
+            clean_layouts = []
+            for item in kb_in["layouts"]:
+                code = str(item or "").strip()
+                if not re.match(r"^[a-zA-Z0-9_-]{1,24}$", code):
+                    print(json.dumps({"ok": False, "error": f"Invalid layout code: {code}", "diagnostics": None}))
+                    return 1
+                clean_layouts.append(code)
+            kb_out["layout"] = ",".join(clean_layouts)
+        if "variant" in kb_in:
+            var_val = str(kb_in["variant"] or "").strip()
+            if var_val and not re.match(r"^[a-zA-Z0-9_,-]{1,64}$", var_val):
+                print(json.dumps({"ok": False, "error": f"Invalid keyboard variant: {var_val}", "diagnostics": None}))
+                return 1
+            kb_out["variant"] = var_val
+        if "toggleOption" in kb_in:
+            # Preserve all non-grp:* options already configured by the user
+            prev_opts = [o.strip() for o in str(existing_kb.get("options", "") or "").split(",") if o.strip() and not o.strip().startswith("grp:")]
+            new_toggle = str(kb_in["toggleOption"] or "").strip()
+            if new_toggle:
+                if not re.match(r"^grp:[a-z0-9_]+$", new_toggle):
+                    print(json.dumps({"ok": False, "error": f"Invalid XKB toggle option: {new_toggle}", "diagnostics": None}))
+                    return 1
+                prev_opts.append(new_toggle)
+            kb_out["options"] = ",".join(prev_opts)
+        if "repeatDelay" in kb_in:
+            val = int(kb_in["repeatDelay"])
+            if val < 100 or val > 2000:
+                print(json.dumps({"ok": False, "error": f"repeat_delay out of range (100–2000 ms): {val}", "diagnostics": None}))
+                return 1
+            kb_out["repeat_delay"] = val
+        if "repeatRate" in kb_in:
+            val = int(kb_in["repeatRate"])
+            if val < 5 or val > 120:
+                print(json.dumps({"ok": False, "error": f"repeat_rate out of range (5–120 cps): {val}", "diagnostics": None}))
+                return 1
+            kb_out["repeat_rate"] = val
+        if kb_out:
+            section_patches["input.keyboard"] = kb_out
+
+    if "mouse" in patch and isinstance(patch["mouse"], dict):
+        ms_in = patch["mouse"]
+        ms_out = {}
+        if "sensitivity" in ms_in:
+            val = float(ms_in["sensitivity"])
+            if val < -1.0 or val > 1.0:
+                print(json.dumps({"ok": False, "error": f"sensitivity out of range (-1.0 to 1.0): {val}", "diagnostics": None}))
+                return 1
+            ms_out["sensitivity"] = round(val, 2)
+        if "accelProfile" in ms_in:
+            prof = str(ms_in["accelProfile"] or "").strip()
+            if prof not in ("flat", "adaptive"):
+                print(json.dumps({"ok": False, "error": f"Invalid accel_profile: {prof}", "diagnostics": None}))
+                return 1
+            ms_out["accel_profile"] = prof
+        if "naturalScroll" in ms_in:
+            ms_out["natural_scroll"] = bool(ms_in["naturalScroll"])
+        if "leftHanded" in ms_in:
+            ms_out["left_handed"] = bool(ms_in["leftHanded"])
+        if ms_out:
+            section_patches["input.mouse"] = ms_out
+
+    if "touchpad" in patch and isinstance(patch["touchpad"], dict):
+        tp_in = patch["touchpad"]
+        tp_out = {}
+        if "enabled" in tp_in:
+            tp_out["enabled"] = bool(tp_in["enabled"])
+        if "tap" in tp_in:
+            tp_out["tap"] = bool(tp_in["tap"])
+        if "naturalScroll" in tp_in:
+            tp_out["natural_scroll"] = bool(tp_in["naturalScroll"])
+        if "disableWhileTyping" in tp_in:
+            tp_out["disable_while_typing"] = bool(tp_in["disableWhileTyping"])
+        if tp_out:
+            section_patches["input.touchpad"] = tp_out
+
+    if not section_patches:
+        print(json.dumps({"ok": True, "path": str(config_path), "noop": True}))
+        return 0
+
+    patched_text = patch_toml_text(original, section_patches)
+    result = atomic_apply_text(config_path, patched_text)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result.get("ok") else 1
+
+
+def parse_umbriel_outputs() -> list:
+    """Parse live `umbriel outputs` text into structured connector + mode objects."""
+    try:
+        res = subprocess.run(
+            ["umbriel", "outputs"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if res.returncode != 0 or not res.stdout:
+            return []
+    except Exception:
+        return []
+
+    outputs = []
+    cur = None
+    in_modes = False
+    for raw_ln in res.stdout.splitlines():
+        if not raw_ln.strip():
+            continue
+        if not raw_ln.startswith(" "):
+            name = raw_ln.split()[0].strip()
+            m_desc = re.search(r'"([^"]+)"', raw_ln)
+            cur = {
+                "name": name,
+                "description": m_desc.group(1) if m_desc else name,
+                "scale": 1.0,
+                "transform": "normal",
+                "hdr": "off",
+                "currentMode": "",
+                "modes": [],
+            }
+            outputs.append(cur)
+            in_modes = False
+            continue
+        if cur is None:
+            continue
+        ln = raw_ln.strip()
+        if ln.startswith("Modes:"):
+            in_modes = True
+            continue
+        if in_modes:
+            m = re.match(r"(\d+)x(\d+)\s*@\s*([\d.]+)\s*Hz", ln)
+            if m:
+                res_str = f"{m.group(1)}x{m.group(2)}"
+                hz_raw = m.group(3)
+                hz_int = round(float(hz_raw))
+                mode_str = f"{res_str}@{hz_raw}"
+                is_cur = "(current)" in ln
+                if is_cur:
+                    cur["currentMode"] = mode_str
+                cur["modes"].append({
+                    "mode": mode_str,
+                    "resolution": res_str,
+                    "hz": hz_int,
+                    "hzRaw": hz_raw,
+                    "current": is_cur,
+                })
+        elif ln.startswith("Scale:"):
+            try:
+                cur["scale"] = round(float(ln.split(":", 1)[1].strip()), 2)
+            except Exception:
+                pass
+        elif ln.startswith("Transform:"):
+            cur["transform"] = ln.split(":", 1)[1].strip().lower()
+        elif ln.startswith("HDR:"):
+            cur["hdr"] = ln.split(":", 1)[1].strip().lower()
+    return outputs
+
+
+def cmd_read_display(config_path: Path) -> int:
+    data = {}
+    if config_path.is_file():
+        with config_path.open("rb") as fh:
+            data = tomllib.load(fh)
+
+    cfg_outputs = data.get("output", {}) if isinstance(data.get("output"), dict) else {}
+    live_outputs = parse_umbriel_outputs()
+
+    if not live_outputs:
+        # Fallback to config.toml outputs when compositor is not reachable
+        for name, cfg in cfg_outputs.items():
+            if not isinstance(cfg, dict):
+                continue
+            mode_str = str(cfg.get("mode", "2560x1440@60"))
+            m = re.match(r"(\d+x\d+)@([\d.]+)", mode_str)
+            res_str = m.group(1) if m else "2560x1440"
+            hz_raw = m.group(2) if m else "60"
+            live_outputs.append({
+                "name": name,
+                "description": name,
+                "scale": float(cfg.get("scale", 1.0)),
+                "transform": str(cfg.get("transform", "normal")),
+                "hdr": str(cfg.get("hdr", "off")),
+                "currentMode": mode_str,
+                "modes": [{"mode": mode_str, "resolution": res_str, "hz": round(float(hz_raw)), "hzRaw": hz_raw, "current": True}],
+            })
+
+    merged = []
+    for out in live_outputs:
+        cfg = cfg_outputs.get(out["name"], {}) if isinstance(cfg_outputs.get(out["name"]), dict) else {}
+        # Group modes cleanly by resolution, deduplicating identical rounded Hz
+        res_order = []
+        modes_by_res = {}
+        for m in out["modes"]:
+            r = m["resolution"]
+            if r not in modes_by_res:
+                res_order.append(r)
+                modes_by_res[r] = []
+            if not any(x["hz"] == m["hz"] for x in modes_by_res[r]):
+                modes_by_res[r].append(m)
+        for r in modes_by_res:
+            modes_by_res[r].sort(key=lambda x: x["hz"], reverse=True)
+
+        active_mode = str(cfg.get("mode", "") or out["currentMode"] or (out["modes"][0]["mode"] if out["modes"] else ""))
+        active_res = active_mode.split("@")[0] if "@" in active_mode else (res_order[0] if res_order else "")
+        active_hz = 60
+        if "@" in active_mode:
+            try:
+                active_hz = round(float(active_mode.split("@", 1)[1]))
+            except Exception:
+                pass
+
+        merged.append({
+            "name": out["name"],
+            "description": out["description"],
+            "mode": active_mode,
+            "resolution": active_res,
+            "hz": active_hz,
+            "scale": float(cfg.get("scale", out["scale"])),
+            "transform": str(cfg.get("transform", out["transform"]) or "normal"),
+            "vrr": str(cfg.get("vrr", "disabled") or "disabled"),
+            "hdr": str(cfg.get("hdr", out["hdr"]) or "off"),
+            "sdrWhite": round(float(cfg.get("sdr_white", 203.0))),
+            "resolutions": res_order,
+            "modesByResolution": modes_by_res,
+        })
+
+    print(json.dumps({"ok": True, "outputs": merged}, ensure_ascii=False))
+    return 0
+
+
+def cmd_apply_display(config_path: Path, raw_json: str, keep_backup: bool = False) -> int:
+    try:
+        patch = json.loads(raw_json)
+        if not isinstance(patch, dict):
+            raise ValueError("Payload must be a JSON object")
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": f"Invalid JSON payload: {exc}"}))
+        return 1
+
+    name = str(patch.get("name", "") or "").strip()
+    if not re.match(r"^[a-zA-Z0-9_.-]{1,32}$", name):
+        print(json.dumps({"ok": False, "error": f"Invalid output name: {name}"}))
+        return 1
+
+    out_kv = {}
+    if "mode" in patch:
+        mode = str(patch["mode"] or "").strip()
+        if not re.match(r"^\d+x\d+(@[\d.]+)?$", mode):
+            print(json.dumps({"ok": False, "error": f"Invalid output mode: {mode}"}))
+            return 1
+        out_kv["mode"] = mode
+    if "scale" in patch:
+        sc = round(float(patch["scale"]), 2)
+        if sc < 0.25 or sc > 4.0:
+            print(json.dumps({"ok": False, "error": f"Scale out of range (0.25–4.0): {sc}"}))
+            return 1
+        out_kv["scale"] = sc
+    if "transform" in patch:
+        tr = str(patch["transform"] or "normal").strip()
+        if tr not in ("normal", "90", "180", "270"):
+            print(json.dumps({"ok": False, "error": f"Invalid transform: {tr}"}))
+            return 1
+        out_kv["transform"] = tr
+    if "vrr" in patch:
+        vrr = str(patch["vrr"] or "disabled").strip()
+        if vrr not in ("disabled", "always", "fullscreen", "fullscreen_any"):
+            print(json.dumps({"ok": False, "error": f"Invalid vrr mode: {vrr}"}))
+            return 1
+        out_kv["vrr"] = vrr
+    if "hdr" in patch:
+        hdr = str(patch["hdr"] or "off").strip()
+        if hdr not in ("off", "on", "auto", "fullscreen"):
+            print(json.dumps({"ok": False, "error": f"Invalid hdr mode: {hdr}"}))
+            return 1
+        out_kv["hdr"] = hdr
+    if "sdrWhite" in patch:
+        sw = round(float(patch["sdrWhite"]), 1)
+        if sw < 80.0 or sw > 1000.0:
+            print(json.dumps({"ok": False, "error": f"sdr_white out of range (80–1000): {sw}"}))
+            return 1
+        out_kv["sdr_white"] = sw
+
+    original = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    patched = patch_toml_text(original, {f"output.{name}": out_kv})
+
+    # Ensure the backup explicitly records previous values for every key being modified
+    # (Umbriel does not reset omitted optional keys like transform/scale on live reload)
+    backup_path = config_path.with_name(config_path.name + ".bak")
+    base_bak = backup_path.read_text(encoding="utf-8") if (keep_backup and backup_path.is_file()) else original
+    bak_data = tomllib.loads(base_bak) if base_bak.strip() else {}
+    orig_data = tomllib.loads(original) if original.strip() else {}
+    bak_out = bak_data.get("output", {}).get(name, {}) if isinstance(bak_data.get("output"), dict) else {}
+    orig_out = orig_data.get("output", {}).get(name, {}) if isinstance(orig_data.get("output"), dict) else {}
+
+    missing_keys = [k for k in out_kv if k not in bak_out]
+    explicit_bak_text = None
+    if missing_keys:
+        live_out = None
+        if any(k not in orig_out for k in missing_keys):
+            for o in parse_umbriel_outputs():
+                if o.get("name") == name:
+                    live_out = o
+                    break
+        defaults = {
+            "transform": (live_out.get("transform") if live_out else None) or "normal",
+            "scale": float(live_out.get("scale", 1.0)) if live_out else 1.0,
+            "vrr": "disabled",
+            "hdr": (live_out.get("hdr") if live_out else None) or "off",
+            "sdr_white": 203.0,
+            "mode": (live_out.get("currentMode") if live_out else None) or "",
+        }
+        bak_fill = {}
+        for k in missing_keys:
+            if k in orig_out:
+                bak_fill[k] = orig_out[k]
+            elif defaults.get(k) not in (None, ""):
+                bak_fill[k] = defaults[k]
+        if bak_fill:
+            explicit_bak_text = patch_toml_text(base_bak, {f"output.{name}": bak_fill})
+
+    result = atomic_apply_text(
+        config_path,
+        patched,
+        keep_backup=keep_backup,
+        backup_text=explicit_bak_text,
+    )
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result.get("ok") else 1
+
+
+MODIFIER_ORDER = ("Super", "Ctrl", "Alt", "Shift")
+MODIFIER_ALIASES = {
+    "mod": "Super",
+    "mod4": "Super",
+    "super": "Super",
+    "super_l": "Super",
+    "super_r": "Super",
+    "meta": "Super",
+    "logo": "Super",
+    "win": "Super",
+    "ctrl": "Ctrl",
+    "control": "Ctrl",
+    "control_l": "Ctrl",
+    "control_r": "Ctrl",
+    "alt": "Alt",
+    "mod1": "Alt",
+    "alt_l": "Alt",
+    "alt_r": "Alt",
+    "shift": "Shift",
+    "shift_l": "Shift",
+    "shift_r": "Shift",
+}
+KEY_ALIASES = {
+    "enter": "Return",
+    "return": "Return",
+    "kp_enter": "Return",
+    "esc": "Escape",
+    "escape": "Escape",
+    "space": "Space",
+    "tab": "Tab",
+    "backtab": "Tab",
+    "iso_left_tab": "Tab",
+    "backspace": "BackSpace",
+    "back_space": "BackSpace",
+    "del": "Delete",
+    "delete": "Delete",
+    "print": "Print",
+    "printscreen": "Print",
+    "sys_req": "Print",
+    "caps_lock": "Caps_Lock",
+    "capslock": "Caps_Lock",
+    "left": "Left",
+    "right": "Right",
+    "up": "Up",
+    "down": "Down",
+    "home": "Home",
+    "end": "End",
+    "page_up": "Page_Up",
+    "page_down": "Page_Down",
+    "insert": "Insert",
+    "minus": "Minus",
+    "equal": "Equal",
+    "comma": "Comma",
+    "period": "Period",
+    "slash": "Slash",
+    "backslash": "Backslash",
+    "bracketleft": "BracketLeft",
+    "bracketright": "BracketRight",
+    "semicolon": "Semicolon",
+    "apostrophe": "Apostrophe",
+    "grave": "Grave",
+    "xf86audioraisevolume": "XF86AudioRaiseVolume",
+    "xf86audiolowervolume": "XF86AudioLowerVolume",
+    "xf86audiomute": "XF86AudioMute",
+    "xf86audioplay": "XF86AudioPlay",
+    "xf86audiopause": "XF86AudioPause",
+    "xf86audionext": "XF86AudioNext",
+    "xf86audioprev": "XF86AudioPrev",
+    "xf86monbrightnessup": "XF86MonBrightnessUp",
+    "xf86monbrightnessdown": "XF86MonBrightnessDown",
+}
+XKB_TOGGLE_COMBOS = {
+    "grp:alt_shift_toggle": "Alt+Shift",
+    "grp:win_space_toggle": "Super+Space",
+    "grp:caps_toggle": "Caps_Lock",
+    "grp:ctrl_shift_toggle": "Ctrl+Shift",
+    "grp:alt_space_toggle": "Alt+Space",
+    "grp:ctrl_alt_toggle": "Ctrl+Alt",
+}
+
+
+def canonical_combo(combo_str: str) -> str:
+    raw = str(combo_str or "").strip()
+    if not raw:
+        return ""
+    mods = set()
+    keys = []
+    for part in raw.split("+"):
+        tok = part.strip()
+        if not tok:
+            continue
+        low = tok.lower()
+        if low in MODIFIER_ALIASES:
+            mods.add(MODIFIER_ALIASES[low])
+        elif low in KEY_ALIASES:
+            keys.append(KEY_ALIASES[low])
+        elif re.match(r"^f([1-9]|1[0-9]|2[0-4])$", low):
+            keys.append(low.upper())
+        elif len(tok) == 1:
+            keys.append(tok.upper())
+        else:
+            keys.append(tok)
+    ordered = [m for m in MODIFIER_ORDER if m in mods] + keys
+    return "+".join(ordered)
+
+
+def cmd_read_shortcuts(config_path: Path) -> int:
+    raw_text = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    data = tomllib.loads(raw_text) if raw_text.strip() else {}
+
+    kb_map = data.get("keybinds", {}) if isinstance(data.get("keybinds"), dict) else {}
+    keybinds = []
+    for combo, val in kb_map.items():
+        if isinstance(val, str):
+            keybinds.append({"combo": combo, "action": val, "isTable": False})
+        elif isinstance(val, dict):
+            keybinds.append({
+                "combo": combo,
+                "action": str(val.get("action", "")),
+                "isTable": True,
+            })
+
+    gen = data.get("general", {}) if isinstance(data.get("general"), dict) else {}
+    active_auto = gen.get("autostart", []) if isinstance(gen.get("autostart"), list) else []
+    autostart = [{"cmd": str(c), "enabled": True} for c in active_auto if str(c).strip()]
+
+    # Preserve toggled-off autostart entries saved as `# kj-disabled-autostart: <cmd>`
+    for ln in raw_text.splitlines():
+        m = re.match(r"^\s*#\s*kj-disabled-autostart:\s*(.+)$", ln)
+        if m:
+            cmd = m.group(1).strip()
+            if cmd and not any(x["cmd"] == cmd for x in autostart):
+                autostart.append({"cmd": cmd, "enabled": False})
+
+    inp = data.get("input", {}) if isinstance(data.get("input"), dict) else {}
+    kb_cfg = inp.get("keyboard", {}) if isinstance(inp.get("keyboard"), dict) else {}
+    opts = [o.strip() for o in str(kb_cfg.get("options", "") or "").split(",") if o.strip()]
+    kb_toggle_opt = next((o for o in opts if o.startswith("grp:")), "")
+
+    print(json.dumps({
+        "ok": True,
+        "keybinds": keybinds,
+        "autostart": autostart,
+        "kbToggleOption": kb_toggle_opt,
+    }, ensure_ascii=False))
+    return 0
+
+
+def cmd_apply_keybinds(config_path: Path, raw_json: str) -> int:
+    try:
+        req = json.loads(raw_json)
+        if not isinstance(req, dict):
+            raise ValueError("Payload must be a JSON object")
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": f"Invalid JSON payload: {exc}"}))
+        return 1
+
+    op = str(req.get("op", "upsert"))
+    old_combo = str(req.get("oldCombo", "") or "").strip()
+    new_combo = str(req.get("newCombo", "") or "").strip()
+    action = str(req.get("action", "") or "").strip()
+
+    original = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+
+    if op != "delete":
+        if not new_combo or not action:
+            print(json.dumps({"ok": False, "error": "Both combo and action are required"}))
+            return 1
+        new_canon = canonical_combo(new_combo)
+        old_canon = canonical_combo(old_combo) if old_combo else ""
+        if not new_canon:
+            print(json.dumps({"ok": False, "error": "Invalid keybind combo"}))
+            return 1
+
+        # Hard conflict check against existing [keybinds] and [input.keyboard].options
+        parsed = tomllib.loads(original) if original.strip() else {}
+        existing_kb = parsed.get("keybinds", {}) if isinstance(parsed.get("keybinds"), dict) else {}
+        for ex_combo, ex_val in existing_kb.items():
+            ex_canon = canonical_combo(ex_combo)
+            if ex_canon and ex_canon == new_canon and (not old_canon or ex_canon != old_canon):
+                conflict_action = ex_val if isinstance(ex_val, str) else str(ex_val.get("action", ex_combo))
+                print(json.dumps({
+                    "ok": False,
+                    "error": "conflict",
+                    "conflict_action": conflict_action,
+                    "combo": new_combo,
+                }, ensure_ascii=False))
+                return 1
+
+        inp_cfg = parsed.get("input", {}) if isinstance(parsed.get("input"), dict) else {}
+        kb_cfg = inp_cfg.get("keyboard", {}) if isinstance(inp_cfg.get("keyboard"), dict) else {}
+        xkb_opts = [o.strip() for o in str(kb_cfg.get("options", "") or "").split(",") if o.strip()]
+        for opt in xkb_opts:
+            mapped = XKB_TOGGLE_COMBOS.get(opt, "")
+            if mapped and canonical_combo(mapped) == new_canon:
+                print(json.dumps({
+                    "ok": False,
+                    "error": "conflict",
+                    "conflict_action": f"Cambio de distribución XKB ({opt})",
+                    "combo": new_combo,
+                }, ensure_ascii=False))
+                return 1
+    lines = original.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+
+    # Locate [keybinds] section bounds
+    kb_start = -1
+    kb_end = len(lines)
+    for i, ln in enumerate(lines):
+        if HEADER_RE.match(ln) or ARRAY_HEADER_RE.match(ln):
+            if kb_start != -1:
+                kb_end = i
+                break
+            m = HEADER_RE.match(ln)
+            if m and m.group(1).strip() == "keybinds":
+                kb_start = i
+
+    if kb_start == -1:
+        lines.append("\n[keybinds]\n")
+        kb_start = len(lines) - 1
+        kb_end = len(lines)
+
+    body = lines[kb_start + 1 : kb_end]
+    target_key = old_combo if old_combo else new_combo
+
+    if op == "delete":
+        if not target_key:
+            print(json.dumps({"ok": False, "error": "Missing keybind combo to delete"}))
+            return 1
+        key_pat = re.compile(rf'^\s*"{re.escape(target_key)}"\s*=')
+        new_body = [ln for ln in body if not key_pat.match(ln)]
+        lines[kb_start + 1 : kb_end] = new_body
+    else:
+        if not new_combo or not action:
+            print(json.dumps({"ok": False, "error": "Both combo and action are required"}))
+            return 1
+        esc_combo = new_combo.replace("\\", "\\\\").replace('"', '\\"')
+        esc_action = action.replace("\\", "\\\\").replace('"', '\\"')
+        old_pat = re.compile(rf'^\s*"{re.escape(target_key)}"\s*=') if target_key else None
+        replaced = False
+        new_body = []
+        for ln in body:
+            if old_pat and old_pat.match(ln) and not replaced:
+                # Preserve inline table flags (e.g. repeat = false) when editing existing table keybind
+                if "{" in ln and "action" in ln:
+                    updated_rhs = re.sub(
+                        r'action\s*=\s*"(?:[^"\\]|\\.)*"',
+                        f'action = "{esc_action}"',
+                        ln.split("=", 1)[1],
+                        count=1,
+                    )
+                    new_body.append(f'"{esc_combo}" ={updated_rhs}')
+                else:
+                    comment = split_inline_comment(ln)
+                    new_body.append(f'"{esc_combo}" = "{esc_action}"{comment}\n')
+                replaced = True
+            else:
+                new_body.append(ln)
+        if not replaced:
+            insert_at = len(new_body)
+            while insert_at > 0 and (new_body[insert_at - 1].strip() == "" or new_body[insert_at - 1].lstrip().startswith("#")):
+                insert_at -= 1
+            new_body.insert(insert_at, f'"{esc_combo}" = "{esc_action}"\n')
+        lines[kb_start + 1 : kb_end] = new_body
+
+    result = atomic_apply_text(config_path, "".join(lines))
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result.get("ok") else 1
+
+
+def cmd_apply_autostart(config_path: Path, raw_json: str) -> int:
+    try:
+        req = json.loads(raw_json)
+        items = req.get("items", []) if isinstance(req, dict) else []
+        if not isinstance(items, list):
+            raise ValueError("items must be a list")
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": f"Invalid JSON payload: {exc}"}))
+        return 1
+
+    enabled_cmds = []
+    disabled_cmds = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        cmd = str(it.get("cmd", "") or "").strip()
+        if not cmd:
+            continue
+        if it.get("enabled", True):
+            enabled_cmds.append(cmd)
+        else:
+            disabled_cmds.append(cmd)
+
+    original = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    # Strip previous `# kj-disabled-autostart:` markers before patching
+    cleaned_lines = [
+        ln for ln in original.splitlines(keepends=True)
+        if not re.match(r"^\s*#\s*kj-disabled-autostart:", ln)
+    ]
+    patched = patch_toml_text("".join(cleaned_lines), {"general": {"autostart": enabled_cmds}})
+
+    if disabled_cmds:
+        p_lines = patched.splitlines(keepends=True)
+        for idx, ln in enumerate(p_lines):
+            if re.match(r"^\s*autostart\s*=", ln):
+                markers = [f"# kj-disabled-autostart: {c}\n" for c in disabled_cmds]
+                p_lines[idx + 1 : idx + 1] = markers
+                break
+        patched = "".join(p_lines)
+
+    result = atomic_apply_text(config_path, patched)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result.get("ok") else 1
+
+
+def cmd_validate(config_path: Path) -> int:
+    ok, diag, err = validate_with_umbriel(config_path)
+    print(json.dumps({"ok": ok, "path": str(config_path), "error": "" if ok else err, "diagnostics": diag}, ensure_ascii=False))
+    return 0 if ok else 1
+
+
+def cmd_restore_backup(config_path: Path) -> int:
+    backup_path = config_path.with_name(config_path.name + ".bak")
+    if not backup_path.is_file():
+        print(json.dumps({"ok": False, "error": f"Backup not found: {backup_path}"}))
+        return 1
+    bak_text = backup_path.read_text(encoding="utf-8")
+    result = atomic_apply_text(config_path, bak_text)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result.get("ok") else 1
+
+
+def _wait_for_inhibit_stop(timeout_sec: int) -> None:
+    deadline = max(1, min(60, int(timeout_sec)))
+    try:
+        rlist, _, _ = select.select([sys.stdin], [], [], deadline)
+        if rlist:
+            sys.stdin.readline()
+    except (KeyboardInterrupt, SystemExit, ValueError, OSError):
+        pass
+
+
+def cmd_inhibit_keybinds(config_path: Path, timeout_sec: int = 20) -> int:
+    def _handle_sig(_signum, _frame):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, _handle_sig)
+    signal.signal(signal.SIGINT, _handle_sig)
+
+    # Priority 1: Native Umbriel empty submap layer (instant, zero config.toml rewrite, zero hot-reload)
+    try:
+        enter = subprocess.run(
+            ["umbriel", "msg", "submap", "kj_record"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if enter.returncode == 0:
+            try:
+                print(json.dumps({"ok": True, "ready": True, "mode": "submap"}), flush=True)
+                _wait_for_inhibit_stop(timeout_sec)
+            finally:
+                subprocess.run(
+                    ["umbriel", "msg", "submap", "reset"],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                    check=False,
+                )
+            return 0
+    except Exception:
+        pass
+
+    # Priority 2 fallback: Crash-safe temporary pause of [keybinds] in config.toml
+    if not config_path.is_file():
+        print(json.dumps({"ok": False, "error": f"Config not found: {config_path}"}), flush=True)
+        return 1
+
+    original = config_path.read_text(encoding="utf-8")
+    lines = original.splitlines(keepends=True)
+    kb_start = -1
+    kb_end = len(lines)
+    for i, ln in enumerate(lines):
+        if HEADER_RE.match(ln) or ARRAY_HEADER_RE.match(ln):
+            if kb_start != -1:
+                kb_end = i
+                break
+            m = HEADER_RE.match(ln)
+            if m and m.group(1).strip() == "keybinds":
+                kb_start = i
+
+    if kb_start == -1:
+        print(json.dumps({"ok": True, "ready": True, "mode": "noop"}), flush=True)
+        _wait_for_inhibit_stop(timeout_sec)
+        return 0
+
+    paused_lines = lines[: kb_start + 1] + ["\n"] + lines[kb_end:]
+    paused_text = "".join(paused_lines)
+    res = atomic_apply_text(config_path, paused_text)
+    if not res.get("ok"):
+        print(json.dumps(res, ensure_ascii=False), flush=True)
+        return 1
+
+    try:
+        print(json.dumps({"ok": True, "ready": True, "mode": "toml"}), flush=True)
+        _wait_for_inhibit_stop(timeout_sec)
+    finally:
+        atomic_apply_text(config_path, original, keep_backup=True)
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="kj-shell atomic Umbriel config tool")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_ri = sub.add_parser("read-input")
+    p_ri.add_argument("--config", default="")
+
+    p_ai = sub.add_parser("apply-input")
+    p_ai.add_argument("--config", default="")
+    p_ai.add_argument("--json", required=True, dest="payload")
+
+    p_rd = sub.add_parser("read-display")
+    p_rd.add_argument("--config", default="")
+
+    p_ad = sub.add_parser("apply-display")
+    p_ad.add_argument("--config", default="")
+    p_ad.add_argument("--json", required=True, dest="payload")
+    p_ad.add_argument("--keep-backup", action="store_true", dest="keep_backup")
+
+    p_rs = sub.add_parser("read-shortcuts")
+    p_rs.add_argument("--config", default="")
+
+    p_ak = sub.add_parser("apply-keybinds")
+    p_ak.add_argument("--config", default="")
+    p_ak.add_argument("--json", required=True, dest="payload")
+
+    p_aa = sub.add_parser("apply-autostart")
+    p_aa.add_argument("--config", default="")
+    p_aa.add_argument("--json", required=True, dest="payload")
+
+    p_val = sub.add_parser("validate")
+    p_val.add_argument("--config", default="")
+
+    p_res = sub.add_parser("restore-backup")
+    p_res.add_argument("--config", default="")
+
+    p_inh = sub.add_parser("inhibit-keybinds")
+    p_inh.add_argument("--config", default="")
+    p_inh.add_argument("--timeout", type=int, default=20)
+
+    args = parser.parse_args()
+    real_cfg = resolve_config_path(args.config)
+
+    if args.cmd == "read-input":
+        sys.exit(cmd_read_input(real_cfg))
+    elif args.cmd == "apply-input":
+        sys.exit(cmd_apply_input(real_cfg, args.payload))
+    elif args.cmd == "read-display":
+        sys.exit(cmd_read_display(real_cfg))
+    elif args.cmd == "apply-display":
+        sys.exit(cmd_apply_display(real_cfg, args.payload, keep_backup=args.keep_backup))
+    elif args.cmd == "read-shortcuts":
+        sys.exit(cmd_read_shortcuts(real_cfg))
+    elif args.cmd == "apply-keybinds":
+        sys.exit(cmd_apply_keybinds(real_cfg, args.payload))
+    elif args.cmd == "apply-autostart":
+        sys.exit(cmd_apply_autostart(real_cfg, args.payload))
+    elif args.cmd == "validate":
+        sys.exit(cmd_validate(real_cfg))
+    elif args.cmd == "restore-backup":
+        sys.exit(cmd_restore_backup(real_cfg))
+    elif args.cmd == "inhibit-keybinds":
+        sys.exit(cmd_inhibit_keybinds(real_cfg, timeout_sec=args.timeout))
+
+
+if __name__ == "__main__":
+    main()

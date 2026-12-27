@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Safe, shell-free helper called by CaptureService.qml via explicit positional arguments.
+# Usage: kj-capture-copy <src_png> <do_copy:0|1> <dest_png_or_empty> [x y w h]
+set -euo pipefail
+
+if [[ $# -lt 3 ]]; then
+    exit 2
+fi
+
+SRC="$1"
+DO_COPY="$2"
+DEST="$3"
+
+TMP_ROOT="${XDG_RUNTIME_DIR:-/tmp}"
+
+# Strict path validation: source must be a kj-shell temporary capture PNG inside TMP_ROOT
+if [[ "$SRC" != "${TMP_ROOT}/kj-capture-"*.png ]] || [[ "$SRC" == *".."* ]] || [[ ! -f "$SRC" ]] || [[ -L "$SRC" ]]; then
+    exit 3
+fi
+
+WORK="$SRC"
+CROPPED=""
+
+cleanup() {
+    if [[ -n "$CROPPED" ]] && [[ -f "$CROPPED" ]]; then
+        rm -f -- "$CROPPED"
+    fi
+    if [[ -f "$SRC" ]]; then
+        rm -f -- "$SRC"
+    fi
+}
+trap cleanup EXIT
+
+if [[ $# -eq 7 ]]; then
+    X="$4"
+    Y="$5"
+    W="$6"
+    H="$7"
+    for n in "$X" "$Y" "$W" "$H"; do
+        if [[ ! "$n" =~ ^[0-9]+$ ]]; then
+            exit 4
+        fi
+    done
+    if [[ "$W" -lt 8 ]] || [[ "$H" -lt 8 ]]; then
+        exit 5
+    fi
+
+    CROPPED="$(mktemp "${TMP_ROOT}/kj-capture-crop-XXXXXX.png")"
+    if command -v magick >/dev/null 2>&1; then
+        magick "$SRC" -crop "${W}x${H}+${X}+${Y}" +repage "$CROPPED"
+    elif command -v ffmpeg >/dev/null 2>&1; then
+        ffmpeg -y -v error -i "$SRC" -vf "crop=${W}:${H}:${X}:${Y}" -frames:v 1 "$CROPPED"
+    else
+        exit 6
+    fi
+    WORK="$CROPPED"
+fi
+
+if [[ "$DO_COPY" == "1" ]]; then
+    if ! command -v wl-copy >/dev/null 2>&1; then
+        exit 7
+    fi
+    wl-copy --type image/png < "$WORK"
+fi
+
+if [[ -n "$DEST" ]]; then
+    mkdir -p -- "$(dirname -- "$DEST")"
+    cp -- "$WORK" "$DEST"
+fi

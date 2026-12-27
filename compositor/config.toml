@@ -1,0 +1,261 @@
+# Umbriel compositor configuration for kj-shell
+# Validate changes with: umbriel config validate -c umbriel/config.toml
+
+# ==============================================================================
+# General
+# ==============================================================================
+[general]
+autostart = [
+    "dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP",
+    "qs -c kj-shell"
+]
+
+# ==============================================================================
+# Outputs (auto-detected by Umbriel; configure via Settings -> Display)
+# ==============================================================================
+
+# ==============================================================================
+# Input
+# ==============================================================================
+[input.keyboard]
+numlock_toggle = true
+layout = "es"
+variant = "deadtilde"
+
+[input.mouse]
+sensitivity = 0.0
+accel_profile = "adaptive"
+natural_scroll = false
+left_handed = false
+
+
+# ==============================================================================
+# Appearance & Colors (light mode defaults; border colors synced live via IPC)
+# ==============================================================================
+[appearance]
+border_width = 1
+outer_border_width = 0
+corner_radius = 12
+
+[appearance.title_bar]
+mode = "negotiated"
+buttons = ["minimize", "maximize", "close"]
+height = 28
+font = "IBM Plex Sans Medium 9.5"
+title_align = "left"
+button_position = "right"
+button_background = true
+button_glyph = "always"
+button_size = 20
+button_glyph_size = 9
+button_glyph_stroke = 1.4
+button_corner_radius = 6
+button_gap = 4
+button_padding = 6
+
+[appearance.shadow]
+enabled = false
+
+[appearance.blur]
+enabled = true
+radius = 6
+passes = 3
+noise = 0.015
+contrast = 0.94
+brightness = 0.96
+saturation = 0.96
+
+[animation.windows_minimize]
+enabled = true
+scale = 0.25
+
+[colors.border]
+focused = "#c4c4c4ff"
+unfocused = "#dcdcdcff"
+
+[colors.title_bar]
+background = "#ffffffff"
+background_unfocused = "#e8e8e8ff"
+text = "#161616ff"
+text_unfocused = "#595959ff"
+minimize = "#efefefff"
+maximize = "#efefefff"
+close = "#efefefff"
+minimize_glyph = "#595959ff"
+minimize_glyph_hover = "#161616ff"
+maximize_glyph = "#595959ff"
+maximize_glyph_hover = "#161616ff"
+close_glyph = "#595959ff"
+close_glyph_hover = "#dc4538ff"
+
+# ==============================================================================
+# Layout (100% Pure Floating / Stacking)
+# ==============================================================================
+[layout]
+mode = "stacking"
+gap = 10
+client_maximize = "column"
+
+[layout.struts]
+top = 0
+bottom = 2
+left = 2
+right = 2
+
+[layout.stacking]
+drop_zones = false
+
+# ==============================================================================
+# Hot Corners
+# ==============================================================================
+[hot_corners.top_left]
+enabled = true
+delay_ms = 500
+action = "overview-open"
+
+# ==============================================================================
+# Keybinds
+# ==============================================================================
+[keybinds]
+
+# Applications and session
+"Mod+Return" = { action = "spawn kitty", repeat = false }
+"Mod+D" = { action = "spawn qs ipc -c kj-shell call launcher toggle", repeat = false }
+"Mod+E" = { action = "spawn qs ipc -c kj-shell call files toggle", repeat = false }
+"Mod+Shift+S" = { action = "spawn qs ipc -c kj-shell call capture toggle", repeat = false }
+"Mod+Shift+R" = { action = "spawn qs ipc -c kj-shell call recorder toggle", repeat = false }
+"Print" = { action = "spawn qs ipc -c kj-shell call capture toggle", repeat = false }
+"Mod+Alt+L" = { action = "spawn qs ipc -c kj-shell call lock lock", repeat = false }
+"Mod+Q" = { action = "window-close", repeat = false }
+"Mod+Escape" = "session-quit"
+"Mod+Shift+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true, repeat = false }
+
+# Audio (Pipewire via Quickshell IPC + OSD)
+"XF86AudioRaiseVolume" = { action = "spawn qs ipc -c kj-shell call audio up", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn qs ipc -c kj-shell call audio down", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn qs ipc -c kj-shell call audio mute", allow_when_locked = true, repeat = false }
+
+# Window switching (Alt+Tab MRU Ceramic Switcher)
+"Alt+Tab" = { action = "spawn qs ipc -c kj-shell call switcher next", repeat = false }
+"Alt+Shift+Tab" = { action = "spawn qs ipc -c kj-shell call switcher prev", repeat = false }
+
+# Floating window controls
+"Mod+Up" = { action = "window-toggle-maximize", repeat = false }
+"Mod+Shift+Down" = { action = "window-minimize", repeat = false }
+"Mod+Shift+D" = { action = "workspace-toggle-show-desktop", repeat = false }
+"Mod+C" = { action = "window-center", repeat = false }
+"Mod+P" = { action = "window-toggle-pinned", repeat = false }
+"Mod+M" = { action = "window-toggle-maximize-to-edges", repeat = false }
+"Mod+F" = { action = "window-toggle-fullscreen", repeat = false }
+"Mod+Alt+F" = { action = "window-toggle-windowed-fullscreen", repeat = false }
+"Mod+WheelUp" = "workspace-previous"
+"Mod+WheelDown" = "workspace-next"
+"Mod+Ctrl+WheelUp" = "zoom-in"
+"Mod+Ctrl+WheelDown" = "zoom-out"
+"Mod+O" = { action = "overview-toggle", repeat = false }
+
+# Workspaces
+"Mod+1" = "workspace-switch --index 1"
+"Mod+2" = "workspace-switch --index 2"
+"Mod+3" = "workspace-switch --index 3"
+"Mod+4" = "workspace-switch --index 4"
+"Mod+5" = "workspace-switch --index 5"
+"Mod+6" = "workspace-switch --index 6"
+"Mod+7" = "workspace-switch --index 7"
+"Mod+8" = "workspace-switch --index 8"
+"Mod+9" = "workspace-switch --index 9"
+"Mod+Shift+1" = "window-move-to-workspace --index 1"
+"Mod+Shift+2" = "window-move-to-workspace --index 2"
+"Mod+Shift+3" = "window-move-to-workspace --index 3"
+"Mod+Shift+4" = "window-move-to-workspace --index 4"
+"Mod+Shift+5" = "window-move-to-workspace --index 5"
+"Mod+Shift+6" = "window-move-to-workspace --index 6"
+"Mod+Shift+7" = "window-move-to-workspace --index 7"
+"Mod+Shift+8" = "window-move-to-workspace --index 8"
+"Mod+Shift+9" = "window-move-to-workspace --index 9"
+
+# Scratchpad
+"Mod+Shift+Space" = { action = "window-move-to-scratchpad", repeat = false }
+"Mod+Space" = "scratchpad-toggle"
+"Mod+Ctrl+Space" = { action = "window-restore-from-scratchpad", repeat = false }
+"Mod+Tab" = "scratchpad-focus-next"
+
+# ==============================================================================
+# Window Rules
+# ==============================================================================
+# Consistent centered default size for normal application windows (dialogs & specific rules below keep their own geometry)
+[[window_rule]]
+match.is_dialog = false
+default_floating_size = { width = 0.38, height = 0.44 }
+default_position = { x = 0, y = 0, anchor = "center" }
+
+[[window_rule]]
+match.app_id = "^dev.noctalia.UmbrielSharePicker$"
+default_floating = true
+default_floating_size_px = { width = 800, height = 600 }
+
+[[window_rule]]
+match.app_id = "^dev.noctalia.UmbrielShortcuts$"
+default_floating = true
+default_floating_size_px = { width = 940, height = 640 }
+
+[[window_rule]]
+match.title = "^(Picture-in-Picture|Picture in picture)$"
+default_floating = true
+default_maximize = false
+default_position = { x = 20, y = 20, anchor = "bottom_right" }
+
+[[window_rule]]
+match.title = "^notificationtoasts_.+_desktop"
+default_position = { x = 0, y = 0, anchor = "bottom_right" }
+default_focused = false
+default_pinned = true
+
+[[window_rule]]
+match.is_fullscreen = true
+corner_radius = 0
+
+[[window_rule]]
+match.app_id = "^org\\.quickshell$"
+match.title = "^Configuración$"
+default_floating = true
+default_floating_size_px = { width = 840, height = 600 }
+default_position = { x = 0, y = 0, anchor = "center" }
+border_width = 0
+outer_border_width = 0
+corner_radius = 14
+title_bar = "off"
+shadow = false
+blur = false
+focus_on_activate = true
+
+[[window_rule]]
+match.app_id = "^org\\.quickshell$"
+match.title = "^Archivos$"
+default_floating = true
+default_floating_size_px = { width = 920, height = 600 }
+default_position = { x = 0, y = 0, anchor = "center" }
+border_width = 0
+outer_border_width = 0
+corner_radius = 14
+title_bar = "off"
+shadow = false
+blur = false
+focus_on_activate = true
+
+# ==============================================================================
+# Layer Rules (UI-only alpha-masked ceramic frost blur)
+# ==============================================================================
+[[layer_rule]]
+match.namespace = "^kj-bar$"
+blur = false
+
+[[layer_rule]]
+match.namespace = "^kj-backdrop$"
+blur = false
+
+[[layer_rule]]
+match.namespace = "^kj-(launcher|popover|osd|notifications|auth|switcher)$"
+blur = true
+blur_ignore_alpha = 0.4
+blur_optimized = false

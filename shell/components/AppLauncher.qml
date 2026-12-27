@@ -1,0 +1,378 @@
+import QtQuick
+import QtQuick.Controls
+import Quickshell
+import Quickshell.Wayland
+import "../theme"
+import "../i18n"
+import "../services"
+import "ui"
+
+Loader {
+    id: launcherLoader
+    readonly property bool isOpen: LauncherService.open
+    property bool closing: false
+
+    active: isOpen || closing
+    sourceComponent: launcherWindowComponent
+
+    onIsOpenChanged: {
+        if (isOpen) {
+            closing = false;
+            if (item && item.playEnter) {
+                item.playEnter();
+            }
+        } else if (item && item.playExit) {
+            closing = true;
+            item.playExit();
+        }
+    }
+
+    Component {
+        id: launcherWindowComponent
+
+        PanelWindow {
+            id: overlayWindow
+
+            function playEnter() {
+                exitAnim.stop();
+                enterAnim.restart();
+                searchInput.forceActiveFocus();
+            }
+            function playExit() {
+                enterAnim.stop();
+                exitAnim.restart();
+            }
+
+            readonly property var filteredEntries: LauncherService.filterEntries(
+                searchInput.text,
+                LauncherService.applications
+            )
+
+            onFilteredEntriesChanged: {
+                appList.currentIndex = filteredEntries.length > 0 ? 0 : -1;
+            }
+
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
+
+            exclusionMode: ExclusionMode.Ignore
+            color: "transparent"
+
+            WlrLayershell.namespace: "kj-launcher"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+
+            Component.onCompleted: {
+                playEnter();
+            }
+
+            // Click outside to dismiss
+            MouseArea {
+                anchors.fill: parent
+                onClicked: LauncherService.hide()
+            }
+
+            SurfaceCard {
+                id: panel
+                width: Theme.launcherWidth
+                height: contentColumn.implicitHeight
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                anchors.topMargin: Theme.barTopMargin + Theme.barHeight + Theme.space4
+
+                property real animY: -8
+                transformOrigin: Item.Top
+                transform: Translate { y: panel.animY }
+                scale: 0.96
+                opacity: Theme.animBlurOpacityFloor
+
+                ParallelAnimation {
+                    id: enterAnim
+                    NumberAnimation {
+                        target: panel; property: "scale"
+                        from: 0.96; to: 1.0; duration: Theme.animPopoverIn
+                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
+                    }
+                    NumberAnimation {
+                        target: panel; property: "animY"
+                        from: -8; to: 0; duration: Theme.animPopoverIn
+                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
+                    }
+                    NumberAnimation {
+                        target: panel; property: "opacity"
+                        from: Theme.animBlurOpacityFloor; to: 1.0; duration: Theme.animOpacityIn
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                ParallelAnimation {
+                    id: exitAnim
+                    onFinished: launcherLoader.closing = false
+                    NumberAnimation {
+                        target: panel; property: "scale"
+                        to: 0.97; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: panel; property: "animY"
+                        to: -5; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: panel; property: "opacity"
+                        to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                }
+
+                // Prevent clicks inside the panel from dismissing the overlay
+                MouseArea {
+                    anchors.fill: parent
+                }
+
+                Column {
+                    id: contentColumn
+                    width: parent.width
+
+                    // Search field (no decorative badges or kbd pills)
+                    Item {
+                        width: parent.width
+                        height: 44
+
+                        Icon {
+                            id: searchIcon
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.space4
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "search"
+                            size: 16
+                            color: searchInput.activeFocus ? Theme.accent : Theme.textMuted
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: searchInput.activeFocus ? 1.5 : 1
+                            color: searchInput.activeFocus ? Theme.accent : Theme.borderHairline
+                        }
+
+                        UiText {
+                            anchors.left: searchIcon.right
+                            anchors.leftMargin: Theme.space3
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.space4
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "title"
+                            font.weight: Font.Normal
+                            text: Strings.launcherSearchPlaceholder
+                            color: Theme.textMuted
+                            visible: searchInput.text.length === 0
+                        }
+
+                        TextInput {
+                            id: searchInput
+                            anchors.left: searchIcon.right
+                            anchors.leftMargin: Theme.space3
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.space4
+                            anchors.verticalCenter: parent.verticalCenter
+                            renderType: Text.NativeRendering
+                            color: Theme.textPrimary
+                            selectionColor: Theme.surfaceHover
+                            selectedTextColor: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeMd
+                            clip: true
+
+                            Keys.onEscapePressed: LauncherService.hide()
+
+                            Keys.onDownPressed: {
+                                if (overlayWindow.filteredEntries.length > 0) {
+                                    appList.currentIndex = Math.min(
+                                        appList.currentIndex + 1,
+                                        overlayWindow.filteredEntries.length - 1
+                                    );
+                                }
+                            }
+
+                            Keys.onUpPressed: {
+                                if (overlayWindow.filteredEntries.length > 0) {
+                                    appList.currentIndex = Math.max(appList.currentIndex - 1, 0);
+                                }
+                            }
+
+                            Keys.onReturnPressed: {
+                                if (appList.currentIndex >= 0 && appList.currentIndex < overlayWindow.filteredEntries.length) {
+                                    LauncherService.launch(overlayWindow.filteredEntries[appList.currentIndex]);
+                                }
+                            }
+
+                            Keys.onEnterPressed: {
+                                if (appList.currentIndex >= 0 && appList.currentIndex < overlayWindow.filteredEntries.length) {
+                                    LauncherService.launch(overlayWindow.filteredEntries[appList.currentIndex]);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: Theme.borderWidth
+                            color: Theme.borderSubtle
+                        }
+                    }
+
+                    // Application list (no outer icon boxes, no footer)
+                    Item {
+                        width: parent.width
+                        height: overlayWindow.filteredEntries.length > 0
+                            ? Math.min(appList.contentHeight, Theme.launcherMaxListHeight) + Theme.space3
+                            : 56
+
+                        ListView {
+                            id: appList
+                            anchors.fill: parent
+                            anchors.margins: 6
+                            visible: overlayWindow.filteredEntries.length > 0
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            spacing: 2
+                            model: overlayWindow.filteredEntries
+                            currentIndex: overlayWindow.filteredEntries.length > 0 ? 0 : -1
+
+                            readonly property bool scrollable: contentHeight > height + 2
+
+                            ScrollBar.vertical: ScrollBar {
+                                policy: appList.scrollable ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                width: 6
+                                background: Item {}
+                                contentItem: Rectangle {
+                                    implicitWidth: 4
+                                    radius: 2
+                                    color: Theme.textMuted
+                                    opacity: 0.42
+                                }
+                            }
+
+                            delegate: Rectangle {
+                                id: rowItem
+                                required property var modelData
+                                required property int index
+
+                                readonly property bool isSelected: index === appList.currentIndex
+                                readonly property string resolvedIcon: (modelData && modelData.icon)
+                                    ? Quickshell.iconPath(modelData.icon, true)
+                                    : ""
+
+                                width: appList.width - (appList.scrollable ? 8 : 0)
+                                height: 44
+                                radius: Theme.radiusControl
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: rowItem.isSelected || rowMouseArea.containsMouse
+                                    pressed: rowMouseArea.pressed
+                                }
+
+                                // 2px geometric left selection indicator
+                                Rectangle {
+                                    visible: rowItem.isSelected
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    anchors.topMargin: 10
+                                    anchors.bottomMargin: 10
+                                    width: 2
+                                    radius: 1
+                                    color: Theme.surfaceActive
+                                }
+
+                                // Real .desktop icon (20px) with Lucide fallback
+                                Item {
+                                    id: iconSlot
+                                    width: 20
+                                    height: 20
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Theme.space3
+                                    anchors.verticalCenter: parent.verticalCenter
+
+                                    Image {
+                                        id: desktopIcon
+                                        anchors.fill: parent
+                                        visible: rowItem.resolvedIcon.length > 0 && status === Image.Ready
+                                        source: rowItem.resolvedIcon
+                                        sourceSize: Qt.size(
+                                            Math.round(20 * (Screen.devicePixelRatio || 1)),
+                                            Math.round(20 * (Screen.devicePixelRatio || 1))
+                                        )
+                                        fillMode: Image.PreserveAspectFit
+                                        smooth: true
+                                        mipmap: true
+                                    }
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        visible: !desktopIcon.visible
+                                        name: "layout-grid"
+                                        size: 20
+                                        color: Theme.textSecondary
+                                    }
+                                }
+
+                                Column {
+                                    anchors.left: iconSlot.right
+                                    anchors.leftMargin: Theme.space3
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.space3
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 1
+
+                                    UiText {
+                                        width: parent.width
+                                        role: "body"
+                                        text: rowItem.modelData ? rowItem.modelData.name : ""
+                                        color: Theme.textPrimary
+                                        font.weight: rowItem.isSelected ? Font.DemiBold : Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    UiText {
+                                        width: parent.width
+                                        visible: Boolean(rowItem.modelData && rowItem.modelData.genericName)
+                                        role: "caption"
+                                        text: (rowItem.modelData && rowItem.modelData.genericName)
+                                            ? rowItem.modelData.genericName
+                                            : ""
+                                        color: Theme.textMuted
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: rowMouseArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onEntered: appList.currentIndex = rowItem.index
+                                    onClicked: LauncherService.launch(rowItem.modelData)
+                                }
+                            }
+                        }
+
+                        // Empty state
+                        UiText {
+                            anchors.centerIn: parent
+                            visible: overlayWindow.filteredEntries.length === 0
+                            role: "body"
+                            text: Strings.launcherEmpty
+                            color: Theme.textMuted
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,29 @@
+# Minimal locked-down Umbriel configuration for the greetd login screen
+# Validate with: umbriel config validate -c compositor/greeter.toml
+
+[general]
+autostart = ["qs -p /usr/local/share/kj-shell/shell/greeter.qml"]
+show_cheatsheet = false
+xwayland = false
+
+# Outputs are auto-detected dynamically by Umbriel
+
+[colors]
+# Match Theme.gray100 (#F7F7F7) so there is no flash before Quickshell renders
+backdrop = "#F7F7F7FF"
+
+[input.keyboard]
+numlock_toggle = true
+
+[hot_corners.top_left]
+enabled = false
+
+# Empty keybinds table disables all session/application shortcuts during login
+[keybinds]
+
+# UI-only alpha-masked blur on greeter clock island and auth card (backdrop stays sharp)
+[[layer_rule]]
+match.namespace = "^kj-auth$"
+blur = true
+blur_ignore_alpha = 0.4
+blur_optimized = true

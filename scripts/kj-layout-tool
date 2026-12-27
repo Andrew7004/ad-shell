@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Atomic Umbriel pure-floating window control tool for kj-shell.
+
+Zero shell invocations (shell=False exclusively). Session window geometry state
+is persisted atomically in $XDG_RUNTIME_DIR/kj-layout-state.json.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+TOP_RESERVED_PX = 48  # TopBar top margin (8) + bar height (40)
+
+
+def state_path() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return Path(runtime) / "kj-layout-state.json"
+
+
+def load_state() -> dict:
+    p = state_path()
+    if p.is_file():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("workspaces", {})
+                return data
+        except Exception:
+            pass
+    return {"workspaces": {}}
+
+
+def save_state(state: dict) -> None:
+    p = state_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.parent / f"{p.name}.tmp.{os.getpid()}"
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def umbriel_msg(*args: str) -> bool:
+    try:
+        res = subprocess.run(
+            ["umbriel", "msg", *[str(a) for a in args]],
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            check=False,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def fetch_snapshot() -> tuple[list[dict], list[dict]]:
+    windows: list[dict] = []
+    workspaces: list[dict] = []
+    got_win = False
+    got_ws = False
+    proc = subprocess.Popen(
+        ["umbriel", "subscribe", "workspaces,windows"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                payload = json.loads(line)
+            except Exception:
+                continue
+            ev = payload.get("event")
+            data = payload.get("data")
+            if ev == "windows" and isinstance(data, list):
+                windows = data
+                got_win = True
+            elif ev == "workspaces" and isinstance(data, list):
+                workspaces = data
+                got_ws = True
+            if got_win and got_ws:
+                break
+    finally:
+        try:
+            proc.terminate()
+            proc.wait(timeout=1.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+    return workspaces, windows
+
+
+def active_workspace(workspaces: list[dict]) -> dict | None:
+    for ws in workspaces:
+        if ws.get("focused"):
+            return ws
+    for ws in workspaces:
+        if ws.get("active"):
+            return ws
+    return workspaces[0] if workspaces else None
+
+
+def restore_single_window(wid: str, windows: list[dict]) -> bool:
+    win = next((w for w in windows if w.get("id") == wid), None)
+    if not win:
+        return False
+    if win.get("minimized"):
+        umbriel_msg("window-focus", wid)
+        time.sleep(0.03)
+        _, check_wins = fetch_snapshot()
+        refreshed = next((w for w in check_wins if w.get("id") == wid), None)
+        if refreshed and refreshed.get("minimized"):
+            umbriel_msg("window-restore-minimized")
+            time.sleep(0.03)
+    umbriel_msg("window-focus", wid)
+    return True
+
+
+def cmd_minimize_window(wid: str) -> dict:
+    if not wid:
+        return {"ok": False, "error": "missing-window-id"}
+    umbriel_msg("window-minimize", wid)
+    return {"ok": True, "windowId": wid}
+
+
+def cmd_restore_window(wid: str) -> dict:
+    if not wid:
+        return {"ok": False, "error": "missing-window-id"}
+    _, windows = fetch_snapshot()
+    ok = restore_single_window(wid, windows)
+    return {"ok": ok, "windowId": wid}
+
+
+def cmd_focus_window(wid: str) -> dict:
+    if not wid:
+        return {"ok": False, "error": "missing-window-id"}
+    workspaces, windows = fetch_snapshot()
+    win = next((w for w in windows if w.get("id") == wid), None)
+    if not win:
+        return {"ok": False, "error": "window-not-found"}
+
+    # 1. Switch workspace first if target lives on another workspace
+    ws_active = active_workspace(workspaces)
+    active_ws_id = ws_active["id"] if ws_active else ""
+    target_ws_id = win.get("workspace") or ""
+    if target_ws_id and target_ws_id != active_ws_id:
+        ws_index_by_id = {w["id"]: int(w.get("index", 1)) for w in workspaces if w.get("id")}
+        if target_ws_id in ws_index_by_id:
+            umbriel_msg("workspace-switch", "--index", str(ws_index_by_id[target_ws_id]))
+            time.sleep(0.03)
+
+    # 2. Restore if minimized, else focus & raise directly
+    restored = False
+    if win.get("minimized"):
+        restore_single_window(wid, windows)
+        restored = True
+    else:
+        umbriel_msg("window-focus", wid)
+
+    # 3. Active focus verification + 1 short 35ms retry if layer-shell unmap raced
+    _, verify_wins = fetch_snapshot()
+    focused_now = next((w.get("id") for w in verify_wins if w.get("focused")), "")
+    retried = False
+    if focused_now != wid:
+        time.sleep(0.035)
+        umbriel_msg("window-focus", wid)
+        retried = True
+
+    return {"ok": True, "windowId": wid, "restored": restored, "retried": retried}
+
+
+def cmd_toggle_maximize_window(wid: str) -> dict:
+    if not wid:
+        return {"ok": False, "error": "missing-window-id"}
+    umbriel_msg("window-focus", wid)
+    umbriel_msg("window-toggle-maximize")
+    return {"ok": True, "windowId": wid}
+
+
+def cmd_close_window(wid: str) -> dict:
+    if not wid:
+        return {"ok": False, "error": "missing-window-id"}
+    umbriel_msg("window-close", wid)
+    return {"ok": True, "windowId": wid}
+
+
+def _norm_token(val: str) -> str:
+    s = (val or "").strip().lower()
+    if s.endswith(".desktop"):
+        s = s[:-8]
+    return s
+
+
+def cmd_focus_app(argv: list[str]) -> dict:
+    desktop = ""
+    app_name = ""
+    summary = ""
+    i = 0
+    while i < len(argv):
+        flag = argv[i]
+        nxt = argv[i + 1] if (i + 1) < len(argv) else ""
+        if flag == "--desktop":
+            desktop = nxt
+            i += 2
+        elif flag == "--app":
+            app_name = nxt
+            i += 2
+        elif flag == "--summary":
+            summary = nxt
+            i += 2
+        else:
+            i += 1
+
+    norm_desktop = _norm_token(desktop)
+    norm_app = _norm_token(app_name)
+    norm_summary = (summary or "").strip().lower()
+    summary_words = [w for w in re.split(r"[^a-z0-9]+", norm_summary) if len(w) >= 4]
+
+    if not norm_desktop and not norm_app and not summary_words:
+        return {"ok": True, "matched": False}
+
+    workspaces, windows = fetch_snapshot()
+    ws_active = active_workspace(workspaces)
+    active_ws_id = ws_active["id"] if ws_active else ""
+    ws_index_by_id = {w["id"]: int(w.get("index", 1)) for w in workspaces if w.get("id")}
+
+    best_win = None
+    best_score = 0
+
+    for win in windows:
+        wid = win.get("id") or ""
+        if not wid:
+            continue
+        app_id = _norm_token(win.get("app_id") or "")
+        app_id_base = app_id.split(".")[-1] if app_id else ""
+        title = (win.get("title") or "").strip().lower()
+
+        score = 0
+        if norm_desktop and (app_id == norm_desktop or app_id_base == norm_desktop):
+            score = 300
+        elif norm_app and app_id:
+            if app_id == norm_app or app_id_base == norm_app:
+                score = 220
+            elif norm_app in app_id or app_id_base in norm_app:
+                score = 200
+        if score == 0 and title:
+            if norm_app and len(norm_app) >= 3 and norm_app in title:
+                score = 120
+            elif summary_words and any(word in title for word in summary_words):
+                score = 100
+
+        if score == 0:
+            continue
+
+        if norm_summary and len(norm_summary) >= 3 and norm_summary in title:
+            score += 40
+        elif summary_words and any(word in title for word in summary_words):
+            score += 20
+        if win.get("workspace") == active_ws_id:
+            score += 15
+        if win.get("focused"):
+            score += 5
+
+        if score > best_score:
+            best_score = score
+            best_win = win
+
+    if not best_win:
+        return {"ok": True, "matched": False}
+
+    wid = best_win["id"]
+    target_ws_id = best_win.get("workspace") or ""
+    if target_ws_id and target_ws_id != active_ws_id and target_ws_id in ws_index_by_id:
+        umbriel_msg("workspace-switch", "--index", str(ws_index_by_id[target_ws_id]))
+        time.sleep(0.03)
+
+    if best_win.get("minimized"):
+        restore_single_window(wid, windows)
+    else:
+        umbriel_msg("window-focus", wid)
+
+    return {"ok": True, "matched": True, "windowId": wid, "appId": best_win.get("app_id", "")}
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        print(json.dumps({"ok": False, "error": "missing-subcommand"}))
+        sys.exit(1)
+    cmd = sys.argv[1]
+    arg = sys.argv[2] if len(sys.argv) >= 3 else ""
+    if cmd == "minimize-window":
+        out = cmd_minimize_window(arg)
+    elif cmd == "restore-window":
+        out = cmd_restore_window(arg)
+    elif cmd == "focus-window":
+        out = cmd_focus_window(arg)
+    elif cmd == "toggle-maximize-window":
+        out = cmd_toggle_maximize_window(arg)
+    elif cmd == "close-window":
+        out = cmd_close_window(arg)
+    elif cmd == "focus-app":
+        out = cmd_focus_app(sys.argv[2:])
+    else:
+        out = {"ok": False, "error": f"unknown-subcommand: {cmd}"}
+    print(json.dumps(out, ensure_ascii=False))
+    sys.exit(0 if out.get("ok") else 1)
+
+
+if __name__ == "__main__":
+    main()

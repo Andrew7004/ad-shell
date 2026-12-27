@@ -1,0 +1,550 @@
+#!/usr/bin/env python3
+"""Hardened GPU-accelerated screen recorder CLI backend for kj-shell.
+
+Zero shell invocations (shell=False exclusively).
+Backend priority:
+  1. gpu-screen-recorder (zero-copy KMS/GPU capture, 60/120/180 FPS, PipeWire audio)
+  2. wl-screenrec (wlr-screencopy + VA-API)
+  3. wf-recorder (wlr-screencopy + h264_vaapi)
+
+Runtime state persisted atomically in $XDG_RUNTIME_DIR/kj-record-state.json.
+User preferences persisted atomically in ~/.config/kj-shell/recorder.json.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+
+ALLOWED_BACKEND_COMMS = {
+    "gpu-screen-recorder": ("gpu-screen-reco", "gpu-screen-recorder"),
+    "wl-screenrec": ("wl-screenrec",),
+    "wf-recorder": ("wf-recorder",),
+}
+
+
+def emit(obj: dict) -> None:
+    print(json.dumps(obj, ensure_ascii=False), flush=True)
+
+
+def state_path() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return Path(runtime) / "kj-record-state.json"
+
+
+def prefs_path() -> Path:
+    return Path.home() / ".config" / "kj-shell" / "recorder.json"
+
+
+def atomic_write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.tmp.{os.getpid()}"
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_json(path: Path, default: dict) -> dict:
+    if path.is_file():
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    return dict(default)
+
+
+def load_prefs() -> dict:
+    defaults = {
+        "quality": "ultra",
+        "fps": "max",
+        "area": "screen",
+        "audio": "system",
+    }
+    saved = load_json(prefs_path(), defaults)
+    out = dict(defaults)
+    if saved.get("quality") in ("ultra", "high", "compact"):
+        out["quality"] = saved["quality"]
+    if str(saved.get("fps")) in ("60", "120", "max"):
+        out["fps"] = str(saved["fps"])
+    if saved.get("area") in ("screen", "region"):
+        out["area"] = saved["area"]
+    if saved.get("audio") in ("none", "system", "mic", "both"):
+        out["audio"] = saved["audio"]
+    return out
+
+
+def detect_backend() -> str:
+    for name in ("gpu-screen-recorder", "wl-screenrec", "wf-recorder"):
+        if shutil.which(name):
+            return name
+    return ""
+
+
+def detect_monitor_info() -> dict:
+    """Detect active monitor name, width, height, and refresh rate (Hz) from Umbriel / GSR."""
+    name = ""
+    width = 2560
+    height = 1440
+    max_hz = 60
+
+    if shutil.which("umbriel"):
+        try:
+            res = subprocess.run(
+                ["umbriel", "outputs"],
+                capture_output=True,
+                text=True,
+                timeout=2.0,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout:
+                cur_out = ""
+                for raw in res.stdout.splitlines():
+                    ln = raw.strip()
+                    if not ln:
+                        continue
+                    if not raw.startswith(" "):
+                        cur_out = ln.split()[0]
+                        if not name:
+                            name = cur_out
+                    elif "(current)" in ln:
+                        m = re.search(r"(\d+)x(\d+)\s*@\s*([\d.]+)", ln)
+                        if m:
+                            name = cur_out or name
+                            width = int(m.group(1))
+                            height = int(m.group(2))
+                            max_hz = max(30, int(round(float(m.group(3)))))
+                            break
+        except Exception:
+            pass
+
+    if not name and shutil.which("gpu-screen-recorder"):
+        try:
+            res = subprocess.run(
+                ["gpu-screen-recorder", "--list-monitors"],
+                capture_output=True,
+                text=True,
+                timeout=2.0,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout:
+                for ln in res.stdout.splitlines():
+                    if "|" in ln:
+                        m_name, m_res = ln.strip().split("|", 1)
+                        name = m_name.strip()
+                        mm = re.match(r"(\d+)x(\d+)", m_res.strip())
+                        if mm:
+                            width, height = int(mm.group(1)), int(mm.group(2))
+                        break
+        except Exception:
+            pass
+
+    return {"name": name, "width": width, "height": height, "maxHz": max_hz}
+
+
+def detect_render_node() -> str:
+    for node in ("/dev/dri/renderD128", "/dev/dri/renderD129"):
+        if os.path.exists(node):
+            return node
+    return "/dev/dri/renderD128"
+
+
+def read_pid_starttime(pid: int) -> int:
+    try:
+        st = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="ignore")
+        rest = st[st.rfind(")") + 2:].split()
+        return int(rest[19])  # field 22 (starttime in clock ticks)
+    except Exception:
+        return 0
+
+
+def is_pid_recorder(pid: int, backend: str, expected_starttime: int = 0) -> bool:
+    if pid <= 1:
+        return False
+    pdir = Path(f"/proc/{pid}")
+    if not pdir.is_dir():
+        return False
+    try:
+        if os.stat(pdir).st_uid != os.getuid():
+            return False
+        comm = (pdir / "comm").read_text(encoding="utf-8", errors="ignore").strip()
+        allowed = ALLOWED_BACKEND_COMMS.get(backend, (backend[:15],))
+        if comm not in allowed:
+            return False
+        if expected_starttime > 0:
+            actual_st = read_pid_starttime(pid)
+            if actual_st != expected_starttime:
+                return False
+        return True
+    except OSError:
+        return False
+
+
+def cmd_capabilities() -> dict:
+    backend = detect_backend()
+    mon = detect_monitor_info()
+    has_slurp = bool(shutil.which("slurp"))
+    prefs = load_prefs()
+    return {
+        "ok": True,
+        "available": bool(backend),
+        "backend": backend,
+        "supportsRegion": has_slurp and bool(backend),
+        "supportsBothAudio": backend == "gpu-screen-recorder",
+        "monitorName": mon["name"],
+        "monitorWidth": mon["width"],
+        "monitorHeight": mon["height"],
+        "maxFps": mon["maxHz"],
+        "prefs": prefs,
+        "installHint": "" if backend else "Instalá gpu-screen-recorder o wf-recorder (sudo pacman -S wf-recorder)",
+    }
+
+
+def cmd_status() -> dict:
+    sp = state_path()
+    if not sp.is_file():
+        return {"ok": True, "recording": False}
+    st = load_json(sp, {})
+    pid = int(st.get("pid") or 0)
+    backend = str(st.get("backend") or "")
+    starttime = int(st.get("starttime") or 0)
+    if not is_pid_recorder(pid, backend, starttime):
+        try:
+            sp.unlink()
+        except OSError:
+            pass
+        return {"ok": True, "recording": False}
+    started_at = float(st.get("started_at") or time.time())
+    elapsed = max(0, int(time.time() - started_at))
+    return {
+        "ok": True,
+        "recording": True,
+        "pid": pid,
+        "backend": backend,
+        "startedAt": started_at,
+        "elapsedSeconds": elapsed,
+        "outputPath": st.get("output_path", ""),
+        "quality": st.get("quality", "ultra"),
+        "fps": st.get("fps", 60),
+    }
+
+
+def resolve_target_fps(fps_arg: str, max_hz: int) -> int:
+    if fps_arg == "max":
+        return max(60, min(max_hz, 240))
+    try:
+        v = int(fps_arg)
+        return max(30, min(v, max(60, max_hz)))
+    except ValueError:
+        return 60
+
+
+def select_slurp_region() -> tuple[str, str]:
+    """Run slurp and return (gsr_region 'WxH+X+Y', standard_slurp 'X,Y WxH')."""
+    slurp = shutil.which("slurp")
+    if not slurp:
+        return "", ""
+    res = subprocess.run(
+        [slurp, "-f", "%wx%h+%x+%y|%x,%y %wx%h"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        return "", ""
+    parts = res.stdout.strip().split("|", 1)
+    if len(parts) == 2:
+        return parts[0].strip(), parts[1].strip()
+    return "", ""
+
+
+def default_pipewire_source(is_monitor: bool) -> str:
+    if not shutil.which("pactl"):
+        return ""
+    try:
+        key = "get-default-sink" if is_monitor else "get-default-source"
+        res = subprocess.run(["pactl", key], capture_output=True, text=True, timeout=1.5, check=False)
+        if res.returncode == 0 and res.stdout.strip():
+            val = res.stdout.strip()
+            return (val + ".monitor") if is_monitor else val
+    except Exception:
+        pass
+    return ""
+
+
+def resolve_xdg_videos_dir() -> Path:
+    """Resolve user's XDG_VIDEOS_DIR from ~/.config/user-dirs.dirs (fallback: xdg-user-dir, ~/Vídeos, ~/Videos)."""
+    home = Path.home()
+    cfg = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config")) / "user-dirs.dirs"
+    if cfg.is_file():
+        try:
+            for line in cfg.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = line.strip()
+                if line.startswith("XDG_VIDEOS_DIR="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    val = val.replace("$HOME", str(home))
+                    p = Path(val)
+                    if p.is_absolute():
+                        return p
+        except OSError:
+            pass
+    if shutil.which("xdg-user-dir"):
+        try:
+            res = subprocess.run(["xdg-user-dir", "VIDEOS"], capture_output=True, text=True, timeout=1.5, check=False)
+            val = res.stdout.strip()
+            if res.returncode == 0 and val and val != str(home):
+                return Path(val)
+        except Exception:
+            pass
+    return (home / "Vídeos") if (home / "Vídeos").is_dir() else (home / "Videos")
+
+
+def cmd_start(args: argparse.Namespace) -> dict:
+    st_now = cmd_status()
+    if st_now.get("recording"):
+        return {"ok": False, "error": "Ya hay una grabación en curso."}
+
+    backend = detect_backend()
+    if not backend:
+        return {"ok": False, "error": "No hay motor de grabación instalado (gpu-screen-recorder / wl-screenrec / wf-recorder)."}
+
+    prefs = load_prefs()
+    quality = args.quality or prefs["quality"]
+    fps_arg = str(args.fps or prefs["fps"])
+    area = args.area or prefs["area"]
+    audio = args.audio or prefs["audio"]
+
+    # Persist user's favorite preset atomically
+    atomic_write_json(prefs_path(), {
+        "quality": quality,
+        "fps": fps_arg,
+        "area": area,
+        "audio": audio,
+    })
+
+    mon = detect_monitor_info()
+    target_fps = resolve_target_fps(fps_arg, mon["maxHz"])
+
+    gsr_region = ""
+    slurp_geom = ""
+    if area == "region":
+        if not shutil.which("slurp"):
+            return {"ok": False, "error": "Para grabar una región instalá slurp (sudo pacman -S slurp)."}
+        gsr_region, slurp_geom = select_slurp_region()
+        if not gsr_region:
+            return {"ok": True, "status": "cancelled"}
+
+    out_dir = resolve_xdg_videos_dir() / "Grabaciones"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    out_file = str(out_dir / f"kj-grabacion-{ts}.mp4")
+
+    cmd: list[str] = []
+    if backend == "gpu-screen-recorder":
+        cmd = [shutil.which("gpu-screen-recorder")]
+        if area == "region" and gsr_region:
+            cmd += ["-w", "region", "-region", gsr_region]
+        else:
+            cmd += ["-w", mon["name"]]
+        cmd += ["-c", "mp4", "-k", "h264", "-encoder", "gpu", "-fallback-cpu-encoding", "no", "-f", str(target_fps)]
+        if quality == "ultra":
+            cmd += ["-q", "very_high"]
+        elif quality == "high":
+            cmd += ["-s", "1920x1080", "-q", "high"]
+        else:
+            cmd += ["-s", "1280x720", "-q", "medium"]
+
+        if audio == "system":
+            cmd += ["-a", "default_output"]
+        elif audio == "mic":
+            cmd += ["-a", "default_input"]
+        elif audio == "both":
+            cmd += ["-a", "default_output|default_input"]
+
+        cmd += ["-o", out_file]
+
+    elif backend == "wl-screenrec":
+        cmd = [shutil.which("wl-screenrec"), "--max-fps", str(target_fps), "-f", out_file]
+        if area == "region" and slurp_geom:
+            cmd += ["-g", slurp_geom]
+        if quality == "ultra":
+            cmd += ["-b", "26 MB"]
+        elif quality == "high":
+            cmd += ["--encode-resolution", "1920x1080", "-b", "16 MB"]
+        else:
+            cmd += ["--encode-resolution", "1280x720", "-b", "7 MB"]
+        if audio in ("system", "both"):
+            src = default_pipewire_source(is_monitor=True)
+            cmd += ["--audio"] + (["--audio-device", src] if src else [])
+        elif audio == "mic":
+            src = default_pipewire_source(is_monitor=False)
+            cmd += ["--audio"] + (["--audio-device", src] if src else [])
+
+    elif backend == "wf-recorder":
+        render_node = detect_render_node()
+        cmd = [
+            shutil.which("wf-recorder"),
+            "-c", "h264_vaapi",
+            "-d", render_node,
+            "-r", str(target_fps),
+            "-f", out_file,
+        ]
+        if area == "region" and slurp_geom:
+            cmd += ["-g", slurp_geom]
+        if quality == "high":
+            cmd += ["-F", "scale_vaapi=w=1920:h=1080:format=nv12"]
+        elif quality == "compact":
+            cmd += ["-F", "scale_vaapi=w=1280:h=720:format=nv12"]
+        if audio in ("system", "both"):
+            src = default_pipewire_source(is_monitor=True)
+            cmd += [f"--audio={src}"] if src else ["--audio"]
+        elif audio == "mic":
+            src = default_pipewire_source(is_monitor=False)
+            cmd += [f"--audio={src}"] if src else ["--audio"]
+
+    err_log = state_path().parent / "kj-record-err.log"
+    try:
+        raw_fd = os.open(err_log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        err_fd = os.fdopen(raw_fd, "wb")
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=err_fd,
+            start_new_session=True,
+        )
+        err_fd.close()
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo iniciar {backend}: {exc.strerror or exc}"}
+
+    # Brief 220ms health check to catch immediate encoder/permission failure (zero SIGPIPE risk)
+    time.sleep(0.22)
+    rc = proc.poll()
+    if rc is not None:
+        err_msg = ""
+        try:
+            lines = [ln.strip() for ln in err_log.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+            if lines:
+                err_msg = lines[-1]
+        except Exception:
+            pass
+        return {"ok": False, "error": err_msg or f"{backend} terminó inesperadamente (código {rc})."}
+
+    started_at = time.time()
+    pid_starttime = read_pid_starttime(proc.pid)
+    atomic_write_json(state_path(), {
+        "pid": proc.pid,
+        "starttime": pid_starttime,
+        "started_at": started_at,
+        "output_path": out_file,
+        "backend": backend,
+        "quality": quality,
+        "fps": target_fps,
+    })
+
+    return {
+        "ok": True,
+        "status": "started",
+        "pid": proc.pid,
+        "backend": backend,
+        "outputPath": out_file,
+        "quality": quality,
+        "fps": target_fps,
+        "startedAt": started_at,
+    }
+
+
+def cmd_stop() -> dict:
+    sp = state_path()
+    if not sp.is_file():
+        return {"ok": False, "error": "No hay ninguna grabación activa."}
+
+    st = load_json(sp, {})
+    pid = int(st.get("pid") or 0)
+    backend = str(st.get("backend") or "")
+    starttime = int(st.get("starttime") or 0)
+    out_file = str(st.get("output_path") or "")
+    started_at = float(st.get("started_at") or time.time())
+
+    if is_pid_recorder(pid, backend, starttime):
+        try:
+            os.kill(pid, signal.SIGINT)
+        except ProcessLookupError:
+            pass
+        deadline = time.time() + 4.0
+        while time.time() < deadline and is_pid_recorder(pid, backend, starttime):
+            time.sleep(0.05)
+        if is_pid_recorder(pid, backend, starttime):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            time.sleep(0.25)
+
+    try:
+        sp.unlink()
+    except OSError:
+        pass
+
+    duration_sec = max(1, int(round(time.time() - started_at)))
+    size_bytes = 0
+    if out_file and os.path.isfile(out_file):
+        try:
+            size_bytes = os.path.getsize(out_file)
+        except OSError:
+            pass
+
+    return {
+        "ok": True,
+        "status": "stopped",
+        "outputPath": out_file,
+        "outputDir": os.path.dirname(out_file) if out_file else str(Path.home() / "Videos" / "Grabaciones"),
+        "durationSec": duration_sec,
+        "sizeBytes": size_bytes,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Hardened GPU screen recorder backend for kj-shell")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("capabilities")
+    sub.add_parser("status")
+    sub.add_parser("stop")
+
+    for cname in ("start", "toggle"):
+        p = sub.add_parser(cname)
+        p.add_argument("--quality", choices=("ultra", "high", "compact"), default="")
+        p.add_argument("--fps", default="")
+        p.add_argument("--area", choices=("screen", "region"), default="")
+        p.add_argument("--audio", choices=("none", "system", "mic", "both"), default="")
+
+    args = parser.parse_args()
+
+    if args.cmd == "capabilities":
+        out = cmd_capabilities()
+    elif args.cmd == "status":
+        out = cmd_status()
+    elif args.cmd == "stop":
+        out = cmd_stop()
+    elif args.cmd == "start":
+        out = cmd_start(args)
+    elif args.cmd == "toggle":
+        st = cmd_status()
+        out = cmd_stop() if st.get("recording") else cmd_start(args)
+    else:
+        out = {"ok": False, "error": f"Subcomando desconocido: {args.cmd}"}
+
+    emit(out)
+    sys.exit(0 if out.get("ok") else 1)
+
+
+if __name__ == "__main__":
+    main()

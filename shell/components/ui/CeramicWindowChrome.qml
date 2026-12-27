@@ -1,0 +1,252 @@
+import QtQuick
+import Quickshell
+import "../../theme"
+
+// Reusable Ceramic Bento Window Chrome:
+// Rounded outer bezel + full-width elevated title pill (left icon/title + optional inline controls + | — □ ×).
+Rectangle {
+    id: root
+
+    property var targetWindow: null
+    property string title: ""
+    property string iconName: ""
+    property bool showMinimize: true
+    property bool showMaximize: true
+    property int bezelPadding: 5
+    property int chromeSpacing: 5
+    property int titleBarHeight: 32
+
+    default property alias contentData: bodySlot.data
+    property alias headerExtra: extraSlot.data
+
+    signal minimizeRequested()
+    signal maximizeRequested()
+    signal closeRequested()
+
+    radius: 14
+    color: Theme.windowBezelBg
+    antialiasing: true
+
+    Behavior on color {
+        ColorAnimation { duration: Theme.animTheme; easing.type: Easing.OutCubic }
+    }
+
+    CrispBorder {
+        radius: root.radius
+        borderWidth: Theme.borderWidth
+        borderColor: Theme.windowBezelBorder
+        z: 100
+    }
+
+    // Full-width elevated ceramic title pill
+    Rectangle {
+        id: titlePill
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: root.bezelPadding
+        anchors.rightMargin: root.bezelPadding
+        anchors.topMargin: root.bezelPadding
+        height: root.titleBarHeight
+        radius: 10
+        color: Theme.windowTitlePillBg
+        border.width: Theme.borderWidth
+        border.color: Theme.borderFrosted
+
+        Behavior on color {
+            ColorAnimation { duration: Theme.animTheme; easing.type: Easing.OutCubic }
+        }
+
+        // Native window drag & double-click maximize on empty titlebar area
+        DragHandler {
+            target: null
+            onActiveChanged: {
+                if (active && root.targetWindow && root.targetWindow.startSystemMove) {
+                    root.targetWindow.startSystemMove();
+                }
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            onDoubleClicked: {
+                if (root.showMaximize) {
+                    root.maximizeRequested();
+                }
+            }
+            onPressed: function(mouse) {
+                mouse.accepted = false;
+            }
+        }
+
+        // Left: optional icon + window title
+        Row {
+            id: leftTitleRow
+            anchors.left: parent.left
+            anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+
+            Rectangle {
+                visible: root.iconName.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: 22
+                height: 22
+                radius: Theme.bentoRowRadius
+                color: Theme.surfaceActive
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: root.iconName
+                    size: 14
+                    color: Theme.textOnActive
+                }
+            }
+
+            UiText {
+                anchors.verticalCenter: parent.verticalCenter
+                role: "title"
+                font.weight: Font.DemiBold
+                text: root.title
+                color: Theme.textPrimary
+                elide: Text.ElideRight
+            }
+        }
+
+        // Optional inline controls slot (e.g. FilesWindow breadcrumbs/toolbar)
+        Item {
+            id: extraSlot
+            anchors.left: leftTitleRow.right
+            anchors.leftMargin: 10
+            anchors.right: rightControlsRow.left
+            anchors.rightMargin: 8
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+        }
+
+        // Right: vertical hairline divider + minimalist — □ × window controls
+        Row {
+            id: rightControlsRow
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 1
+                height: 16
+                color: Theme.borderHairline
+            }
+
+            Item {
+                width: 2
+                height: 1
+            }
+
+            // Minimize (—)
+            Rectangle {
+                visible: root.showMinimize
+                anchors.verticalCenter: parent.verticalCenter
+                width: 22
+                height: 22
+                radius: Theme.bentoRowRadius
+                color: Theme.surfaceSecondary
+
+                StateOverlay {
+                    hovered: minBtnMouse.containsMouse
+                    pressed: minBtnMouse.pressed
+                }
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "minus"
+                    size: 12
+                    color: minBtnMouse.containsMouse ? Theme.textPrimary : Theme.windowControlFg
+                }
+
+                MouseArea {
+                    id: minBtnMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.minimizeRequested()
+                }
+            }
+
+            // Maximize / Restore (□)
+            Rectangle {
+                visible: root.showMaximize
+                anchors.verticalCenter: parent.verticalCenter
+                width: 22
+                height: 22
+                radius: Theme.bentoRowRadius
+                color: Theme.surfaceSecondary
+
+                StateOverlay {
+                    hovered: maxBtnMouse.containsMouse
+                    pressed: maxBtnMouse.pressed
+                }
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "square"
+                    size: 10
+                    color: maxBtnMouse.containsMouse ? Theme.textPrimary : Theme.windowControlFg
+                }
+
+                MouseArea {
+                    id: maxBtnMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.maximizeRequested()
+                }
+            }
+
+            // Close (×)
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 22
+                height: 22
+                radius: Theme.bentoRowRadius
+                color: Theme.surfaceSecondary
+
+                StateOverlay {
+                    hovered: clsBtnMouse.containsMouse
+                    pressed: clsBtnMouse.pressed
+                    tintColor: Theme.danger
+                }
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "x"
+                    size: 12
+                    color: clsBtnMouse.containsMouse ? Theme.danger : Theme.windowControlFg
+                }
+
+                MouseArea {
+                    id: clsBtnMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.closeRequested()
+                }
+            }
+        }
+    }
+
+    // Main window content area below the title pill
+    Item {
+        id: bodySlot
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: titlePill.bottom
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: root.bezelPadding
+        anchors.rightMargin: root.bezelPadding
+        anchors.topMargin: root.chromeSpacing
+        anchors.bottomMargin: root.bezelPadding
+    }
+}
