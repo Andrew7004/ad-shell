@@ -51,7 +51,7 @@ Rectangle {
         radius: 10
         color: Theme.windowTitlePillBg
         border.width: Theme.borderWidth
-        border.color: Theme.borderFrosted
+        border.color: Theme.borderHairline
 
         Behavior on color {
             ColorAnimation { duration: Theme.animTheme; easing.type: Easing.OutCubic }
@@ -94,13 +94,13 @@ Rectangle {
                 width: 22
                 height: 22
                 radius: Theme.bentoRowRadius
-                color: Theme.surfaceActive
+                color: Theme.surfaceSecondary
 
                 Icon {
                     anchors.centerIn: parent
                     name: root.iconName
                     size: 14
-                    color: Theme.textOnActive
+                    color: Theme.textPrimary
                 }
             }
 
@@ -134,13 +134,15 @@ Rectangle {
             spacing: 4
 
             Rectangle {
+                visible: extraSlot.children.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 width: 1
-                height: 16
+                height: 14
                 color: Theme.borderHairline
             }
 
             Item {
+                visible: extraSlot.children.length > 0
                 width: 2
                 height: 1
             }
@@ -192,7 +194,7 @@ Rectangle {
                 Icon {
                     anchors.centerIn: parent
                     name: "square"
-                    size: 10
+                    size: 11
                     color: maxBtnMouse.containsMouse ? Theme.textPrimary : Theme.windowControlFg
                 }
 
@@ -222,7 +224,7 @@ Rectangle {
                 Icon {
                     anchors.centerIn: parent
                     name: "x"
-                    size: 12
+                    size: 13
                     color: clsBtnMouse.containsMouse ? Theme.danger : Theme.windowControlFg
                 }
 

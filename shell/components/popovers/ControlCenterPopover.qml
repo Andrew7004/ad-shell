@@ -1144,13 +1144,15 @@ Loader {
                                 width: 24
                                 height: 24
                                 radius: Theme.bentoRowRadius
-                                color: Theme.surfaceActive
+                                color: Theme.accentSubtle
+                                border.width: Theme.borderWidth
+                                border.color: Theme.accentBorder
 
                                 Icon {
                                     anchors.centerIn: parent
                                     name: NetworkService.connectionType === "ethernet" ? "network" : "wifi"
                                     size: 14
-                                    color: Theme.textOnActive
+                                    color: Theme.accent
                                 }
                             }
 
@@ -1729,13 +1731,15 @@ Loader {
                                 width: 24
                                 height: 24
                                 radius: Theme.bentoRowRadius
-                                color: Theme.surfaceActive
+                                color: Theme.accentSubtle
+                                border.width: Theme.borderWidth
+                                border.color: Theme.accentBorder
 
                                 Icon {
                                     anchors.centerIn: parent
                                     name: "bluetooth-connected"
                                     size: 14
-                                    color: Theme.textOnActive
+                                    color: Theme.accent
                                 }
                             }
 

@@ -309,17 +309,18 @@ Loader {
                                     pressed: rowMouseArea.pressed
                                 }
 
-                                // 2px geometric left selection indicator
+                                // Surgical 3px Coral left selection indicator
                                 Rectangle {
                                     visible: rowItem.isSelected
                                     anchors.left: parent.left
+                                    anchors.leftMargin: 2
                                     anchors.top: parent.top
                                     anchors.bottom: parent.bottom
                                     anchors.topMargin: 10
                                     anchors.bottomMargin: 10
-                                    width: 2
-                                    radius: 1
-                                    color: Theme.surfaceActive
+                                    width: 3
+                                    radius: 1.5
+                                    color: Theme.accent
                                 }
 
                                 // Real .desktop icon (20px) with Lucide fallback

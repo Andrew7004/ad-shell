@@ -788,7 +788,7 @@ PanelWindow {
                     visible: RecorderService.recording
                     anchors.verticalCenter: parent.verticalCenter
                     width: 1
-                    height: 14
+                    height: 12
                     color: Theme.borderHairline
                 }
 
@@ -852,7 +852,7 @@ PanelWindow {
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 1
-                    height: 14
+                    height: 12
                     color: Theme.borderHairline
                 }
 
@@ -1374,7 +1374,7 @@ PanelWindow {
                         visible: barWindow.trayItems.length > 0
                         anchors.verticalCenter: parent.verticalCenter
                         width: 1
-                        height: 14
+                        height: 12
                         color: Theme.borderHairline
                     }
 
