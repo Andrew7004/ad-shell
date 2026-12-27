@@ -783,6 +783,88 @@ PanelWindow {
                     }
                 }
 
+                // Smooth lateral-expanding capture countdown pill inside Central Island (0% idle CPU when inactive)
+                Item {
+                    id: countdownSlot
+                    readonly property bool active: CaptureService.countdownRemaining > 0
+                    readonly property real targetW: cdInnerRow.implicitWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: Theme.barControlHeight
+                    width: active ? targetW : 0
+                    opacity: active ? 1.0 : 0.0
+                    visible: width > 0.5 || active
+                    clip: true
+
+                    Behavior on width {
+                        enabled: Theme.motionEnabled
+                        NumberAnimation {
+                            duration: Math.round(190 * Theme.motionScale)
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Behavior on opacity {
+                        enabled: Theme.motionEnabled
+                        NumberAnimation {
+                            duration: Math.round(140 * Theme.motionScale)
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    Row {
+                        id: cdInnerRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 1
+                            height: 12
+                            color: Theme.borderHairline
+                        }
+
+                        Rectangle {
+                            id: countdownPill
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: Theme.barControlHeight
+                            implicitWidth: cdPillRow.implicitWidth + 14
+                            radius: Theme.radiusRailControl
+                            color: Theme.accentSubtle
+                            border.width: Theme.borderWidth
+                            border.color: Theme.accentBorder
+
+                            Row {
+                                id: cdPillRow
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "crop"
+                                    size: 12
+                                    color: Theme.accent
+
+                                    SequentialAnimation on opacity {
+                                        running: countdownSlot.active && Theme.motionEnabled
+                                        loops: Animation.Infinite
+                                        NumberAnimation { from: 1.0; to: 0.45; duration: 480; easing.type: Easing.InOutSine }
+                                        NumberAnimation { from: 0.45; to: 1.0; duration: 480; easing.type: Easing.InOutSine }
+                                    }
+                                }
+
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "body"
+                                    tabular: true
+                                    font.weight: Font.DemiBold
+                                    text: CaptureService.countdownRemaining > 0 ? (CaptureService.countdownRemaining + " s") : "0 s"
+                                    color: Theme.accent
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Conditional active screen recording pill (visible strictly while recording, 0% idle CPU)
                 Rectangle {
                     visible: RecorderService.recording
@@ -1318,18 +1400,21 @@ PanelWindow {
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: function(mouse) {
-                                        ControlCenterService.hide();
                                         const item = trayButton.modelData;
                                         if (!item) {
+                                            ControlCenterService.hide();
                                             return;
                                         }
-                                        if (mouse.button === Qt.RightButton && item.hasMenu) {
-                                            const pos = trayButton.mapToItem(null, 0, trayButton.height);
-                                            item.display(barWindow, pos.x, pos.y);
-                                        } else if (mouse.button === Qt.MiddleButton) {
-                                            item.secondaryActivate();
+                                        if ((mouse.button === Qt.RightButton || item.onlyMenu) && item.hasMenu) {
+                                            const pos = trayButton.mapToItem(null, trayButton.width / 2, trayButton.height);
+                                            ControlCenterService.openTrayMenu(item, pos.x, barWindow.screen);
                                         } else {
-                                            item.activate();
+                                            ControlCenterService.hide();
+                                            if (mouse.button === Qt.MiddleButton) {
+                                                item.secondaryActivate();
+                                            } else {
+                                                item.activate();
+                                            }
                                         }
                                     }
                                 }
@@ -1604,9 +1689,9 @@ PanelWindow {
                                             if (!item) {
                                                 return;
                                             }
-                                            if (mouse.button === Qt.RightButton && item.hasMenu) {
-                                                const pos = ovBtn.mapToItem(null, 0, ovBtn.height);
-                                                item.display(barWindow, pos.x, pos.y);
+                                            if ((mouse.button === Qt.RightButton || item.onlyMenu) && item.hasMenu) {
+                                                const anchorX = barWindow.width - Theme.barSideMargin - 118;
+                                                ControlCenterService.openTrayMenu(item, anchorX, barWindow.screen);
                                             } else if (mouse.button === Qt.MiddleButton) {
                                                 item.secondaryActivate();
                                             } else {

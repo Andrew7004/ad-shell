@@ -10,8 +10,13 @@ QtObject {
     property string activePopover: ""
     // Active inline sub-view inside ControlCenterPopover: "" | "wifi" | "bluetooth" | "audio"
     property string activeSubView: ""
-    // SystemTray overflow menu & kj quick menu state (shared with PopoverBackdrop)
+    // SystemTray overflow menu, tray context menu & kj quick menu state (shared with PopoverBackdrop)
     property bool trayOverflowOpen: false
+    property bool trayMenuOpen: false
+    property var trayMenuHandle: null
+    property string trayMenuTitle: ""
+    property real trayMenuAnchorX: 0
+    property var trayMenuScreen: null
     property bool kjMenuOpen: false
     // SettingsWindow state (840x600 centered modal with transient blurred backdrop)
     property bool settingsOpen: false
@@ -41,6 +46,7 @@ QtObject {
         LauncherService.hide();
         CaptureService.close();
         trayOverflowOpen = false;
+        closeTrayMenu();
         kjMenuOpen = false;
 
         if (prevPopover === "control" && prevSubView === "bluetooth" && (name !== "control" || nextSub !== "bluetooth")) {
@@ -94,7 +100,33 @@ QtObject {
         activeSubView = "";
         activePopover = "";
         trayOverflowOpen = false;
+        closeTrayMenu();
         kjMenuOpen = false;
+    }
+
+    function openTrayMenu(trayItem, anchorX, screenObj) {
+        if (!trayItem || !trayItem.hasMenu || !trayItem.menu) {
+            return;
+        }
+        if (trayMenuOpen && trayMenuHandle === trayItem.menu) {
+            closeTrayMenu();
+            return;
+        }
+        hide();
+        LauncherService.hide();
+        CaptureService.close();
+        trayMenuHandle = trayItem.menu;
+        trayMenuTitle = (trayItem.title || trayItem.tooltipTitle || trayItem.id || "").trim();
+        trayMenuAnchorX = anchorX;
+        trayMenuScreen = screenObj || null;
+        trayMenuOpen = true;
+    }
+
+    function closeTrayMenu() {
+        trayMenuOpen = false;
+        trayMenuHandle = null;
+        trayMenuTitle = "";
+        trayMenuScreen = null;
     }
 
     function toggleKjMenu() {

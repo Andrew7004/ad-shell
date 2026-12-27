@@ -5,6 +5,7 @@ import "components"
 import "components/popovers"
 import "components/settings"
 import "components/files"
+import "components/media"
 
 ShellRoot {
     IpcHandler {
@@ -130,6 +131,20 @@ ShellRoot {
     }
 
     IpcHandler {
+        target: "media"
+
+        function open(path: string): void {
+            if (path && path.length > 0) {
+                MediaService.openMedia(path, null);
+            }
+        }
+
+        function close(): void {
+            MediaService.close();
+        }
+    }
+
+    IpcHandler {
         target: "recorder"
 
         function toggle(): void {
@@ -177,10 +192,11 @@ ShellRoot {
     ControlCenterPopover {}
     WeatherPopover {}
     NotificationsPopover {}
+    TrayContextMenu {}
     SettingsWindow {}
     FilesWindow {}
+    MediaViewerWindow {}
     CapturePopover {}
-    CaptureCountdownOsd {}
     CaptureOverlay {}
     CaptureFeedbackOverlay {}
     VolumeOsd {}
