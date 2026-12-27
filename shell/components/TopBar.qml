@@ -713,12 +713,6 @@ PanelWindow {
                         activeSurface: clockZone.isWeatherOpen
                     }
 
-                    transformOrigin: Item.Center
-                    scale: clockMouse.pressed ? Theme.pressScaleButton : 1.0
-                    Behavior on scale {
-                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
-                    }
-
                     Row {
                         id: clockRow
                         anchors.centerIn: parent
@@ -813,12 +807,6 @@ PanelWindow {
                         hovered: recPillMouse.containsMouse
                         pressed: recPillMouse.pressed
                         tintColor: Theme.danger
-                    }
-
-                    transformOrigin: Item.Center
-                    scale: recPillMouse.pressed ? Theme.pressScaleButton : 1.0
-                    Behavior on scale {
-                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
                     }
 
                     Row {
@@ -1406,12 +1394,6 @@ PanelWindow {
                             hovered: statusMouse.containsMouse
                             pressed: statusMouse.pressed
                             activeSurface: statusPill.isHubOpen
-                        }
-
-                        transformOrigin: Item.Center
-                        scale: statusMouse.pressed ? Theme.pressScaleButton : 1.0
-                        Behavior on scale {
-                            NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
                         }
 
                         Row {
