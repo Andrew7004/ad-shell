@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import "../../theme"
 
 // Reusable Ceramic Bento Window Chrome:

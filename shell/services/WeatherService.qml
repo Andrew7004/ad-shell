@@ -5,7 +5,7 @@ import "../i18n"
 QtObject {
     id: root
 
-    // Configurable location & display preferences (configured in Settings -> Barra y clima)
+    // Configurable location & display preferences (configured in Settings -> Bar & Weather)
     property string city: Strings.weatherDefaultCity
     property real latitude: 0.0
     property real longitude: 0.0
@@ -148,14 +148,23 @@ QtObject {
                 const temps = data.hourly.temperature_2m || [];
                 const codes = data.hourly.weather_code || [];
                 const days = data.hourly.is_day || [];
+                const curTimeStr = (data.current && data.current.time) ? String(data.current.time) : "";
                 const nowMs = Date.now();
 
                 let startIdx = -1;
                 for (let i = 0; i < times.length; ++i) {
-                    const tMs = Date.parse(times[i]);
-                    if (!isNaN(tMs) && tMs > nowMs) {
-                        startIdx = i;
-                        break;
+                    const iso = String(times[i] || "");
+                    if (curTimeStr.length >= 16) {
+                        if (iso > curTimeStr) {
+                            startIdx = i;
+                            break;
+                        }
+                    } else {
+                        const tMs = Date.parse(iso);
+                        if (!isNaN(tMs) && tMs > nowMs) {
+                            startIdx = i;
+                            break;
+                        }
                     }
                 }
 

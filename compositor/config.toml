@@ -1,5 +1,5 @@
 # Umbriel compositor configuration for kj-shell
-# Validate changes with: umbriel config validate -c umbriel/config.toml
+# Validate changes with: umbriel config validate -c compositor/config.toml
 
 # ==============================================================================
 # General

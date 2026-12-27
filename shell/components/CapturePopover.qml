@@ -504,7 +504,7 @@ Loader {
                             }
                         }
 
-                        // FPS (60 | 120 | Máx)
+                        // FPS (60 | 120 | Max)
                         Column {
                             width: parent.width
                             spacing: 4
@@ -532,7 +532,7 @@ Loader {
                             }
                         }
 
-                        // Area (Pantalla | Región)
+                        // Area (Screen | Region)
                         Column {
                             width: parent.width
                             spacing: 4
@@ -570,7 +570,7 @@ Loader {
                             }
                         }
 
-                        // Audio toggles (Sistema | Micrófono)
+                        // Audio toggles (System | Microphone)
                         Column {
                             width: parent.width
                             spacing: 4

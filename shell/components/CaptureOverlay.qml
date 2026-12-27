@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../theme"
-import "../i18n"
 import "../services"
 import "ui"
 

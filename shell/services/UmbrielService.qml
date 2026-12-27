@@ -269,16 +269,24 @@ QtObject {
             const titleLow = titleClean.toLowerCase();
             if (titleLow === "archivos" || titleLow === "files") {
                 return {
-                    appName: titleClean || "Archivos",
+                    appName: titleClean || Strings.filesTitle,
                     iconPath: "",
                     svgIcon: "folder"
                 };
             }
             if (titleLow === "configuración" || titleLow === "configuracion" || titleLow === "settings") {
                 return {
-                    appName: titleClean || "Configuración",
+                    appName: titleClean || Strings.settingsTitle,
                     iconPath: "",
                     svgIcon: "settings"
+                };
+            }
+            if (titleLow === "galería" || titleLow === "galeria" || titleLow === "gallery"
+                || titleLow.indexOf("galería ·") === 0 || titleLow.indexOf("gallery ·") === 0) {
+                return {
+                    appName: titleClean || Strings.mediaViewerTitle,
+                    iconPath: "",
+                    svgIcon: "image"
                 };
             }
             return {

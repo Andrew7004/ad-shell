@@ -1,6 +1,5 @@
 import QtQuick
 import QtMultimedia
-import "../../theme"
 
 // Dynamically loaded QtMultimedia video playback surface (only instantiated for video files).
 Item {
