@@ -20,6 +20,17 @@ ShellRoot {
     property bool awaitingResponse: false
     property bool echoResponse: false
     property bool launching: false
+    property bool exiting: false
+
+    signal authFailed()
+
+    // Single-shot timer to let the exit animation finish before quitting the greeter compositor
+    Timer {
+        id: quitDelayTimer
+        interval: Math.max(1, Theme.animPopoverOut)
+        repeat: false
+        onTriggered: quitCompositorProcess.running = true
+    }
 
     function sanitizeUsername(raw) {
         const value = (raw || "").trim();
@@ -223,7 +234,13 @@ ShellRoot {
         }
 
         function onLaunched() {
-            quitCompositorProcess.running = true;
+            if (Theme.motionEnabled && Theme.animPopoverOut > 0) {
+                root.exiting = true;
+                quitDelayTimer.interval = Theme.animPopoverOut;
+                quitDelayTimer.restart();
+            } else {
+                quitCompositorProcess.running = true;
+            }
         }
 
         function onAuthFailure(message) {
@@ -233,6 +250,7 @@ ShellRoot {
             root.echoResponse = false;
             root.isError = true;
             root.statusMessage = (message && message.length > 0) ? message : Strings.greeterAuthFailed;
+            root.authFailed();
             if (Greetd.state !== GreetdState.Inactive) {
                 Greetd.cancelSession();
             }
@@ -244,6 +262,7 @@ ShellRoot {
             root.awaitingResponse = false;
             root.isError = true;
             root.statusMessage = (err && err.length > 0) ? err : Strings.greeterAuthFailed;
+            root.authFailed();
         }
     }
 
@@ -252,7 +271,7 @@ ShellRoot {
         precision: SystemClock.Minutes
     }
 
-    // Sharp native QHD wallpaper on WlrLayer.Background (blur applies only to kj-auth cards)
+    // Sharp native wallpaper on WlrLayer.Background (blur applies only to kj-auth surfaces)
     WallpaperLayer {}
 
     Variants {
@@ -285,247 +304,411 @@ ShellRoot {
             Item {
                 anchors.fill: parent
 
-                // Top-center localized clock inside frosted 14px island (backdrop stays sharp)
-                Rectangle {
-                    visible: greeterWindow.isPrimary
-                    anchors.top: parent.top
-                    anchors.topMargin: Theme.space6
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    height: greeterClockText.implicitHeight + Theme.space3 * 2
-                    implicitWidth: greeterClockText.implicitWidth + Theme.space4 * 2
-                    radius: Theme.radiusIsland
-                    color: Theme.surfaceFrosted
-                    border.width: Theme.borderWidth
-                    border.color: Theme.borderFrosted
-
-                    UiText {
-                        id: greeterClockText
-                        anchors.centerIn: parent
-                        role: "display"
-                        tabular: true
-                        text: Strings.formatClock(systemClock.date)
-                        color: Theme.textPrimary
+                // Entrance animation when greeter mounts (pure opacity + Translate y; zero scale text wobble)
+                ParallelAnimation {
+                    id: greeterEnterAnim
+                    NumberAnimation {
+                        target: greeterClockCard; property: "opacity"
+                        from: 0.0; to: 1.0
+                        duration: Theme.motionLevel === "reduced" ? 110 : 210
+                        easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: greeterClockCard; property: "animY"
+                        from: 16; to: 0
+                        duration: Theme.motionLevel === "reduced" ? 110 : 220
+                        easing.type: Easing.OutCubic
+                    }
+                    SequentialAnimation {
+                        PauseAnimation { duration: Theme.motionLevel === "spring" ? 45 : 0 }
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: loginCard; property: "opacity"
+                                from: 0.0; to: 1.0
+                                duration: Theme.motionLevel === "reduced" ? 110 : 210
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                target: loginCard; property: "animY"
+                                from: 18; to: 0
+                                duration: Theme.motionLevel === "reduced" ? 110 : 220
+                                easing.type: Easing.OutCubic
+                            }
+                        }
                     }
                 }
 
-                // Unified 380px matte login card (no decorative badges)
-                SurfaceCard {
-                    id: loginCard
+                // Smooth exit transition before session launch
+                ParallelAnimation {
+                    id: greeterExitAnim
+                    NumberAnimation {
+                        target: greeterStack; property: "opacity"
+                        to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: greeterStack; property: "exitY"
+                        to: -10; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                    }
+                }
+
+                // Tactile horizontal micro-shake on auth failure
+                SequentialAnimation {
+                    id: greeterShakeAnim
+                    NumberAnimation { target: loginCard; property: "shakeX"; to: -7; duration: 35; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: loginCard; property: "shakeX"; to: 7; duration: 40; easing.type: Easing.InOutCubic }
+                    NumberAnimation { target: loginCard; property: "shakeX"; to: -4; duration: 35; easing.type: Easing.InOutCubic }
+                    NumberAnimation { target: loginCard; property: "shakeX"; to: 4; duration: 35; easing.type: Easing.InOutCubic }
+                    NumberAnimation { target: loginCard; property: "shakeX"; to: 0; duration: 35; easing.type: Easing.OutCubic }
+                }
+
+                Connections {
+                    target: root
+                    function onExitingChanged() {
+                        if (root.exiting && greeterWindow.isPrimary && Theme.motionEnabled) {
+                            greeterEnterAnim.stop();
+                            greeterExitAnim.restart();
+                        }
+                    }
+                    function onAuthFailed() {
+                        if (greeterWindow.isPrimary && Theme.motionEnabled) {
+                            greeterShakeAnim.restart();
+                        }
+                    }
+                }
+
+                Component.onCompleted: {
+                    if (!greeterWindow.isPrimary) {
+                        return;
+                    }
+                    if (Theme.motionEnabled) {
+                        Qt.callLater(function() {
+                            greeterEnterAnim.restart();
+                        });
+                    } else {
+                        greeterClockCard.opacity = 1.0;
+                        greeterClockCard.animY = 0;
+                        loginCard.opacity = 1.0;
+                        loginCard.animY = 0;
+                    }
+                }
+
+                // Centered vertical stack: crisp architectural clock + Ceramic Coral Bento login card
+                Column {
+                    id: greeterStack
                     visible: greeterWindow.isPrimary
-                    width: Theme.authCardWidth
-                    height: cardColumn.implicitHeight + Theme.space6 * 2
                     anchors.centerIn: parent
+                    spacing: Theme.space4
 
-                    function applyRememberedUser() {
-                        if (root.rememberedUser.length > 0 && userField.text.length === 0) {
-                            userField.text = root.rememberedUser;
-                            if (greeterWindow.isPrimary) {
-                                passwordField.focusInput();
-                            }
-                        }
-                    }
+                    property real exitY: 0
+                    transform: Translate { y: greeterStack.exitY }
 
-                    Component.onCompleted: {
-                        if (greeterWindow.isPrimary) {
-                            if (root.rememberedUser.length > 0) {
-                                applyRememberedUser();
-                            } else {
-                                userField.focusInput();
-                            }
-                        }
-                    }
+                    // Minimal Ceramic clock pill (tabular HH:MM + subtle Coral divider + localized date)
+                    Rectangle {
+                        id: greeterClockCard
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Theme.authCardWidth
+                        height: clockCol.implicitHeight + 22
+                        radius: Theme.radiusPanel
+                        color: Theme.railBg
+                        border.width: Theme.borderWidth
+                        border.color: Theme.borderFrosted
 
-                    Connections {
-                        target: root
-                        function onRememberedUserChanged() {
-                            loginCard.applyRememberedUser();
-                        }
-                    }
+                        property real animY: Theme.motionEnabled ? 16 : 0
+                        opacity: Theme.motionEnabled ? 0.0 : 1.0
+                        transform: Translate { y: greeterClockCard.animY }
 
-                    Column {
-                        id: cardColumn
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: Theme.space6
-                        spacing: Theme.space4
-
-                        UiText {
-                            width: parent.width
-                            role: "title"
-                            text: Strings.greeterTitle
-                            color: Theme.textPrimary
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            height: Theme.borderWidth
-                            color: Theme.borderSubtle
-                        }
-
-                        // Wayland session selector (only place where "Umbriel" appears as technical data)
                         Column {
-                            width: parent.width
-                            spacing: Theme.space1
+                            id: clockCol
+                            anchors.centerIn: parent
+                            spacing: 4
 
-                            UiText {
-                                role: "body"
-                                text: Strings.greeterSessionLabel
-                                color: Theme.textSecondary
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: Strings.formatTime(systemClock.date, true)
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 48
+                                font.weight: Font.Light
+                                font.letterSpacing: -1.5
+                                font.features: ({ "tnum": 1 })
+                                renderType: Theme.fontRenderType
                             }
 
-                            Rectangle {
-                                width: parent.width
-                                height: 40
-                                radius: Theme.barRadius
-                                color: Theme.surfaceSecondary
-                                border.width: Theme.borderWidth
-                                border.color: Theme.borderSubtle
+                            Row {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                spacing: 7
 
-                                UiText {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.space3
-                                    anchors.right: sessionControls.left
-                                    anchors.rightMargin: Theme.space2
+                                Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    role: "body"
-                                    text: root.activeSession.name
-                                    color: Theme.textPrimary
-                                    elide: Text.ElideRight
+                                    width: 5
+                                    height: 5
+                                    radius: 2.5
+                                    color: Theme.accent
                                 }
 
-                                Row {
-                                    id: sessionControls
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: Theme.space2
+                                UiText {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Theme.space1
-                                    visible: root.sessions.length > 1
+                                    role: "caption"
+                                    font.weight: Font.Medium
+                                    text: Strings.formatShortDate(systemClock.date).toUpperCase()
+                                    color: Theme.textSecondary
+                                }
+                            }
+                        }
+                    }
 
-                                    ActionButton {
-                                        size: "compact"
-                                        variant: "ghost"
-                                        iconName: "chevron-left"
-                                        iconSize: 14
-                                        onClicked: root.cycleSession(-1)
+                    // Ceramic Coral Bento auth shell (matches ControlCenterPopover & SettingsWindow)
+                    Rectangle {
+                        id: loginCard
+                        width: Theme.authCardWidth
+                        height: innerAuthCard.implicitHeight + (Theme.bentoPadding * 2)
+                        radius: Theme.radiusPanel
+                        color: Theme.railBg
+                        border.width: Theme.borderWidth
+                        border.color: Theme.borderFrosted
+
+                        property real animY: Theme.motionEnabled ? 18 : 0
+                        property real shakeX: 0
+                        opacity: Theme.motionEnabled ? 0.0 : 1.0
+                        transform: Translate { x: loginCard.shakeX; y: loginCard.animY }
+
+                        function applyRememberedUser() {
+                            if (root.rememberedUser.length > 0 && userField.text.length === 0) {
+                                userField.text = root.rememberedUser;
+                                if (greeterWindow.isPrimary) {
+                                    passwordField.focusInput();
+                                }
+                            }
+                        }
+
+                        Component.onCompleted: {
+                            if (greeterWindow.isPrimary) {
+                                if (root.rememberedUser.length > 0) {
+                                    applyRememberedUser();
+                                } else {
+                                    userField.focusInput();
+                                }
+                            }
+                        }
+
+                        Connections {
+                            target: root
+                            function onRememberedUserChanged() {
+                                loginCard.applyRememberedUser();
+                            }
+                        }
+
+                        BentoCard {
+                            id: innerAuthCard
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: Theme.bentoPadding
+                            pad: Theme.space4
+                            spacing: Theme.space3
+
+                            // Card header: kj-logo + title + compact Wayland session pill
+                            Item {
+                                width: parent.width
+                                height: 24
+
+                                Row {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: Theme.space2
+
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "kj-logo"
+                                        size: 16
+                                        color: Theme.accent
                                     }
 
-                                    ActionButton {
-                                        size: "compact"
-                                        variant: "ghost"
-                                        iconName: "chevron-right"
-                                        iconSize: 14
+                                    UiText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "title"
+                                        font.weight: Font.DemiBold
+                                        text: Strings.greeterTitle
+                                        color: Theme.textPrimary
+                                    }
+                                }
+
+                                // Compact session selector pill
+                                Rectangle {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 24
+                                    implicitWidth: sessRow.implicitWidth + 12
+                                    radius: Theme.bentoRowRadius
+                                    color: Theme.surfaceSecondary
+                                    border.width: Theme.borderWidth
+                                    border.color: Theme.borderHairline
+
+                                    StateOverlay {
+                                        hovered: root.sessions.length > 1 && sessMouse.containsMouse
+                                        pressed: root.sessions.length > 1 && sessMouse.pressed
+                                    }
+
+                                    Row {
+                                        id: sessRow
+                                        anchors.centerIn: parent
+                                        spacing: 4
+
+                                        UiText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            role: "micro"
+                                            font.weight: Font.Medium
+                                            text: root.activeSession.name
+                                            color: Theme.textSecondary
+                                        }
+
+                                        Icon {
+                                            visible: root.sessions.length > 1
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            name: "chevron-right"
+                                            size: 11
+                                            color: Theme.textMuted
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: sessMouse
+                                        anchors.fill: parent
+                                        enabled: root.sessions.length > 1
+                                        hoverEnabled: true
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                         onClicked: root.cycleSession(1)
                                     }
                                 }
                             }
-                        }
 
-                        // Username field
-                        Column {
-                            width: parent.width
-                            spacing: Theme.space1
-
-                            UiText {
-                                role: "body"
-                                text: Strings.greeterUserLabel
-                                color: Theme.textSecondary
+                            Rectangle {
+                                width: parent.width
+                                height: Theme.borderWidth
+                                color: Theme.borderHairline
                             }
 
-                            TextField {
-                                id: userField
+                            // Username field
+                            Column {
                                 width: parent.width
-                                placeholder: Strings.greeterUserPlaceholder
-                                enabled: !root.busy && !root.launching
-                                inputItem.KeyNavigation.tab: passwordField.inputItem
+                                spacing: Theme.space1
 
-                                onAccepted: {
-                                    if (passwordField.text.length === 0) {
-                                        passwordField.focusInput();
-                                    } else {
+                                UiText {
+                                    role: "caption"
+                                    font.weight: Font.Medium
+                                    text: Strings.greeterUserLabel
+                                    color: Theme.textSecondary
+                                }
+
+                                TextField {
+                                    id: userField
+                                    width: parent.width
+                                    placeholder: Strings.greeterUserPlaceholder
+                                    enabled: !root.busy && !root.launching
+                                    inputItem.KeyNavigation.tab: passwordField.inputItem
+
+                                    onAccepted: {
+                                        if (passwordField.text.length === 0) {
+                                            passwordField.focusInput();
+                                        } else {
+                                            const pwd = passwordField.text;
+                                            passwordField.text = "";
+                                            root.submitCredentials(userField.text, pwd);
+                                        }
+                                    }
+
+                                    onEscaped: {
+                                        passwordField.text = "";
+                                        root.resetAuth();
+                                    }
+                                }
+                            }
+
+                            // Password field
+                            Column {
+                                width: parent.width
+                                spacing: Theme.space1
+
+                                UiText {
+                                    role: "caption"
+                                    font.weight: Font.Medium
+                                    text: Strings.greeterPasswordLabel
+                                    color: Theme.textSecondary
+                                }
+
+                                TextField {
+                                    id: passwordField
+                                    width: parent.width
+                                    password: !root.echoResponse
+                                    placeholder: Strings.greeterPasswordPlaceholder
+                                    error: root.isError && Greetd.available
+                                    enabled: !root.busy && !root.launching
+                                    inputItem.KeyNavigation.backtab: userField.inputItem
+
+                                    onAccepted: {
                                         const pwd = passwordField.text;
                                         passwordField.text = "";
                                         root.submitCredentials(userField.text, pwd);
                                     }
-                                }
 
-                                onEscaped: {
-                                    passwordField.text = "";
-                                    root.resetAuth();
+                                    onEscaped: {
+                                        passwordField.text = "";
+                                        root.resetAuth();
+                                    }
                                 }
                             }
-                        }
 
-                        // Password field
-                        Column {
-                            width: parent.width
-                            spacing: Theme.space1
-
-                            UiText {
-                                role: "body"
-                                text: Strings.greeterPasswordLabel
-                                color: Theme.textSecondary
-                            }
-
-                            TextField {
-                                id: passwordField
+                            // Semantic inline error / status banner
+                            Rectangle {
+                                visible: root.statusMessage.length > 0
                                 width: parent.width
-                                password: !root.echoResponse
-                                placeholder: Strings.greeterPasswordPlaceholder
-                                error: root.isError && Greetd.available
-                                enabled: !root.busy && !root.launching
-                                inputItem.KeyNavigation.backtab: userField.inputItem
+                                implicitHeight: statusRow.implicitHeight + 12
+                                radius: Theme.radiusControl
+                                color: root.isError ? Theme.dangerSubtle : Theme.surfaceSecondary
+                                border.width: Theme.borderWidth
+                                border.color: root.isError ? Theme.dangerBorder : Theme.borderHairline
 
-                                onAccepted: {
+                                Row {
+                                    id: statusRow
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.margins: 8
+                                    spacing: 6
+
+                                    Icon {
+                                        visible: root.isError
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "alert-circle"
+                                        size: 14
+                                        color: Theme.danger
+                                    }
+
+                                    UiText {
+                                        width: root.isError ? (parent.width - 20) : parent.width
+                                        role: "caption"
+                                        text: root.statusMessage
+                                        color: root.isError ? Theme.danger : Theme.textSecondary
+                                        font.weight: root.isError ? Font.Medium : Font.Normal
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                            }
+
+                            // Primary Coral CTA
+                            ActionButton {
+                                width: parent.width
+                                size: "large"
+                                variant: "primary"
+                                text: root.launching
+                                    ? Strings.greeterLaunching
+                                    : (root.busy ? Strings.greeterAuthenticating : Strings.greeterSubmit)
+                                enabled: !root.busy && !root.launching && Greetd.available
+                                onClicked: {
                                     const pwd = passwordField.text;
                                     passwordField.text = "";
                                     root.submitCredentials(userField.text, pwd);
                                 }
-
-                                onEscaped: {
-                                    passwordField.text = "";
-                                    root.resetAuth();
-                                }
-                            }
-                        }
-
-                        // Status / semantic error line
-                        Row {
-                            visible: root.statusMessage.length > 0
-                            width: parent.width
-                            spacing: 6
-
-                            Icon {
-                                visible: root.isError
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "alert-circle"
-                                size: 14
-                                color: Theme.danger
-                            }
-
-                            UiText {
-                                width: root.isError ? (parent.width - 20) : parent.width
-                                role: "body"
-                                text: root.statusMessage
-                                color: root.isError ? Theme.danger : Theme.textSecondary
-                                font.weight: root.isError ? Font.Medium : Font.Normal
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-
-                        // Clean text-only primary CTA (1:1 with LockScreen)
-                        ActionButton {
-                            width: parent.width
-                            size: "large"
-                            variant: "primary"
-                            text: root.launching
-                                ? Strings.greeterLaunching
-                                : (root.busy ? Strings.greeterAuthenticating : Strings.greeterSubmit)
-                            enabled: !root.busy && !root.launching && Greetd.available
-                            onClicked: {
-                                const pwd = passwordField.text;
-                                passwordField.text = "";
-                                root.submitCredentials(userField.text, pwd);
                             }
                         }
                     }

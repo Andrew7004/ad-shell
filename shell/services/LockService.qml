@@ -2,15 +2,29 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Services.Pam
+import "../theme"
 import "../i18n"
 
 QtObject {
     id: root
 
     property bool locked: false
+    property bool unlocking: false
     property bool authenticating: false
     property string statusMessage: ""
     property string pendingPassword: ""
+
+    signal authFailed()
+
+    // Single-shot timer to let the unlock exit animation finish before releasing WlSessionLock
+    property Timer unlockFinishTimer: Timer {
+        interval: 165
+        repeat: false
+        onTriggered: {
+            root.locked = false;
+            root.unlocking = false;
+        }
+    }
 
     property PamContext pam: PamContext {
         config: "login"
@@ -29,9 +43,17 @@ QtObject {
 
             if (result === PamResult.Success) {
                 root.statusMessage = "";
-                root.locked = false;
+                if (Theme.motionEnabled) {
+                    root.unlocking = true;
+                    root.unlockFinishTimer.interval = Theme.motionLevel === "reduced" ? 95 : 165;
+                    root.unlockFinishTimer.restart();
+                } else {
+                    root.unlocking = false;
+                    root.locked = false;
+                }
             } else {
                 root.statusMessage = Strings.lockAuthFailed;
+                root.authFailed();
             }
         }
 
@@ -39,14 +61,17 @@ QtObject {
             root.pendingPassword = "";
             root.authenticating = false;
             root.statusMessage = Strings.lockAuthFailed;
+            root.authFailed();
         }
     }
 
     function lock() {
+        unlockFinishTimer.stop();
         LauncherService.hide();
         ControlCenterService.hide();
         pendingPassword = "";
         authenticating = false;
+        unlocking = false;
         statusMessage = "";
         locked = true;
     }

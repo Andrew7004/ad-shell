@@ -9,8 +9,8 @@ xwayland = false
 # Outputs are auto-detected dynamically by Umbriel
 
 [colors]
-# Match Theme.gray100 (#F7F7F7) so there is no flash before Quickshell renders
-backdrop = "#F7F7F7FF"
+# Neutral dark ceramic backdrop to prevent white flashes before Quickshell paints
+backdrop = "#141414FF"
 
 [input.keyboard]
 numlock_toggle = true

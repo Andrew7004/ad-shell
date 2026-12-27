@@ -253,14 +253,21 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
     run_cmd sudo cp -a "$REPO_DIR/shell" "$REPO_DIR/compositor" /usr/local/share/kj-shell/
     run_cmd sudo chmod -R a+rX /usr/local/share/kj-shell
 
-    run_cmd sudo install -Dm644 "$REPO_DIR/greetd/tmpfiles-kj-shell.conf" /etc/tmpfiles.d/kj-shell.conf
+    TMPFILES_TMP="$(mktemp)"
+    GREETD_TMP="$(mktemp)"
+    trap 'rm -f -- "$TMPFILES_TMP" "$GREETD_TMP"' EXIT
+    sed "s/__USER__/${USER}/g" "$REPO_DIR/greetd/tmpfiles-kj-shell.conf" > "$TMPFILES_TMP"
+    run_cmd sudo install -Dm644 "$TMPFILES_TMP" /etc/tmpfiles.d/kj-shell.conf
     if command -v systemd-tmpfiles >/dev/null 2>&1; then
         run_cmd sudo systemd-tmpfiles --create /etc/tmpfiles.d/kj-shell.conf
     fi
 
-    GREETD_TMP="$(mktemp)"
-    trap 'rm -f -- "$GREETD_TMP"' EXIT
-    sed "s/__USER__/${USER}/g" "$REPO_DIR/greetd/config.toml" > "$GREETD_TMP"
+    # Seed shared greeter theme file with current shell theme if present
+    if [[ -f "$XDG_CFG/kj-shell/theme" && -w /var/cache/kj-shell/theme ]]; then
+        run_cmd cp -- "$XDG_CFG/kj-shell/theme" /var/cache/kj-shell/theme
+    fi
+
+    cp -- "$REPO_DIR/greetd/config.toml" "$GREETD_TMP"
     if [[ -f /etc/greetd/config.toml ]]; then
         log "Backing up /etc/greetd/config.toml -> /etc/greetd/config.toml.bak.${STAMP}"
         run_cmd sudo cp -- /etc/greetd/config.toml "/etc/greetd/config.toml.bak.${STAMP}"

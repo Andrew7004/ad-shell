@@ -125,9 +125,8 @@ action = "overview-open"
 "Mod+Shift+S" = { action = "spawn qs ipc -c kj-shell call capture toggle", repeat = false }
 "Mod+Shift+R" = { action = "spawn qs ipc -c kj-shell call recorder toggle", repeat = false }
 "Print" = { action = "spawn qs ipc -c kj-shell call capture toggle", repeat = false }
-"Mod+Alt+L" = { action = "spawn qs ipc -c kj-shell call lock lock", repeat = false }
+"Mod+L" = { action = "spawn qs ipc -c kj-shell call lock lock", repeat = false }
 "Mod+Q" = { action = "window-close", repeat = false }
-"Mod+Escape" = "session-quit"
 "Mod+Shift+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true, repeat = false }
 
 # Audio (Pipewire via Quickshell IPC + OSD)
@@ -217,7 +216,7 @@ corner_radius = 0
 
 [[window_rule]]
 match.app_id = "^org\\.quickshell$"
-match.title = "^Configuración$"
+match.title = "^(Configuración|Settings)$"
 default_floating = true
 default_floating_size_px = { width = 840, height = 600 }
 default_position = { x = 0, y = 0, anchor = "center" }
@@ -231,7 +230,7 @@ focus_on_activate = true
 
 [[window_rule]]
 match.app_id = "^org\\.quickshell$"
-match.title = "^Archivos$"
+match.title = "^(Archivos|Files)$"
 default_floating = true
 default_floating_size_px = { width = 920, height = 600 }
 default_position = { x = 0, y = 0, anchor = "center" }

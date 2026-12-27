@@ -16,6 +16,8 @@ QtObject {
 
     readonly property string configDir: (Quickshell.env("HOME") || "") + "/.config/kj-shell"
     readonly property string themeFilePath: configDir + "/theme"
+    readonly property string sharedThemeFilePath: "/var/cache/kj-shell/theme"
+    property bool _userThemeLoaded: false
 
     // Umbriel compositor window border colors (#RRGGBBAA), synced live via native IPC
 
@@ -29,6 +31,26 @@ QtObject {
         onLoaded: {
             const saved = (text() || "").trim().toLowerCase();
             if (saved === "light" || saved === "dark") {
+                root._userThemeLoaded = true;
+                root.mode = saved;
+            }
+        }
+    }
+
+    // Shared theme state for greetd (written by desktop user, read by greeter)
+    property FileView sharedThemeFile: FileView {
+        path: root.sharedThemeFilePath
+        preload: true
+        blockWrites: true
+        atomicWrites: true
+        printErrors: false
+
+        onLoaded: {
+            if (root._userThemeLoaded) {
+                return;
+            }
+            const saved = (text() || "").trim().toLowerCase();
+            if (saved === "light" || saved === "dark") {
                 root.mode = saved;
             }
         }
@@ -40,6 +62,7 @@ QtObject {
             if (exitCode === 0) {
                 root.themeFile.setText(root.mode + "\n");
             }
+            root.sharedThemeFile.setText(root.mode + "\n");
         }
     }
 

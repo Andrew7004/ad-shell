@@ -23,10 +23,11 @@ WlSessionLock {
         }
 
         Rectangle {
+            id: surfaceRoot
             anchors.fill: parent
             color: Theme.canvasBg
 
-            // Sharp native QHD wallpaper (zero global blur, unloaded when unlocked)
+            // Sharp native wallpaper painted synchronously on frame 0 (zero black/transparent flash)
             Image {
                 anchors.fill: parent
                 source: sessionLock.locked ? Theme.wallpaper : ""
@@ -34,143 +35,313 @@ WlSessionLock {
                     ? Qt.size(Math.round(width * lockSurface.dpr), Math.round(height * lockSurface.dpr))
                     : Qt.size(0, 0)
                 fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: false
+                asynchronous: false
+                cache: true
                 smooth: true
                 mipmap: false
             }
 
-            // Top-center localized clock inside frosted 14px island
-            Rectangle {
-                anchors.top: parent.top
-                anchors.topMargin: Theme.space6
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: lockClockText.implicitHeight + Theme.space3 * 2
-                implicitWidth: lockClockText.implicitWidth + Theme.space4 * 2
-                radius: Theme.radiusIsland
-                color: Theme.surfaceFrosted
-                border.width: Theme.borderWidth
-                border.color: Theme.borderFrosted
-
-                UiText {
-                    id: lockClockText
-                    anchors.centerIn: parent
-                    role: "display"
-                    tabular: true
-                    text: Strings.formatClock(lockClock.date)
-                    color: Theme.textPrimary
+            // Crisp staggered enter animation on lock (pure opacity + Translate y; zero scale text wobble)
+            ParallelAnimation {
+                id: lockEnterAnim
+                NumberAnimation {
+                    target: lockClockCard; property: "opacity"
+                    from: 0.0; to: 1.0
+                    duration: Theme.motionLevel === "reduced" ? 110 : 210
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: lockClockCard; property: "animY"
+                    from: 16; to: 0
+                    duration: Theme.motionLevel === "reduced" ? 110 : 220
+                    easing.type: Easing.OutCubic
+                }
+                SequentialAnimation {
+                    PauseAnimation { duration: Theme.motionLevel === "spring" ? 45 : 0 }
+                    ParallelAnimation {
+                        NumberAnimation {
+                            target: unlockCard; property: "opacity"
+                            from: 0.0; to: 1.0
+                            duration: Theme.motionLevel === "reduced" ? 110 : 210
+                            easing.type: Easing.OutCubic
+                        }
+                        NumberAnimation {
+                            target: unlockCard; property: "animY"
+                            from: 18; to: 0
+                            duration: Theme.motionLevel === "reduced" ? 110 : 220
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                 }
             }
 
-            // Unified 380px matte unlock card (1:1 proportions with greeter)
-            SurfaceCard {
-                id: unlockCard
-                width: Theme.authCardWidth
-                height: cardColumn.implicitHeight + Theme.space6 * 2
-                anchors.centerIn: parent
+            // Smooth unlock exit animation (keeps surface opaque so Wayland never flashes black)
+            ParallelAnimation {
+                id: lockExitAnim
+                NumberAnimation {
+                    target: lockStack; property: "opacity"
+                    to: 0.0
+                    duration: Theme.motionLevel === "reduced" ? 90 : 155
+                    easing.type: Easing.InCubic
+                }
+                NumberAnimation {
+                    target: lockStack; property: "exitY"
+                    to: -12
+                    duration: Theme.motionLevel === "reduced" ? 90 : 155
+                    easing.type: Easing.InCubic
+                }
+            }
 
-                Component.onCompleted: {
-                    passwordField.focusInput();
+            // Tactile horizontal micro-shake on wrong password
+            SequentialAnimation {
+                id: lockShakeAnim
+                NumberAnimation { target: unlockCard; property: "shakeX"; to: -7; duration: 35; easing.type: Easing.OutCubic }
+                NumberAnimation { target: unlockCard; property: "shakeX"; to: 7; duration: 40; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: unlockCard; property: "shakeX"; to: -4; duration: 35; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: unlockCard; property: "shakeX"; to: 4; duration: 35; easing.type: Easing.InOutCubic }
+                NumberAnimation { target: unlockCard; property: "shakeX"; to: 0; duration: 35; easing.type: Easing.OutCubic }
+            }
+
+            Connections {
+                target: LockService
+                function onUnlockingChanged() {
+                    if (LockService.unlocking && Theme.motionEnabled) {
+                        lockEnterAnim.stop();
+                        lockExitAnim.restart();
+                    }
+                }
+                function onAuthFailed() {
+                    if (Theme.motionEnabled) {
+                        lockShakeAnim.restart();
+                    }
+                }
+            }
+
+            Component.onCompleted: {
+                if (Theme.motionEnabled) {
+                    Qt.callLater(function() {
+                        lockEnterAnim.restart();
+                    });
+                } else {
+                    lockClockCard.opacity = 1.0;
+                    lockClockCard.animY = 0;
+                    unlockCard.opacity = 1.0;
+                    unlockCard.animY = 0;
+                }
+            }
+
+            // Centered vertical stack: crisp architectural clock + Ceramic Coral Bento unlock card (1:1 with greeter)
+            Column {
+                id: lockStack
+                anchors.centerIn: parent
+                spacing: Theme.space4
+
+                property real exitY: 0
+                transform: Translate { y: lockStack.exitY }
+
+                // Minimal Ceramic clock pill (tabular HH:MM + Coral dot + localized date)
+                Rectangle {
+                    id: lockClockCard
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Theme.authCardWidth
+                    height: clockCol.implicitHeight + 22
+                    radius: Theme.radiusPanel
+                    color: Theme.railBg
+                    border.width: Theme.borderWidth
+                    border.color: Theme.borderFrosted
+
+                    property real animY: Theme.motionEnabled ? 16 : 0
+                    opacity: Theme.motionEnabled ? 0.0 : 1.0
+                    transform: Translate { y: lockClockCard.animY }
+
+                    Column {
+                        id: clockCol
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: Strings.formatTime(lockClock.date, true)
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 48
+                            font.weight: Font.Light
+                            font.letterSpacing: -1.5
+                            font.features: ({ "tnum": 1 })
+                            renderType: Theme.fontRenderType
+                        }
+
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: 7
+
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 5
+                                height: 5
+                                radius: 2.5
+                                color: Theme.accent
+                            }
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                font.weight: Font.Medium
+                                text: Strings.formatShortDate(lockClock.date).toUpperCase()
+                                color: Theme.textSecondary
+                            }
+                        }
+                    }
                 }
 
-                Column {
-                    id: cardColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: Theme.space6
-                    spacing: Theme.space4
+                // Ceramic Coral Bento unlock shell (1:1 with greeter.qml)
+                Rectangle {
+                    id: unlockCard
+                    width: Theme.authCardWidth
+                    height: innerUnlockCard.implicitHeight + (Theme.bentoPadding * 2)
+                    radius: Theme.radiusPanel
+                    color: Theme.railBg
+                    border.width: Theme.borderWidth
+                    border.color: Theme.borderFrosted
 
-                    // Clean title (no decorative badges or compositor branding)
-                    UiText {
-                        width: parent.width
-                        role: "title"
-                        text: Strings.lockTitle
-                        color: Theme.textPrimary
+                    property real animY: Theme.motionEnabled ? 18 : 0
+                    property real shakeX: 0
+                    opacity: Theme.motionEnabled ? 0.0 : 1.0
+                    transform: Translate { x: unlockCard.shakeX; y: unlockCard.animY }
+
+                    Component.onCompleted: {
+                        passwordField.focusInput();
                     }
 
-                    Rectangle {
-                        width: parent.width
-                        height: Theme.borderWidth
-                        color: Theme.borderSubtle
-                    }
+                    BentoCard {
+                        id: innerUnlockCard
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: Theme.bentoPadding
+                        pad: Theme.space4
+                        spacing: Theme.space3
 
-                    Column {
-                        width: parent.width
-                        spacing: Theme.space1
-
-                        UiText {
-                            role: "body"
-                            text: Strings.greeterPasswordLabel
-                            color: Theme.textSecondary
-                        }
-
-                        TextField {
-                            id: passwordField
+                        // Card header: kj-logo + lock title
+                        Row {
                             width: parent.width
-                            password: true
-                            placeholder: Strings.lockPasswordPlaceholder
-                            error: LockService.statusMessage.length > 0
-                            enabled: !LockService.authenticating
-                            onAccepted: {
-                                const pwd = passwordField.text;
-                                passwordField.text = "";
-                                LockService.submitPassword(pwd);
+                            spacing: Theme.space2
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "kj-logo"
+                                size: 16
+                                color: Theme.accent
                             }
-                            onEscaped: {
-                                passwordField.text = "";
-                                LockService.cancelAuth();
-                            }
-                        }
-                    }
 
-                    // Semantic error line (danger)
-                    Row {
-                        visible: LockService.statusMessage.length > 0
-                        width: parent.width
-                        spacing: 6
-
-                        Icon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "alert-circle"
-                            size: 14
-                            color: Theme.danger
-                        }
-
-                        UiText {
-                            width: parent.width - 20
-                            role: "body"
-                            text: LockService.statusMessage
-                            color: Theme.danger
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    // Actions: clean text-only primary CTA (1:1 with greeter) + Suspend
-                    Column {
-                        width: parent.width
-                        spacing: Theme.space2
-
-                        ActionButton {
-                            width: parent.width
-                            size: "large"
-                            variant: "primary"
-                            text: LockService.authenticating ? Strings.lockChecking : Strings.lockUnlock
-                            enabled: !LockService.authenticating
-                            onClicked: {
-                                const pwd = passwordField.text;
-                                passwordField.text = "";
-                                LockService.submitPassword(pwd);
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "title"
+                                font.weight: Font.DemiBold
+                                text: Strings.lockTitle
+                                color: Theme.textPrimary
                             }
                         }
 
-                        ActionButton {
+                        Rectangle {
                             width: parent.width
-                            height: 36
-                            iconName: "moon"
-                            iconSize: 16
-                            text: Strings.lockSuspend
-                            onClicked: LockService.suspend()
+                            height: Theme.borderWidth
+                            color: Theme.borderHairline
+                        }
+
+                        Column {
+                            width: parent.width
+                            spacing: Theme.space1
+
+                            UiText {
+                                role: "caption"
+                                font.weight: Font.Medium
+                                text: Strings.greeterPasswordLabel
+                                color: Theme.textSecondary
+                            }
+
+                            TextField {
+                                id: passwordField
+                                width: parent.width
+                                password: true
+                                placeholder: Strings.lockPasswordPlaceholder
+                                error: LockService.statusMessage.length > 0
+                                enabled: !LockService.authenticating
+                                onAccepted: {
+                                    const pwd = passwordField.text;
+                                    passwordField.text = "";
+                                    LockService.submitPassword(pwd);
+                                }
+                                onEscaped: {
+                                    passwordField.text = "";
+                                    LockService.cancelAuth();
+                                }
+                            }
+                        }
+
+                        // Semantic inline error banner (danger)
+                        Rectangle {
+                            visible: LockService.statusMessage.length > 0
+                            width: parent.width
+                            implicitHeight: lockErrRow.implicitHeight + 12
+                            radius: Theme.radiusControl
+                            color: Theme.dangerSubtle
+                            border.width: Theme.borderWidth
+                            border.color: Theme.dangerBorder
+
+                            Row {
+                                id: lockErrRow
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.margins: 8
+                                spacing: 6
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "alert-circle"
+                                    size: 14
+                                    color: Theme.danger
+                                }
+
+                                UiText {
+                                    width: parent.width - 20
+                                    role: "caption"
+                                    text: LockService.statusMessage
+                                    color: Theme.danger
+                                    font.weight: Font.Medium
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+
+                        // Actions: primary Coral CTA + secondary Suspend
+                        Column {
+                            width: parent.width
+                            spacing: Theme.space2
+
+                            ActionButton {
+                                width: parent.width
+                                size: "large"
+                                variant: "primary"
+                                text: LockService.authenticating ? Strings.lockChecking : Strings.lockUnlock
+                                enabled: !LockService.authenticating
+                                onClicked: {
+                                    const pwd = passwordField.text;
+                                    passwordField.text = "";
+                                    LockService.submitPassword(pwd);
+                                }
+                            }
+
+                            ActionButton {
+                                width: parent.width
+                                height: 36
+                                variant: "secondary"
+                                iconName: "moon"
+                                iconSize: 15
+                                text: Strings.lockSuspend
+                                onClicked: LockService.suspend()
+                            }
                         }
                     }
                 }
