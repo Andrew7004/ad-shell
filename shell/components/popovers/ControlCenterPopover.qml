@@ -73,6 +73,8 @@ Loader {
                     subViewHost.opacity = 0.0;
                 }
                 exitAnim.stop();
+                viewStage.opacity = Theme.motionEnabled ? 0.0 : 1.0;
+                popoverCard.contentAnimY = Theme.motionEnabled ? -4 : 0;
                 enterAnim.restart();
                 keyHandler.forceActiveFocus();
             }
@@ -184,22 +186,42 @@ Loader {
                     NumberAnimation { duration: 165; easing.type: Easing.OutCubic }
                 }
 
-                property real animY: -8
+                property real animY: Theme.motionEnabled ? -8 : 0
+                property real contentAnimY: Theme.motionEnabled ? -4 : 0
                 transform: Translate { y: popoverCard.animY }
-                opacity: Theme.animBlurOpacityFloor
+                opacity: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0
 
-                // Pure Translate + opacity (zero fractional scale distortion on NativeRendering digits)
+                // Uniform Two-Phase Peel: no clip wrapper (intact 16px corners), no scale (zero NativeRendering jitter)
                 ParallelAnimation {
                     id: enterAnim
                     NumberAnimation {
                         target: popoverCard; property: "animY"
-                        from: -8; to: 0; duration: Theme.motionEnabled ? Math.round(160 * Theme.motionScale) : 0
+                        from: Theme.motionEnabled ? -8 : 0; to: 0
+                        duration: Theme.animPopoverIn
                         easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
                         target: popoverCard; property: "opacity"
-                        from: Theme.animBlurOpacityFloor; to: 1.0; duration: Theme.motionEnabled ? Math.round(130 * Theme.motionScale) : 0
+                        from: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0; to: 1.0
+                        duration: Theme.animOpacityIn
                         easing.type: Easing.OutCubic
+                    }
+                    SequentialAnimation {
+                        PauseAnimation { duration: Theme.motionLevel === "spring" ? 25 : 0 }
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: viewStage; property: "opacity"
+                                from: Theme.motionEnabled ? 0.0 : 1.0; to: 1.0
+                                duration: Theme.motionEnabled ? Math.round(130 * Theme.motionScale) : 0
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                target: popoverCard; property: "contentAnimY"
+                                from: Theme.motionEnabled ? -4 : 0; to: 0
+                                duration: Theme.motionEnabled ? Math.round(140 * Theme.motionScale) : 0
+                                easing.type: Easing.OutCubic
+                            }
+                        }
                     }
                 }
 
@@ -207,12 +229,24 @@ Loader {
                     id: exitAnim
                     onFinished: controlCenterLoader.closing = false
                     NumberAnimation {
+                        target: viewStage; property: "opacity"
+                        to: 0.0; duration: Theme.motionEnabled ? Math.round(65 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "contentAnimY"
+                        to: -4; duration: Theme.motionEnabled ? Math.round(65 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
                         target: popoverCard; property: "animY"
-                        to: -5; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: -6; duration: Theme.motionEnabled ? Math.round(105 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
                     }
                     NumberAnimation {
                         target: popoverCard; property: "opacity"
-                        to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: 0.0; duration: Theme.motionEnabled ? Math.round(105 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
                     }
                 }
 
@@ -288,6 +322,8 @@ Loader {
                     anchors.fill: parent
                     anchors.margins: Theme.bentoPadding
                     clip: true
+                    opacity: Theme.motionEnabled ? 0.0 : 1.0
+                    transform: Translate { y: popoverCard.contentAnimY }
 
                     // ========================================================
                     // MAIN VIEW: Card 1 (Connectivity) + Card 2 (Audio) + Card 3 (Theme & Power)

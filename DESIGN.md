@@ -113,4 +113,4 @@ Visual source of truth for `shell/` (Quickshell QML/Qt6). All design tokens live
   - `animFast`: `100 ms` · `animPress`: `85 ms` · `animThumb`: `120 ms`
   - `animTabSwitch`: `150 ms` · `animTheme`: `160 ms` · `animPopoverIn`: `170 ms` · `animPillSlide`: `175 ms`
   - Faster exits (`animPopoverOut`: `110 ms`, `animOpacityIn`: `120 ms`).
-- **`PanelWindow` open rule:** animate only `opacity`, `scale`, and `Translate` (`animBlurOpacityFloor: 0.42`); **never** animate `implicitHeight` during initial open.
+- **`PanelWindow` open/close rule (Two-Phase Peel):** animate strictly `opacity` and `Translate` (never fractional `scale` on `Text.NativeRendering` popovers, and **never** animate `implicitHeight` during initial open). On open, the ceramic outer shell glides in (`-10 → 0 px`, `170 ms`) followed `40 ms` later by inner Bento content; on close, inner content peels out fast (`65 ms`) before the outer shell retracts (`125 ms`).

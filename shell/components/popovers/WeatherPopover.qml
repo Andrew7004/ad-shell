@@ -132,6 +132,8 @@ Loader {
                 calendarMask.width = 0;
                 calendarCard.opacity = 0;
                 exitAnim.stop();
+                weatherCol.opacity = Theme.motionEnabled ? 0.0 : 1.0;
+                bentoContainer.contentAnimY = Theme.motionEnabled ? -4 : 0;
                 enterAnim.restart();
                 keyHandler.forceActiveFocus();
             }
@@ -183,22 +185,42 @@ Loader {
                 width: 284 + Math.round(calendarMask.width)
                 height: weatherCol.implicitHeight + (Theme.bentoPadding * 2)
 
-                property real animY: -8
+                property real animY: Theme.motionEnabled ? -8 : 0
+                property real contentAnimY: Theme.motionEnabled ? -4 : 0
                 transform: Translate { y: bentoContainer.animY }
-                opacity: Theme.animBlurOpacityFloor
+                opacity: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0
 
-                // Pure Translate + opacity (zero fractional scale distortion on NativeRendering digits)
+                // Uniform Two-Phase Peel: no clip wrapper (intact 16px corners), no scale (zero NativeRendering jitter)
                 ParallelAnimation {
                     id: enterAnim
                     NumberAnimation {
                         target: bentoContainer; property: "animY"
-                        from: -8; to: 0; duration: Theme.animPopoverIn
+                        from: Theme.motionEnabled ? -8 : 0; to: 0
+                        duration: Theme.animPopoverIn
                         easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
                         target: bentoContainer; property: "opacity"
-                        from: Theme.animBlurOpacityFloor; to: 1.0; duration: Theme.animOpacityIn
+                        from: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0; to: 1.0
+                        duration: Theme.animOpacityIn
                         easing.type: Easing.OutCubic
+                    }
+                    SequentialAnimation {
+                        PauseAnimation { duration: Theme.motionLevel === "spring" ? 25 : 0 }
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: weatherCol; property: "opacity"
+                                from: Theme.motionEnabled ? 0.0 : 1.0; to: 1.0
+                                duration: Theme.motionEnabled ? Math.round(130 * Theme.motionScale) : 0
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                target: bentoContainer; property: "contentAnimY"
+                                from: Theme.motionEnabled ? -4 : 0; to: 0
+                                duration: Theme.motionEnabled ? Math.round(140 * Theme.motionScale) : 0
+                                easing.type: Easing.OutCubic
+                            }
+                        }
                     }
                 }
 
@@ -209,12 +231,29 @@ Loader {
                         weatherPopoverLoader.closing = false;
                     }
                     NumberAnimation {
+                        target: weatherCol; property: "opacity"
+                        to: 0.0; duration: Theme.motionEnabled ? Math.round(65 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: calendarCard; property: "opacity"
+                        to: 0.0; duration: Theme.motionEnabled ? Math.round(65 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: bentoContainer; property: "contentAnimY"
+                        to: -4; duration: Theme.motionEnabled ? Math.round(65 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
                         target: bentoContainer; property: "animY"
-                        to: -5; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: -6; duration: Theme.motionEnabled ? Math.round(105 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
                     }
                     NumberAnimation {
                         target: bentoContainer; property: "opacity"
-                        to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: 0.0; duration: Theme.motionEnabled ? Math.round(105 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
                     }
                 }
 
@@ -223,6 +262,8 @@ Loader {
                 // ============================================================
                 Column {
                     id: weatherCol
+                    opacity: Theme.motionEnabled ? 0.0 : 1.0
+                    transform: Translate { y: bentoContainer.contentAnimY }
                     x: Theme.bentoPadding
                     y: Theme.bentoPadding
                     width: 272

@@ -40,6 +40,8 @@ Loader {
 
             function playEnter() {
                 exitAnim.stop();
+                bentoColumn.opacity = Theme.motionEnabled ? 0.0 : 1.0;
+                popoverCard.contentAnimY = Theme.motionEnabled ? -4 : 0;
                 enterAnim.restart();
                 keyHandler.forceActiveFocus();
             }
@@ -82,28 +84,42 @@ Loader {
                 width: parent.width
                 height: parent.height - 8
 
-                property real animY: -6
-                transformOrigin: Item.Top
+                property real animY: Theme.motionEnabled ? -8 : 0
+                property real contentAnimY: Theme.motionEnabled ? -4 : 0
                 transform: Translate { y: popoverCard.animY }
-                scale: 0.96
-                opacity: Theme.animBlurOpacityFloor
+                opacity: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0
 
+                // Uniform Two-Phase Peel: no clip wrapper (intact 16px corners), no scale (zero NativeRendering jitter)
                 ParallelAnimation {
                     id: enterAnim
                     NumberAnimation {
-                        target: popoverCard; property: "scale"
-                        from: 0.96; to: 1.0; duration: Theme.animPopoverIn
-                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
-                    }
-                    NumberAnimation {
                         target: popoverCard; property: "animY"
-                        from: -6; to: 0; duration: Theme.animPopoverIn
-                        easing.type: Theme.animSpringEasing; easing.overshoot: Theme.animSpringOvershoot
+                        from: Theme.motionEnabled ? -8 : 0; to: 0
+                        duration: Theme.animPopoverIn
+                        easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
                         target: popoverCard; property: "opacity"
-                        from: Theme.animBlurOpacityFloor; to: 1.0; duration: Theme.animOpacityIn
+                        from: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0; to: 1.0
+                        duration: Theme.animOpacityIn
                         easing.type: Easing.OutCubic
+                    }
+                    SequentialAnimation {
+                        PauseAnimation { duration: Theme.motionLevel === "spring" ? 25 : 0 }
+                        ParallelAnimation {
+                            NumberAnimation {
+                                target: bentoColumn; property: "opacity"
+                                from: Theme.motionEnabled ? 0.0 : 1.0; to: 1.0
+                                duration: Theme.motionEnabled ? Math.round(130 * Theme.motionScale) : 0
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                target: popoverCard; property: "contentAnimY"
+                                from: Theme.motionEnabled ? -4 : 0; to: 0
+                                duration: Theme.motionEnabled ? Math.round(140 * Theme.motionScale) : 0
+                                easing.type: Easing.OutCubic
+                            }
+                        }
                     }
                 }
 
@@ -111,21 +127,31 @@ Loader {
                     id: exitAnim
                     onFinished: capturePopoverLoader.closing = false
                     NumberAnimation {
-                        target: popoverCard; property: "scale"
-                        to: 0.96; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        target: bentoColumn; property: "opacity"
+                        to: 0.0; duration: Theme.motionEnabled ? Math.round(65 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
+                    }
+                    NumberAnimation {
+                        target: popoverCard; property: "contentAnimY"
+                        to: -4; duration: Theme.motionEnabled ? Math.round(65 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
                     }
                     NumberAnimation {
                         target: popoverCard; property: "animY"
-                        to: -3; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: -6; duration: Theme.motionEnabled ? Math.round(105 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
                     }
                     NumberAnimation {
                         target: popoverCard; property: "opacity"
-                        to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: 0.0; duration: Theme.motionEnabled ? Math.round(105 * Theme.motionScale) : 0
+                        easing.type: Easing.InCubic
                     }
                 }
 
                 Column {
                     id: bentoColumn
+                    opacity: Theme.motionEnabled ? 0.0 : 1.0
+                    transform: Translate { y: popoverCard.contentAnimY }
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
