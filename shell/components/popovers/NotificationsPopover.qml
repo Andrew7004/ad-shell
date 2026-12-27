@@ -85,27 +85,19 @@ Loader {
                 x: 0
                 y: 8
                 width: parent.width
-                height: Math.min(440, Math.max(150, popCol.implicitHeight + (Theme.bentoPadding * 2)))
+                height: Math.min(440, popCol.implicitHeight + (Theme.bentoPadding * 2))
 
                 property real animY: -8
-                transformOrigin: Item.Top
                 transform: Translate { y: popShell.animY }
-                scale: 0.96
                 opacity: Theme.animBlurOpacityFloor
 
+                // Pure Translate + opacity (zero fractional scale distortion on NativeRendering timestamps)
                 ParallelAnimation {
                     id: enterAnim
                     NumberAnimation {
-                        target: popShell; property: "scale"
-                        from: 0.96; to: 1.0; duration: Theme.animPopoverIn
-                        easing.type: Theme.animSpringEasing
-                        easing.overshoot: Theme.animSpringOvershoot
-                    }
-                    NumberAnimation {
                         target: popShell; property: "animY"
                         from: -8; to: 0; duration: Theme.animPopoverIn
-                        easing.type: Theme.animSpringEasing
-                        easing.overshoot: Theme.animSpringOvershoot
+                        easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
                         target: popShell; property: "opacity"
@@ -119,12 +111,8 @@ Loader {
                     id: exitAnim
                     onFinished: notifPopoverLoader.closing = false
                     NumberAnimation {
-                        target: popShell; property: "scale"
-                        to: 0.96; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
-                    }
-                    NumberAnimation {
                         target: popShell; property: "animY"
-                        to: -6; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
+                        to: -5; duration: Theme.animPopoverOut; easing.type: Easing.InCubic
                     }
                     NumberAnimation {
                         target: popShell; property: "opacity"
@@ -158,7 +146,7 @@ Loader {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "bell"
                                     size: 14
-                                    color: Theme.textSecondary
+                                    color: Theme.accent
                                 }
 
                                 UiText {
@@ -288,6 +276,25 @@ Loader {
                                     StateOverlay {
                                         hovered: histRowMouse.containsMouse
                                         pressed: histRowMouse.pressed
+                                    }
+
+                                    // 2px left Coral hover marker (matches sidebar accent language)
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 1
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        anchors.topMargin: 8
+                                        anchors.bottomMargin: 8
+                                        width: 2
+                                        radius: 1
+                                        color: Theme.accent
+                                        opacity: histRowMouse.containsMouse ? 1.0 : 0.0
+
+                                        Behavior on opacity {
+                                            enabled: Theme.motionEnabled
+                                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                        }
                                     }
 
                                     MouseArea {
