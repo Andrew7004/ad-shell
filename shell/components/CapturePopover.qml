@@ -200,10 +200,28 @@ Loader {
                                     width: parent.tileWidth
                                     height: 48
                                     radius: Theme.bentoRowRadius
-                                    color: "transparent"
+                                    color: Theme.surfaceSecondary
+                                    border.width: Theme.borderWidth
+                                    border.color: tileMouse.containsMouse ? Theme.accentBorder : Theme.railModuleBorder
+
+                                    Behavior on border.color {
+                                        ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                    }
+
+                                    // Opacity-only Coral hover wash (zero opaque-to-translucent RGB flash)
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: Theme.accentSubtle
+                                        opacity: tileMouse.containsMouse ? 1.0 : 0.0
+
+                                        Behavior on opacity {
+                                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                        }
+                                    }
 
                                     StateOverlay {
-                                        hovered: tileMouse.containsMouse
+                                        hovered: false
                                         pressed: tileMouse.pressed
                                     }
 
@@ -216,12 +234,21 @@ Loader {
                                     Column {
                                         anchors.centerIn: parent
                                         spacing: Theme.space1
+                                        transform: Translate {
+                                            y: (tileMouse.containsMouse && Theme.motionEnabled) ? -1.5 : 0
+                                            Behavior on y {
+                                                NumberAnimation {
+                                                    duration: Theme.motionEnabled ? Math.round(115 * Theme.motionScale) : 0
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                            }
+                                        }
 
                                         Icon {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             name: modelData.icon
                                             size: 16
-                                            color: Theme.textPrimary
+                                            color: tileMouse.containsMouse ? Theme.accent : Theme.textPrimary
                                         }
 
                                         UiText {
@@ -229,7 +256,7 @@ Loader {
                                             role: "caption"
                                             font.weight: Font.Medium
                                             text: modelData.label
-                                            color: Theme.textPrimary
+                                            color: tileMouse.containsMouse ? Theme.accent : Theme.textPrimary
                                         }
                                     }
 
@@ -264,12 +291,33 @@ Loader {
                                 height: 26
                                 implicitWidth: delayInner.implicitWidth + 12
                                 radius: Theme.bentoRowRadius
-                                color: hasDelay ? Theme.surfaceActive : Theme.surfaceSecondary
+                                color: Theme.surfaceSecondary
+                                border.width: Theme.borderWidth
+                                border.color: hasDelay ? Theme.accentBorder : Theme.railModuleBorder
+
+                                Behavior on border.color {
+                                    ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: parent.radius
+                                    color: Theme.accentSubtle
+                                    opacity: delayBtn.hasDelay ? 1.0 : 0.0
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                    }
+                                }
+
+                                transformOrigin: Item.Center
+                                scale: delayMouse.pressed ? Theme.pressScaleButton : 1.0
+                                Behavior on scale {
+                                    NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                }
 
                                 StateOverlay {
                                     hovered: delayMouse.containsMouse
                                     pressed: delayMouse.pressed
-                                    activeSurface: delayBtn.hasDelay
                                 }
 
                                 Row {
@@ -281,7 +329,7 @@ Loader {
                                         anchors.verticalCenter: parent.verticalCenter
                                         name: "timer"
                                         size: 12
-                                        color: delayBtn.hasDelay ? Theme.textOnActive : Theme.textSecondary
+                                        color: delayBtn.hasDelay ? Theme.accent : Theme.textSecondary
                                     }
 
                                     UiText {
@@ -290,7 +338,7 @@ Loader {
                                         tabular: true
                                         font.weight: Font.DemiBold
                                         text: CaptureService.delaySeconds + " s"
-                                        color: delayBtn.hasDelay ? Theme.textOnActive : Theme.textPrimary
+                                        color: delayBtn.hasDelay ? Theme.accent : Theme.textPrimary
                                     }
                                 }
 
@@ -322,19 +370,40 @@ Loader {
                                 height: 26
                                 anchors.verticalCenter: parent.verticalCenter
                                 radius: Theme.bentoRowRadius
-                                color: CaptureService.copyToClipboard ? Theme.surfaceActive : "transparent"
+                                color: Theme.surfaceSecondary
+                                border.width: Theme.borderWidth
+                                border.color: CaptureService.copyToClipboard ? Theme.accentBorder : Theme.railModuleBorder
+
+                                Behavior on border.color {
+                                    ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: parent.radius
+                                    color: Theme.accentSubtle
+                                    opacity: CaptureService.copyToClipboard ? 1.0 : 0.0
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                    }
+                                }
+
+                                transformOrigin: Item.Center
+                                scale: copyMouse.pressed ? Theme.pressScaleButton : 1.0
+                                Behavior on scale {
+                                    NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                }
 
                                 StateOverlay {
                                     hovered: copyMouse.containsMouse
                                     pressed: copyMouse.pressed
-                                    activeSurface: CaptureService.copyToClipboard
                                 }
 
                                 UiText {
                                     anchors.centerIn: parent
                                     role: "caption"
                                     text: Strings.captureCopyShort
-                                    color: CaptureService.copyToClipboard ? Theme.textOnActive : Theme.textSecondary
+                                    color: CaptureService.copyToClipboard ? Theme.accent : Theme.textSecondary
                                     font.weight: CaptureService.copyToClipboard ? Font.DemiBold : Font.Medium
                                 }
 
@@ -352,19 +421,40 @@ Loader {
                                 height: 26
                                 anchors.verticalCenter: parent.verticalCenter
                                 radius: Theme.bentoRowRadius
-                                color: CaptureService.saveToFile ? Theme.surfaceActive : "transparent"
+                                color: Theme.surfaceSecondary
+                                border.width: Theme.borderWidth
+                                border.color: CaptureService.saveToFile ? Theme.accentBorder : Theme.railModuleBorder
+
+                                Behavior on border.color {
+                                    ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: parent.radius
+                                    color: Theme.accentSubtle
+                                    opacity: CaptureService.saveToFile ? 1.0 : 0.0
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                    }
+                                }
+
+                                transformOrigin: Item.Center
+                                scale: saveMouse.pressed ? Theme.pressScaleButton : 1.0
+                                Behavior on scale {
+                                    NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                }
 
                                 StateOverlay {
                                     hovered: saveMouse.containsMouse
                                     pressed: saveMouse.pressed
-                                    activeSurface: CaptureService.saveToFile
                                 }
 
                                 UiText {
                                     anchors.centerIn: parent
                                     role: "caption"
                                     text: Strings.captureSaveShort
-                                    color: CaptureService.saveToFile ? Theme.textOnActive : Theme.textSecondary
+                                    color: CaptureService.saveToFile ? Theme.accent : Theme.textSecondary
                                     font.weight: CaptureService.saveToFile ? Font.DemiBold : Font.Medium
                                 }
 
@@ -502,12 +592,33 @@ Loader {
                                     width: parent.btnW
                                     height: 26
                                     radius: Theme.bentoRowRadius
-                                    color: RecorderService.audioSystem ? Theme.surfaceActive : Theme.surfaceSecondary
+                                    color: Theme.surfaceSecondary
+                                    border.width: Theme.borderWidth
+                                    border.color: RecorderService.audioSystem ? Theme.accentBorder : Theme.railModuleBorder
+
+                                    Behavior on border.color {
+                                        ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: Theme.accentSubtle
+                                        opacity: RecorderService.audioSystem ? 1.0 : 0.0
+                                        Behavior on opacity {
+                                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+
+                                    transformOrigin: Item.Center
+                                    scale: sysAudM.pressed ? Theme.pressScaleButton : 1.0
+                                    Behavior on scale {
+                                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                    }
 
                                     StateOverlay {
                                         hovered: sysAudM.containsMouse
                                         pressed: sysAudM.pressed
-                                        activeSurface: RecorderService.audioSystem
                                     }
 
                                     UiText {
@@ -515,7 +626,7 @@ Loader {
                                         role: "caption"
                                         font.weight: RecorderService.audioSystem ? Font.DemiBold : Font.Medium
                                         text: Strings.recorderAudioSystem
-                                        color: RecorderService.audioSystem ? Theme.textOnActive : Theme.textSecondary
+                                        color: RecorderService.audioSystem ? Theme.accent : Theme.textSecondary
                                     }
 
                                     MouseArea {
@@ -531,12 +642,33 @@ Loader {
                                     width: parent.btnW
                                     height: 26
                                     radius: Theme.bentoRowRadius
-                                    color: RecorderService.audioMic ? Theme.surfaceActive : Theme.surfaceSecondary
+                                    color: Theme.surfaceSecondary
+                                    border.width: Theme.borderWidth
+                                    border.color: RecorderService.audioMic ? Theme.accentBorder : Theme.railModuleBorder
+
+                                    Behavior on border.color {
+                                        ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: Theme.accentSubtle
+                                        opacity: RecorderService.audioMic ? 1.0 : 0.0
+                                        Behavior on opacity {
+                                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+
+                                    transformOrigin: Item.Center
+                                    scale: micAudM.pressed ? Theme.pressScaleButton : 1.0
+                                    Behavior on scale {
+                                        NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                                    }
 
                                     StateOverlay {
                                         hovered: micAudM.containsMouse
                                         pressed: micAudM.pressed
-                                        activeSurface: RecorderService.audioMic
                                     }
 
                                     UiText {
@@ -544,7 +676,7 @@ Loader {
                                         role: "caption"
                                         font.weight: RecorderService.audioMic ? Font.DemiBold : Font.Medium
                                         text: Strings.recorderAudioMic
-                                        color: RecorderService.audioMic ? Theme.textOnActive : Theme.textSecondary
+                                        color: RecorderService.audioMic ? Theme.accent : Theme.textSecondary
                                     }
 
                                     MouseArea {
