@@ -50,6 +50,12 @@ QtObject {
     property bool qtSyncEnabled: true
     property string qtStyle: "Fusion" // "Fusion" | "Breeze"
 
+    // Persisted system sound preferences
+    property bool systemSoundsEnabled: true
+    property real soundVolume: 0.60
+    property bool soundCapture: true
+    property bool soundNotifications: true
+
     // Reactive save status for sidebar footer: "saved" | "saving" | "applied"
     property string saveState: "saved"
     property bool _loaded: false
@@ -349,6 +355,31 @@ QtObject {
         scheduleSave();
     }
 
+    function setSystemSoundsEnabled(enabled) {
+        systemSoundsEnabled = Boolean(enabled);
+        SoundService.enabled = systemSoundsEnabled;
+        scheduleSave();
+    }
+
+    function setSoundVolume(vol) {
+        const clamped = Math.max(0.1, Math.min(1.0, Math.round(Number(vol) * 20) / 20));
+        soundVolume = clamped;
+        SoundService.volume = clamped;
+        scheduleSave();
+    }
+
+    function setSoundCapture(enabled) {
+        soundCapture = Boolean(enabled);
+        SoundService.captureSounds = soundCapture;
+        scheduleSave();
+    }
+
+    function setSoundNotifications(enabled) {
+        soundNotifications = Boolean(enabled);
+        SoundService.notificationSounds = soundNotifications;
+        scheduleSave();
+    }
+
     function setUiFont(family) {
         const clean = (family || "").trim();
         if (clean.length === 0 || clean === uiFont) {
@@ -444,7 +475,11 @@ QtObject {
             fontScale: root.fontScale,
             fontRendering: root.fontRendering,
             qtSyncEnabled: root.qtSyncEnabled,
-            qtStyle: root.qtStyle
+            qtStyle: root.qtStyle,
+            systemSoundsEnabled: root.systemSoundsEnabled,
+            soundVolume: root.soundVolume,
+            soundCapture: root.soundCapture,
+            soundNotifications: root.soundNotifications
         }, null, 2) + "\n";
     }
 
@@ -565,6 +600,22 @@ QtObject {
             }
             if (d.fontRendering === "native" || d.fontRendering === "qt") {
                 fontRendering = d.fontRendering;
+            }
+            if (typeof d.systemSoundsEnabled === "boolean") {
+                systemSoundsEnabled = d.systemSoundsEnabled;
+                SoundService.enabled = systemSoundsEnabled;
+            }
+            if (typeof d.soundVolume === "number" && !isNaN(d.soundVolume)) {
+                soundVolume = Math.max(0.1, Math.min(1.0, d.soundVolume));
+                SoundService.volume = soundVolume;
+            }
+            if (typeof d.soundCapture === "boolean") {
+                soundCapture = d.soundCapture;
+                SoundService.captureSounds = soundCapture;
+            }
+            if (typeof d.soundNotifications === "boolean") {
+                soundNotifications = d.soundNotifications;
+                SoundService.notificationSounds = soundNotifications;
             }
             if (typeof d.qtSyncEnabled === "boolean") {
                 qtSyncEnabled = d.qtSyncEnabled;

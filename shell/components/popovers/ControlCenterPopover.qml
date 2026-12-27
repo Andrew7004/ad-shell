@@ -47,6 +47,8 @@ Loader {
                     NetworkService.onPopoverOpened();
                 } else if (target === "bluetooth") {
                     BluetoothService.onPopoverOpened();
+                } else if (target === "audio") {
+                    AudioService.refreshMixer();
                 }
             }
 
@@ -781,13 +783,56 @@ Loader {
                                 }
                             }
 
-                            UiText {
+                            Rectangle {
                                 width: parent.width
-                                leftPadding: 32
-                                role: "micro"
-                                text: AudioService.sinkName || Strings.audioDefaultOutput
-                                color: Theme.textMuted
-                                elide: Text.ElideRight
+                                height: 24
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: audioSubMouse.containsMouse
+                                    pressed: audioSubMouse.pressed
+                                }
+
+                                UiText {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 32
+                                    anchors.right: audioChev.left
+                                    anchors.rightMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "micro"
+                                    text: AudioService.sinkName || Strings.audioDefaultOutput
+                                    color: audioSubMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                                    elide: Text.ElideRight
+                                }
+
+                                Icon {
+                                    id: audioChev
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "chevron-right"
+                                    size: 14
+                                    color: audioSubMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+
+                                    transform: Translate {
+                                        x: (audioSubMouse.containsMouse && Theme.motionEnabled) ? 2 : 0
+                                        Behavior on x {
+                                            NumberAnimation {
+                                                duration: Theme.motionEnabled ? Math.round(115 * Theme.motionScale) : 0
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: audioSubMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ControlCenterService.openSubView("audio")
+                                }
                             }
                         }
 
@@ -1021,7 +1066,7 @@ Loader {
                             width: subViewHost.width
                             sourceComponent: overlayWindow.renderedSubView === "wifi"
                                 ? wifiSubComponent
-                                : btSubComponent
+                                : (overlayWindow.renderedSubView === "audio" ? audioSubComponent : btSubComponent)
                         }
                     }
                 }
@@ -1997,6 +2042,457 @@ Loader {
                                     enabled: !BluetoothService.busy
                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     onClicked: BluetoothService.connectDevice(btRow.modelData.mac)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ================================================================
+            // LAZY COMPONENT: AUDIO OUTPUT & PER-APP MIXER SUB-VIEW
+            // ================================================================
+            Component {
+                id: audioSubComponent
+
+                Column {
+                    id: audioSubRoot
+                    width: parent ? parent.width : 0
+                    spacing: Theme.bentoSpacing
+
+                    Component.onCompleted: AudioService.acquireMixerWatch()
+                    Component.onDestruction: AudioService.releaseMixerWatch()
+
+                    // Header card: Back + Sound title + Open full Sound Settings button
+                    BentoCard {
+                        pad: Theme.bentoCardCompactPadding
+                        spacing: 0
+
+                        Item {
+                            width: parent.width
+                            height: 28
+
+                            Rectangle {
+                                id: audioBackBtn
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 26
+                                height: 26
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: audioBackMouse.containsMouse
+                                    pressed: audioBackMouse.pressed
+                                }
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "arrow-left"
+                                    size: 14
+                                    color: Theme.textPrimary
+                                }
+
+                                MouseArea {
+                                    id: audioBackMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ControlCenterService.closeSubView()
+                                }
+                            }
+
+                            UiText {
+                                anchors.left: audioBackBtn.right
+                                anchors.leftMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "title"
+                                font.weight: Font.DemiBold
+                                text: Strings.settingsTabSound
+                                color: Theme.textPrimary
+                            }
+
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 26
+                                height: 26
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+
+                                StateOverlay {
+                                    hovered: audioSetMouse.containsMouse
+                                    pressed: audioSetMouse.pressed
+                                }
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "settings"
+                                    size: 13
+                                    color: audioSetMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary
+                                }
+
+                                MouseArea {
+                                    id: audioSetMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ControlCenterService.openSettings("sound")
+                                }
+                            }
+                        }
+                    }
+
+                    // Scrollable Output Devices + Per-App Mixer
+                    Flickable {
+                        id: audioSubFlick
+                        width: parent.width
+                        height: Math.min(390, audioSubCol.implicitHeight)
+                        contentWidth: width
+                        contentHeight: audioSubCol.implicitHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        Column {
+                            id: audioSubCol
+                            width: parent.width
+                            spacing: Theme.bentoSpacing
+
+                            // Output devices card
+                            BentoCard {
+                                pad: 8
+                                spacing: 4
+
+                                UiText {
+                                    role: "micro"
+                                    font.weight: Font.DemiBold
+                                    text: Strings.settingsSectionOutputAudio.toUpperCase()
+                                    color: Theme.textMuted
+                                }
+
+                                Repeater {
+                                    model: AudioService.outputSinks
+
+                                    delegate: Rectangle {
+                                        id: ccSinkRow
+                                        required property var modelData
+                                        readonly property bool isDefault: Boolean(modelData && modelData.isDefault)
+
+                                        width: parent.width
+                                        height: 32
+                                        radius: Theme.bentoRowRadius
+                                        color: isDefault ? Theme.accentSubtle : Theme.surfaceSecondary
+                                        border.width: Theme.borderWidth
+                                        border.color: isDefault ? Theme.accentBorder : Theme.railModuleBorder
+
+                                        StateOverlay {
+                                            hovered: !ccSinkRow.isDefault && ccSinkMouse.containsMouse
+                                            pressed: ccSinkMouse.pressed
+                                        }
+
+                                        Row {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 8
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 7
+
+                                            Icon {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                name: ccSinkRow.modelData && ccSinkRow.modelData.isBluetooth ? "bluetooth-connected" : "volume-2"
+                                                size: 13
+                                                color: ccSinkRow.isDefault ? Theme.accent : Theme.textSecondary
+                                            }
+
+                                            UiText {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width - 20
+                                                role: "caption"
+                                                font.weight: ccSinkRow.isDefault ? Font.DemiBold : Font.Medium
+                                                text: ccSinkRow.modelData ? ccSinkRow.modelData.description : ""
+                                                color: Theme.textPrimary
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: ccSinkMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: ccSinkRow.isDefault ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (!ccSinkRow.isDefault && ccSinkRow.modelData && ccSinkRow.modelData.name) {
+                                                    AudioService.setDefaultSink(ccSinkRow.modelData.name);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Per-application mixer card
+                            BentoCard {
+                                pad: 8
+                                spacing: 6
+
+                                UiText {
+                                    role: "micro"
+                                    font.weight: Font.DemiBold
+                                    text: Strings.settingsSectionAppMixer.toUpperCase()
+                                    color: Theme.textMuted
+                                }
+
+                                UiText {
+                                    visible: AudioService.appStreams.length === 0
+                                    role: "caption"
+                                    text: Strings.settingsAudioNoApps
+                                    color: Theme.textMuted
+                                    wrapMode: Text.WordWrap
+                                    width: parent.width
+                                }
+
+                                Repeater {
+                                    model: AudioService.appStreams
+
+                                    delegate: Column {
+                                        id: ccAppCol
+                                        required property var modelData
+                                        required property int index
+
+                                        property int draftVol: modelData ? (modelData.volumePercent || 0) : 0
+                                        property bool draggingVol: false
+
+                                        onModelDataChanged: {
+                                            if (!draggingVol && modelData) {
+                                                draftVol = modelData.volumePercent || 0;
+                                            }
+                                        }
+
+                                        width: parent.width
+                                        spacing: 4
+
+                                        Rectangle {
+                                            visible: ccAppCol.index > 0
+                                            width: parent.width
+                                            height: Theme.borderWidth
+                                            color: Theme.railModuleBorder
+                                        }
+
+                                        // App icon + name + mute toggle + percentage
+                                        Item {
+                                            width: parent.width
+                                            height: 22
+
+                                            Item {
+                                                id: ccAppIcoSlot
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 16
+                                                height: 16
+
+                                                readonly property string resolvedIcon: (ccAppCol.modelData && ccAppCol.modelData.iconName)
+                                                    ? Quickshell.iconPath(ccAppCol.modelData.iconName, true)
+                                                    : ""
+
+                                                Image {
+                                                    id: ccAppImg
+                                                    anchors.fill: parent
+                                                    visible: ccAppIcoSlot.resolvedIcon.length > 0 && status === Image.Ready
+                                                    source: ccAppIcoSlot.resolvedIcon
+                                                    sourceSize: Qt.size(
+                                                        Math.round(16 * (Screen.devicePixelRatio || 1)),
+                                                        Math.round(16 * (Screen.devicePixelRatio || 1))
+                                                    )
+                                                    fillMode: Image.PreserveAspectFit
+                                                    smooth: true
+                                                    mipmap: true
+                                                }
+
+                                                Icon {
+                                                    anchors.centerIn: parent
+                                                    visible: !ccAppImg.visible
+                                                    name: "volume-2"
+                                                    size: 13
+                                                    color: Theme.textSecondary
+                                                }
+                                            }
+
+                                            UiText {
+                                                anchors.left: ccAppIcoSlot.right
+                                                anchors.leftMargin: 6
+                                                anchors.right: ccAppHeaderRight.left
+                                                anchors.rightMargin: 6
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                role: "caption"
+                                                font.weight: Font.DemiBold
+                                                text: ccAppCol.modelData ? ccAppCol.modelData.name : ""
+                                                color: Theme.textPrimary
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Row {
+                                                id: ccAppHeaderRight
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 6
+
+                                                Rectangle {
+                                                    readonly property bool isMuted: Boolean(ccAppCol.modelData && ccAppCol.modelData.muted)
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 20
+                                                    height: 20
+                                                    radius: 5
+                                                    color: isMuted ? Theme.dangerSubtle : "transparent"
+                                                    border.width: isMuted ? Theme.borderWidth : 0
+                                                    border.color: Theme.dangerBorder
+
+                                                    StateOverlay {
+                                                        hovered: ccAppMuteM.containsMouse
+                                                        pressed: ccAppMuteM.pressed
+                                                    }
+
+                                                    Icon {
+                                                        anchors.centerIn: parent
+                                                        name: parent.isMuted ? "volume-x" : "volume-2"
+                                                        size: 12
+                                                        color: parent.isMuted ? Theme.danger : (ccAppMuteM.containsMouse ? Theme.textPrimary : Theme.textMuted)
+                                                    }
+
+                                                    MouseArea {
+                                                        id: ccAppMuteM
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            if (ccAppCol.modelData) {
+                                                                AudioService.setAppMute(ccAppCol.modelData.id, !ccAppCol.modelData.muted);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                UiText {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 32
+                                                    horizontalAlignment: Text.AlignRight
+                                                    role: "micro"
+                                                    tabular: true
+                                                    font.weight: Font.DemiBold
+                                                    text: ccAppCol.draftVol + "%"
+                                                    color: (ccAppCol.modelData && ccAppCol.modelData.muted) ? Theme.textMuted : Theme.textSecondary
+                                                }
+                                            }
+                                        }
+
+                                        // Full-width sleek Coral volume slider
+                                        Item {
+                                            id: ccAppTrack
+                                            width: parent.width
+                                            height: 18
+
+                                            readonly property real ratio: Math.max(0, Math.min(1, ccAppCol.draftVol / 100.0))
+                                            readonly property bool isMuted: Boolean(ccAppCol.modelData && ccAppCol.modelData.muted)
+
+                                            Rectangle {
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                height: 4
+                                                radius: 2
+                                                color: Theme.surfaceTrack
+
+                                                Rectangle {
+                                                    width: Math.round(parent.width * ccAppTrack.ratio)
+                                                    height: parent.height
+                                                    radius: 2
+                                                    color: ccAppTrack.isMuted ? Theme.textMuted : Theme.accent
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                width: 10
+                                                height: 10
+                                                radius: 5
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                x: Math.max(0, Math.min(parent.width - width, Math.round(parent.width * ccAppTrack.ratio) - 5))
+                                                color: ccAppTrack.isMuted ? Theme.textMuted : Theme.accent
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                function updateFromX(mx) {
+                                                    const r = Math.max(0, Math.min(1, mx / Math.max(1, width)));
+                                                    ccAppCol.draftVol = Math.round(r * 100);
+                                                }
+                                                onPressed: function(mouse) {
+                                                    ccAppCol.draggingVol = true;
+                                                    updateFromX(mouse.x);
+                                                }
+                                                onPositionChanged: function(mouse) {
+                                                    if (pressed) updateFromX(mouse.x);
+                                                }
+                                                onReleased: {
+                                                    ccAppCol.draggingVol = false;
+                                                    if (ccAppCol.modelData) {
+                                                        AudioService.setAppVolume(ccAppCol.modelData.id, ccAppCol.draftVol);
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Compact output routing chips with clean short labels
+                                        Flow {
+                                            visible: AudioService.outputSinks.length > 1
+                                            width: parent.width
+                                            spacing: 4
+
+                                            Repeater {
+                                                model: AudioService.outputSinks
+
+                                                delegate: Rectangle {
+                                                    id: ccRouteChip
+                                                    required property var modelData
+                                                    readonly property bool active: Boolean(
+                                                        ccAppCol.modelData && ccRouteChip.modelData
+                                                        && ccAppCol.modelData.sinkName === ccRouteChip.modelData.name
+                                                    )
+
+                                                    height: 20
+                                                    implicitWidth: Math.min(126, ccRouteTxt.implicitWidth + 12)
+                                                    radius: 4
+                                                    color: active ? Theme.accentSubtle : Theme.surfaceSecondary
+                                                    border.width: Theme.borderWidth
+                                                    border.color: active ? Theme.accentBorder : Theme.railModuleBorder
+
+                                                    UiText {
+                                                        id: ccRouteTxt
+                                                        anchors.left: parent.left
+                                                        anchors.right: parent.right
+                                                        anchors.leftMargin: 6
+                                                        anchors.rightMargin: 6
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        role: "micro"
+                                                        font.weight: ccRouteChip.active ? Font.DemiBold : Font.Normal
+                                                        text: ccRouteChip.modelData ? (ccRouteChip.modelData.shortLabel || ccRouteChip.modelData.description) : ""
+                                                        color: ccRouteChip.active ? Theme.accent : Theme.textSecondary
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: ccRouteChip.active ? Qt.ArrowCursor : Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            if (!ccRouteChip.active && ccAppCol.modelData && ccRouteChip.modelData) {
+                                                                AudioService.moveAppToSink(ccAppCol.modelData.id, ccRouteChip.modelData.name);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

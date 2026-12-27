@@ -8,7 +8,7 @@ QtObject {
 
     // Active centered popover: "" | "control" | "weather" | "notifications"
     property string activePopover: ""
-    // Active inline sub-view inside ControlCenterPopover: "" | "wifi" | "bluetooth"
+    // Active inline sub-view inside ControlCenterPopover: "" | "wifi" | "bluetooth" | "audio"
     property string activeSubView: ""
     // SystemTray overflow menu & kj quick menu state (shared with PopoverBackdrop)
     property bool trayOverflowOpen: false
@@ -34,7 +34,7 @@ QtObject {
         }
         const prevPopover = activePopover;
         const prevSubView = activeSubView;
-        const nextSub = (name === "control" && (subView === "wifi" || subView === "bluetooth"))
+        const nextSub = (name === "control" && (subView === "wifi" || subView === "bluetooth" || subView === "audio"))
             ? subView
             : "";
 
@@ -56,7 +56,7 @@ QtObject {
     }
 
     function openSubView(subView) {
-        if (subView !== "wifi" && subView !== "bluetooth") {
+        if (subView !== "wifi" && subView !== "bluetooth" && subView !== "audio") {
             return;
         }
         if (activePopover !== "control") {
@@ -77,7 +77,7 @@ QtObject {
     }
 
     function togglePopover(name, subView) {
-        const targetSub = (name === "control" && (subView === "wifi" || subView === "bluetooth"))
+        const targetSub = (name === "control" && (subView === "wifi" || subView === "bluetooth" || subView === "audio"))
             ? subView
             : "";
         if (activePopover === name && activeSubView === targetSub) {

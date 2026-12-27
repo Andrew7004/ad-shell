@@ -839,6 +839,181 @@ def scan_applications(prev_token: str = "") -> None:
 
 
 MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+SINK_NAME_RE = re.compile(r"^[A-Za-z0-9._:@/-]+$")
+
+
+def _parse_pactl_vol_percent(vol_obj) -> int:
+    if not isinstance(vol_obj, dict):
+        return 100
+    vals = []
+    for ch in vol_obj.values():
+        if isinstance(ch, dict):
+            vp = str(ch.get("value_percent", "") or "").strip().rstrip("%")
+            try:
+                vals.append(int(vp))
+            except ValueError:
+                pass
+    if not vals:
+        return 100
+    return max(0, min(150, round(sum(vals) / len(vals))))
+
+
+def _short_sink_label(desc: str, sname: str, is_bt: bool) -> str:
+    clean = (desc or "").strip()
+    if is_bt:
+        return clean or "Bluetooth"
+    # Extract monitor tag in brackets for HDMI/DP sinks (e.g. "... [H24T7C]" -> "HDMI · H24T7C")
+    m = re.search(r"\[([^\]]+)\]", clean)
+    low = (clean + " " + sname).lower()
+    if "hdmi" in low or "displayport" in low or "dp" in low:
+        return f"HDMI · {m.group(1)}" if m else "HDMI / DP"
+    if "iec958" in low or "spdif" in low:
+        return "Digital (IEC958)"
+    if "analog" in low or "analógico" in low or "analogico" in low:
+        return "Analógico"
+    if len(clean) > 22:
+        return clean[:20].rstrip() + "…"
+    return clean or sname
+
+
+def audio_state() -> None:
+    rc_def, out_def, _ = run_cmd(["pactl", "get-default-sink"], timeout=3)
+    default_sink = out_def.strip() if rc_def == 0 else ""
+
+    raw_sinks = _pactl_json(["list", "sinks"]) or []
+    sinks: list[dict] = []
+    sink_id_to_name: dict[int, str] = {}
+    if isinstance(raw_sinks, list):
+        for s in raw_sinks:
+            if not isinstance(s, dict):
+                continue
+            sid = s.get("index")
+            sname = str(s.get("name", "") or "")
+            if not sname:
+                continue
+            props = s.get("properties") if isinstance(s.get("properties"), dict) else {}
+            desc = (
+                str(s.get("description", "") or "").strip()
+                or str(props.get("device.description", "") or "").strip()
+                or str(props.get("node.nick", "") or "").strip()
+                or sname
+            )
+            if sid is not None:
+                try:
+                    sink_id_to_name[int(sid)] = sname
+                except (TypeError, ValueError):
+                    pass
+            bus = str(props.get("device.bus", "") or "").lower()
+            is_bt = bus == "bluetooth" or sname.startswith("bluez_output.")
+            sinks.append({
+                "id": int(sid) if sid is not None else -1,
+                "name": sname,
+                "description": desc,
+                "shortLabel": _short_sink_label(desc, sname, is_bt),
+                "muted": bool(s.get("mute", False)),
+                "volumePercent": _parse_pactl_vol_percent(s.get("volume")),
+                "isDefault": sname == default_sink,
+                "isBluetooth": is_bt,
+            })
+
+    # Place default output device first for instant scannability
+    sinks.sort(key=lambda x: (not x["isDefault"], x["description"].lower()))
+
+    raw_inputs = _pactl_json(["list", "sink-inputs"]) or []
+    apps: list[dict] = []
+    if isinstance(raw_inputs, list):
+        for inp in raw_inputs:
+            if not isinstance(inp, dict):
+                continue
+            idx = inp.get("index")
+            if idx is None:
+                continue
+            props = inp.get("properties") if isinstance(inp.get("properties"), dict) else {}
+            app_name = (
+                str(props.get("application.name", "") or "").strip()
+                or str(props.get("application.process.binary", "") or "").strip()
+                or str(props.get("node.name", "") or "").strip()
+                or "Audio"
+            )
+            # Skip transient shell UI sound effects (pw-play) from cluttering the app mixer
+            binary = str(props.get("application.process.binary", "") or "").strip().lower()
+            if binary in ("pw-play", "pw-cat"):
+                continue
+            icon_name = (
+                str(props.get("application.icon_name", "") or "").strip()
+                or binary
+                or app_name.lower().split()[0]
+            )
+            media_name = str(props.get("media.name", "") or "").strip()
+            if media_name.lower() == app_name.lower():
+                media_name = ""
+            sink_idx = inp.get("sink")
+            try:
+                sink_id_int = int(sink_idx) if sink_idx is not None else -1
+            except (TypeError, ValueError):
+                sink_id_int = -1
+            apps.append({
+                "id": int(idx),
+                "name": app_name,
+                "iconName": icon_name,
+                "mediaName": media_name,
+                "sinkId": sink_id_int,
+                "sinkName": sink_id_to_name.get(sink_id_int, ""),
+                "muted": bool(inp.get("mute", False)),
+                "volumePercent": _parse_pactl_vol_percent(inp.get("volume")),
+            })
+
+    print(json.dumps({
+        "ok": True,
+        "defaultSink": default_sink,
+        "sinks": sinks,
+        "apps": apps,
+    }, ensure_ascii=False))
+
+
+def audio_set_default_sink(sink_name: str) -> None:
+    clean = (sink_name or "").strip()
+    if not clean or not SINK_NAME_RE.match(clean):
+        print(json.dumps({"ok": False, "error": "invalid-sink"}))
+        sys.exit(1)
+    rc, _, err = run_cmd(["pactl", "set-default-sink", clean], timeout=3)
+    print(json.dumps({"ok": rc == 0, "sink": clean, "error": err if rc != 0 else ""}, ensure_ascii=False))
+
+
+def audio_set_app_volume(input_id: str, percent_str: str) -> None:
+    try:
+        iid = int(input_id)
+        pct = max(0, min(150, int(round(float(percent_str)))))
+    except ValueError:
+        print(json.dumps({"ok": False, "error": "invalid-args"}))
+        sys.exit(1)
+    rc, _, err = run_cmd(["pactl", "set-sink-input-volume", str(iid), f"{pct}%"], timeout=3)
+    print(json.dumps({"ok": rc == 0, "id": iid, "volumePercent": pct, "error": err if rc != 0 else ""}, ensure_ascii=False))
+
+
+def audio_set_app_mute(input_id: str, muted_str: str) -> None:
+    try:
+        iid = int(input_id)
+    except ValueError:
+        print(json.dumps({"ok": False, "error": "invalid-id"}))
+        sys.exit(1)
+    flag = "1" if str(muted_str).strip().lower() in ("1", "true", "yes") else "0"
+    rc, _, err = run_cmd(["pactl", "set-sink-input-mute", str(iid), flag], timeout=3)
+    print(json.dumps({"ok": rc == 0, "id": iid, "muted": flag == "1", "error": err if rc != 0 else ""}, ensure_ascii=False))
+
+
+def audio_move_app(input_id: str, sink_name: str) -> None:
+    try:
+        iid = int(input_id)
+    except ValueError:
+        print(json.dumps({"ok": False, "error": "invalid-id"}))
+        sys.exit(1)
+    clean = (sink_name or "").strip()
+    if not clean or not SINK_NAME_RE.match(clean):
+        print(json.dumps({"ok": False, "error": "invalid-sink"}))
+        sys.exit(1)
+    rc, _, err = run_cmd(["pactl", "move-sink-input", str(iid), clean], timeout=3)
+    print(json.dumps({"ok": rc == 0, "id": iid, "sink": clean, "error": err if rc != 0 else ""}, ensure_ascii=False))
 
 
 def _pactl_json(args: list[str], timeout: int = 3):
@@ -1066,6 +1241,16 @@ def main():
     elif cmd == "reload-shell":
         cfg = sys.argv[2] if len(sys.argv) >= 3 else ""
         reload_shell(cfg)
+    elif cmd == "audio-state":
+        audio_state()
+    elif cmd == "audio-set-default-sink" and len(sys.argv) >= 3:
+        audio_set_default_sink(sys.argv[2])
+    elif cmd == "audio-set-app-volume" and len(sys.argv) >= 4:
+        audio_set_app_volume(sys.argv[2], sys.argv[3])
+    elif cmd == "audio-set-app-mute" and len(sys.argv) >= 4:
+        audio_set_app_mute(sys.argv[2], sys.argv[3])
+    elif cmd == "audio-move-app" and len(sys.argv) >= 4:
+        audio_move_app(sys.argv[2], sys.argv[3])
     else:
         sys.exit(1)
 

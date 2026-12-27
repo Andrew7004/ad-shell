@@ -60,6 +60,7 @@ Item {
                 { key: "typography", label: Strings.settingsTabTypography, icon: "type" },
                 { key: "display",    label: Strings.settingsTabDisplay,    icon: "monitor" },
                 { key: "input",      label: Strings.settingsTabInput,      icon: "keyboard" },
+                { key: "sound",      label: Strings.settingsTabSound,      icon: "volume-2" },
                 { key: "shell",      label: Strings.settingsTabShell,      icon: "panel-top" },
                 { key: "shortcuts",  label: Strings.settingsTabShortcuts,  icon: "command" }
             ]
@@ -870,6 +871,7 @@ Item {
                                         if (t === "typography") return typographyTabComp;
                                         if (t === "display") return displayTabComp;
                                         if (t === "input") return inputTabComp;
+                                        if (t === "sound") return soundTabComp;
                                         if (t === "shell") return shellTabComp;
                                         return shortcutsTabComp;
                                     }
@@ -1003,6 +1005,11 @@ Item {
             Component {
                 id: inputTabComp
                 InputTab {}
+            }
+
+            Component {
+                id: soundTabComp
+                SoundTab {}
             }
 
             Component {
