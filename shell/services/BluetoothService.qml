@@ -189,6 +189,22 @@ QtObject {
             battery: battery,
             resolved: true
         };
+        const keys = Object.keys(nextMap);
+        if (keys.length > 100) {
+            const activeMacs = {};
+            const devs = root.devices || [];
+            for (let d = 0; d < devs.length; ++d) {
+                if (devs[d] && devs[d].mac) {
+                    activeMacs[devs[d].mac] = true;
+                }
+            }
+            for (let k = 0; k < keys.length; ++k) {
+                const km = keys[k];
+                if (km !== mac && !activeMacs[km] && !root.pairedMacs[km] && !root.connectedMacs[km]) {
+                    delete nextMap[km];
+                }
+            }
+        }
         root.deviceMetaByMac = nextMap;
         root.syncDeviceFlags();
     }
@@ -292,8 +308,9 @@ QtObject {
                     const entry = root.buildDeviceEntry(item.mac, item.rawName);
                     list.push(entry);
                     if (
-                        (entry.connected || entry.paired || entry.anonymous) &&
-                        !(root.deviceMetaByMac[item.mac] && root.deviceMetaByMac[item.mac].resolved)
+                        (entry.connected || entry.paired) &&
+                        !(root.deviceMetaByMac[item.mac] && root.deviceMetaByMac[item.mac].resolved) &&
+                        root.infoQueue.length < 20
                     ) {
                         root.enqueueInfoLookup(item.mac);
                     }

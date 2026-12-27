@@ -10,7 +10,7 @@ import "ui"
 // Lazy-loaded strictly while toasts exist (0 RAM/CPU at rest).
 Loader {
     id: notificationLoader
-    active: NotificationService.toasts.length > 0
+    active: !LockService.locked && NotificationService.toasts.length > 0
     sourceComponent: notificationWindowComponent
 
     Component {

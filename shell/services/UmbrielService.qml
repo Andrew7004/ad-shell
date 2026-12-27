@@ -397,12 +397,14 @@ QtObject {
                 }
                 const nextUiSig = uiSigParts.join("\n");
 
-                root.allWindowsById = byId;
-                root.visibleWindows = vis;
-
                 if (nextUiSig === root._lastWindowsUiSig) {
+                    if (CaptureService.overlayOpen) {
+                        root.visibleWindows = vis;
+                    }
                     return;
                 }
+                root.allWindowsById = byId;
+                root.visibleWindows = vis;
                 root._lastWindowsUiSig = nextUiSig;
 
                 // Update creation-order map (preserves open order in TopBar even after snapping/moving)

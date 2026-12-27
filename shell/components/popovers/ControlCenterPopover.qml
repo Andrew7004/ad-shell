@@ -1361,7 +1361,7 @@ Loader {
                                             to: 360
                                             duration: 900
                                             loops: Animation.Infinite
-                                            running: NetworkService.scanning
+                                            running: NetworkService.scanning && Theme.motionEnabled
                                             onRunningChanged: {
                                                 if (!running) {
                                                     wifiRefreshIcon.rotation = 0;
@@ -1712,7 +1712,7 @@ Loader {
                                             to: 360
                                             duration: 900
                                             loops: Animation.Infinite
-                                            running: BluetoothService.scanning
+                                            running: BluetoothService.scanning && Theme.motionEnabled
                                             onRunningChanged: {
                                                 if (!running) {
                                                     btRefreshIcon.rotation = 0;

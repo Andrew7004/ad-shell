@@ -292,7 +292,9 @@ Item {
                                         source: (!win.isVideo && !win.isAnimated && win.currentPath.length > 0)
                                             ? win.pathToFileUrl(win.currentPath)
                                             : ""
-                                        sourceSize: Qt.size(3840, 2160)
+                                        sourceSize: win.currentPath.toLowerCase().endsWith(".svg")
+                                            ? Qt.size(1920, 1080)
+                                            : Qt.size(3840, 2160)
                                         fillMode: Image.PreserveAspectFit
                                         asynchronous: true
                                         cache: false
@@ -333,11 +335,12 @@ Item {
                                         source: (win.isAnimated && win.currentPath.length > 0)
                                             ? win.pathToFileUrl(win.currentPath)
                                             : ""
+                                        sourceSize: Qt.size(1920, 1080)
                                         fillMode: Image.PreserveAspectFit
                                         asynchronous: true
                                         cache: false
                                         smooth: true
-                                        playing: win.isAnimated && MediaService.open
+                                        playing: win.isAnimated && MediaService.open && !LockService.locked
                                         rotation: win.rotDeg
                                         scale: win.zoom
                                         transform: Translate { x: win.panX; y: win.panY }
@@ -413,6 +416,15 @@ Item {
                                             }
                                         }
                                     }
+
+                                    Connections {
+                                        target: LockService
+                                        function onLockedChanged() {
+                                            if (LockService.locked && videoLoader.item && videoLoader.item.playing) {
+                                                videoLoader.item.togglePlay();
+                                            }
+                                        }
+                                    }
                                 }
 
                                 // Graceful fallback when qt6-multimedia is not installed
@@ -445,7 +457,7 @@ Item {
                                         text: Strings.mediaOpenExternal
                                         onClicked: {
                                             if (win.currentPath.startsWith("/")) {
-                                                Quickshell.execDetached(["xdg-open", win.currentPath]);
+                                                Quickshell.execDetached(["xdg-open", "--", win.currentPath]);
                                             }
                                         }
                                     }

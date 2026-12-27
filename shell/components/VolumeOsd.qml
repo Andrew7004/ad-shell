@@ -8,7 +8,7 @@ import "ui"
 
 Loader {
     id: osdLoader
-    readonly property bool isOpen: AudioService.osdVisible
+    readonly property bool isOpen: AudioService.osdVisible && !LockService.locked
     property bool closing: false
 
     active: isOpen || closing

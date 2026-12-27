@@ -971,7 +971,7 @@ PanelWindow {
                                             height: MprisService.isPlaying ? modelData.maxH : 3.5
 
                                             SequentialAnimation on height {
-                                                running: mediaSlot.active && MprisService.isPlaying && Theme.motionEnabled
+                                                running: mediaSlot.active && MprisService.isPlaying && Theme.motionEnabled && !LockService.locked
                                                 loops: Animation.Infinite
                                                 NumberAnimation { from: modelData.minH; to: modelData.maxH; duration: modelData.dur; easing.type: Easing.InOutSine }
                                                 NumberAnimation { from: modelData.maxH; to: modelData.minH; duration: modelData.dur; easing.type: Easing.InOutSine }
@@ -990,6 +990,7 @@ PanelWindow {
                                     readonly property bool shouldScroll: mediaSlot.active
                                         && MprisService.isPlaying
                                         && Theme.motionEnabled
+                                        && !LockService.locked
                                         && textW > maxW
                                     width: Math.min(maxW, Math.max(24, textW))
                                     height: marqueeLead.implicitHeight
@@ -1183,7 +1184,7 @@ PanelWindow {
                             color: Theme.danger
 
                             SequentialAnimation on opacity {
-                                running: RecorderService.recording && Theme.motionLevel !== "off"
+                                running: RecorderService.recording && Theme.motionLevel !== "off" && !LockService.locked
                                 loops: Animation.Infinite
                                 NumberAnimation { from: 1.0; to: 0.35; duration: 700; easing.type: Easing.InOutSine }
                                 NumberAnimation { from: 0.35; to: 1.0; duration: 700; easing.type: Easing.InOutSine }
@@ -1347,7 +1348,7 @@ PanelWindow {
                     Timer {
                         interval: 15000
                         repeat: true
-                        running: bellButton.unread > 0 && Theme.motionLevel !== "off" && !bellButton.isNotifOpen
+                        running: bellButton.unread > 0 && Theme.motionLevel !== "off" && !bellButton.isNotifOpen && !LockService.locked
                         onTriggered: {
                             if (!hoverSwingAnim.running && !absorbSwingAnim.running) {
                                 rippleAnim.restart();

@@ -108,9 +108,30 @@ QtObject {
         mixerDebounceTimer.restart();
     }
 
+    property string _pendingAppVolId: ""
+    property int _pendingAppVolPct: 100
+    property Timer appVolDebounceTimer: Timer {
+        interval: 65
+        repeat: false
+        running: false
+        onTriggered: {
+            if (root._pendingAppVolId.length === 0) {
+                return;
+            }
+            if (appVolProc.running) {
+                appVolProc.running = false;
+            }
+            appVolProc.command = [root.helperPath, "audio-set-app-volume", root._pendingAppVolId, String(root._pendingAppVolPct)];
+            appVolProc.running = true;
+        }
+    }
+    property Process appVolProc: Process {}
+
     function setAppVolume(inputId, percent) {
         const pct = Math.max(0, Math.min(150, Math.round(Number(percent) || 0)));
-        Quickshell.execDetached([root.helperPath, "audio-set-app-volume", String(inputId), String(pct)]);
+        root._pendingAppVolId = String(inputId);
+        root._pendingAppVolPct = pct;
+        appVolDebounceTimer.restart();
     }
 
     function setAppMute(inputId, muted) {

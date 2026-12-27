@@ -326,7 +326,7 @@ Loader {
                                         to: 360
                                         duration: 900
                                         loops: Animation.Infinite
-                                        running: WeatherService.isLoading
+                                        running: WeatherService.isLoading && Theme.motionEnabled
                                         onRunningChanged: {
                                             if (!running) {
                                                 weatherRefreshIcon.rotation = 0;

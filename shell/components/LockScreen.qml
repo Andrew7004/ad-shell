@@ -36,7 +36,7 @@ WlSessionLock {
                     : Qt.size(0, 0)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: false
-                cache: true
+                cache: false
                 smooth: true
                 mipmap: false
             }
