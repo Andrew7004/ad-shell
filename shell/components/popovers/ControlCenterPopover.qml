@@ -60,7 +60,6 @@ Loader {
                     renderedSubView = subView;
                     mainView.visible = false;
                     mainView.x = -Theme.animDepthRetreat;
-                    mainView.scale = 0.97;
                     mainView.opacity = 0.0;
                     subViewHost.x = 0;
                     subViewHost.opacity = 1.0;
@@ -69,7 +68,6 @@ Loader {
                     renderedSubView = "";
                     mainView.visible = true;
                     mainView.x = 0;
-                    mainView.scale = 1.0;
                     mainView.opacity = 1.0;
                     subViewHost.x = Theme.animPushDistance;
                     subViewHost.opacity = 0.0;
@@ -108,7 +106,6 @@ Loader {
                     subViewHost.opacity = 0.0;
                     mainView.visible = true;
                     mainView.x = 0;
-                    mainView.scale = 1.0;
                     mainView.opacity = 1.0;
                     pushAnim.restart();
                 } else if (renderedSubView.length > 0) {
@@ -116,7 +113,6 @@ Loader {
                     subViewTransitioning = true;
                     mainView.visible = true;
                     mainView.x = -Theme.animDepthRetreat;
-                    mainView.scale = 0.97;
                     mainView.opacity = 0.0;
                     subViewHost.x = 0;
                     subViewHost.opacity = 1.0;
@@ -137,8 +133,8 @@ Loader {
                 top: Theme.popoverTopOffset - 8
             }
 
-            // Fixed resolved height on frame 0 (zero per-frame surface reallocation during animations)
-            implicitHeight: Math.max(1, popoverCard.height + 16)
+            // Constant layer-shell height prevents per-frame Wayland surface/EGL reallocations during sub-view height animations
+            implicitHeight: 500
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
 
@@ -225,7 +221,7 @@ Loader {
                     anchors.fill: parent
                 }
 
-                // Push/Pop choreography animations (180Hz GPU-cheap, zero surface resize)
+                // Push/Pop choreography animations (180Hz GPU-cheap, zero surface resize, zero scale text jitter)
                 ParallelAnimation {
                     id: pushAnim
                     onFinished: {
@@ -236,11 +232,6 @@ Loader {
                     NumberAnimation {
                         target: mainView; property: "x"
                         from: 0; to: -Theme.animDepthRetreat
-                        duration: Theme.animViewPush; easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: mainView; property: "scale"
-                        from: 1.0; to: 0.97
                         duration: Theme.animViewPush; easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
@@ -268,7 +259,6 @@ Loader {
                         subViewHost.x = Theme.animPushDistance;
                         subViewHost.opacity = 0.0;
                         mainView.x = 0;
-                        mainView.scale = 1.0;
                         mainView.opacity = 1.0;
                     }
                     NumberAnimation {
@@ -284,11 +274,6 @@ Loader {
                     NumberAnimation {
                         target: mainView; property: "x"
                         from: -Theme.animDepthRetreat; to: 0
-                        duration: Theme.animViewPop; easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: mainView; property: "scale"
-                        from: 0.97; to: 1.0
                         duration: Theme.animViewPop; easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
