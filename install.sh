@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Idempotent Arch Linux installer for kj-shell (Umbriel + Quickshell + greetd)
+# Idempotent multi-distro installer for kj-shell (Arch Linux & Ubuntu/Debian: Umbriel + Quickshell + greetd)
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,6 +12,7 @@ WITH_KITTY=0
 WITH_ARCHIVES=0
 WITH_RECORDER=0
 SKIP_GREETD=0
+REPLACE_DM=0
 
 usage() {
     cat << 'EOF'
@@ -23,7 +24,8 @@ Options:
   --with-kitty     Install and configure kitty (disabled by default).
   --with-archives  Install optional official archive extractors (7zip, unrar).
   --with-recorder  Install screen recorder (official wf-recorder; gpu-screen-recorder from AUR if yay/paru is present).
-  --skip-greetd    Skip /etc/greetd configuration and systemctl enable greetd.
+  --skip-greetd    Skip /etc/greetd configuration and systemctl enable greetd (keep existing Display Manager).
+  --replace-dm     Disable any existing Display Manager (gdm/gdm3/sddm/lightdm) before enabling greetd.
   -h, --help       Show this help message.
 EOF
 }
@@ -36,6 +38,7 @@ while [[ $# -gt 0 ]]; do
         --with-archives) WITH_ARCHIVES=1 ;;
         --with-recorder) WITH_RECORDER=1 ;;
         --skip-greetd)   SKIP_GREETD=1 ;;
+        --replace-dm)    REPLACE_DM=1 ;;
         -h|--help)       usage; exit 0 ;;
         *)               echo "Unknown option: $1" >&2; usage; exit 2 ;;
     esac
@@ -117,40 +120,136 @@ install_user_config() {
     run_cmd chmod 644 -- "$dst"
 }
 
-# 1. Official Arch Linux dependencies
-OFFICIAL_PKGS=(
-    umbriel quickshell python
-    qt6-base qt6-declarative qt6-wayland qt6-svg qt6-imageformats
-    qt6-multimedia qt6-multimedia-ffmpeg ffmpeg
-    ttf-ibm-plex
-    networkmanager bluez bluez-utils
-    pipewire wireplumber pipewire-pulse pipewire-alsa
-    xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
-    xdg-user-dirs xdg-utils libnotify udisks2
-    grim slurp wl-clipboard glib2 libarchive util-linux
-)
-[[ "$SKIP_GREETD" -eq 0 ]]    && OFFICIAL_PKGS+=(greetd)
-[[ "$WITH_KITTY" -eq 1 ]]     && OFFICIAL_PKGS+=(kitty)
-[[ "$WITH_ARCHIVES" -eq 1 ]]  && OFFICIAL_PKGS+=(7zip unrar)
-[[ "$WITH_RECORDER" -eq 1 ]]  && OFFICIAL_PKGS+=(wf-recorder)
+# 1. Detect distribution family and install dependencies
+DISTRO_ID=""
+DISTRO_ID_LIKE=""
+DISTRO_CODENAME=""
+if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    source /etc/os-release
+    DISTRO_ID="${ID:-}"
+    DISTRO_ID_LIKE="${ID_LIKE:-}"
+    DISTRO_CODENAME="${VERSION_CODENAME:-}"
+fi
 
-log "Installing/verifying official packages (${#OFFICIAL_PKGS[@]})..."
-run_cmd sudo pacman -S --needed --noconfirm "${OFFICIAL_PKGS[@]}"
+DISTRO_FAMILY=""
+if [[ "$DISTRO_ID" == "arch" || "$DISTRO_ID_LIKE" == *"arch"* ]] && command -v pacman >/dev/null 2>&1; then
+    DISTRO_FAMILY="arch"
+elif [[ "$DISTRO_ID" == "ubuntu" || "$DISTRO_ID" == "debian" || "$DISTRO_ID_LIKE" == *"debian"* || "$DISTRO_ID_LIKE" == *"ubuntu"* ]] && command -v apt-get >/dev/null 2>&1; then
+    DISTRO_FAMILY="debian"
+else
+    echo "Error: unsupported distribution (${DISTRO_ID:-unknown}). Supported: Arch Linux, Ubuntu, Debian." >&2
+    exit 1
+fi
 
-# Optional AUR package for GPU-accelerated screen recording (--with-recorder)
-if [[ "$WITH_RECORDER" -eq 1 ]]; then
-    AUR_HELPER=""
-    if command -v paru >/dev/null 2>&1; then
-        AUR_HELPER="paru"
-    elif command -v yay >/dev/null 2>&1; then
-        AUR_HELPER="yay"
+install_deps_arch() {
+    local OFFICIAL_PKGS=(
+        umbriel quickshell python
+        qt6-base qt6-declarative qt6-wayland qt6-svg qt6-imageformats
+        qt6-multimedia qt6-multimedia-ffmpeg ffmpeg
+        ttf-ibm-plex
+        networkmanager bluez bluez-utils
+        pipewire wireplumber pipewire-pulse pipewire-alsa
+        xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
+        xdg-user-dirs xdg-utils libnotify udisks2
+        grim slurp wl-clipboard glib2 libarchive util-linux
+    )
+    [[ "$SKIP_GREETD" -eq 0 ]]    && OFFICIAL_PKGS+=(greetd)
+    [[ "$WITH_KITTY" -eq 1 ]]     && OFFICIAL_PKGS+=(kitty)
+    [[ "$WITH_ARCHIVES" -eq 1 ]]  && OFFICIAL_PKGS+=(7zip unrar)
+    [[ "$WITH_RECORDER" -eq 1 ]]  && OFFICIAL_PKGS+=(wf-recorder)
+
+    log "Installing/verifying Arch official packages (${#OFFICIAL_PKGS[@]})..."
+    run_cmd sudo pacman -S --needed --noconfirm "${OFFICIAL_PKGS[@]}"
+
+    # Optional AUR package for GPU-accelerated screen recording (--with-recorder)
+    if [[ "$WITH_RECORDER" -eq 1 ]]; then
+        local AUR_HELPER=""
+        if command -v paru >/dev/null 2>&1; then
+            AUR_HELPER="paru"
+        elif command -v yay >/dev/null 2>&1; then
+            AUR_HELPER="yay"
+        fi
+        if [[ -n "$AUR_HELPER" ]]; then
+            log "AUR helper detected ($AUR_HELPER): installing gpu-screen-recorder (optional)..."
+            run_cmd "$AUR_HELPER" -S --needed --noconfirm gpu-screen-recorder || warn "Could not install gpu-screen-recorder from AUR; falling back to wf-recorder."
+        else
+            warn "No AUR helper (yay/paru) found: using official wf-recorder. Install 'gpu-screen-recorder' from AUR later for GPU-accelerated recording."
+        fi
     fi
-    if [[ -n "$AUR_HELPER" ]]; then
-        log "AUR helper detected ($AUR_HELPER): installing gpu-screen-recorder (optional)..."
-        run_cmd "$AUR_HELPER" -S --needed --noconfirm gpu-screen-recorder || warn "Could not install gpu-screen-recorder from AUR; falling back to wf-recorder."
-    else
-        warn "No AUR helper (yay/paru) found: using official wf-recorder. Install 'gpu-screen-recorder' from AUR later for GPU-accelerated recording."
+}
+
+install_deps_debian() {
+    local APT_PKGS=(
+        ca-certificates curl python3
+        qml6-module-qtquick qml6-module-qtquick-controls
+        qml6-module-qtquick-layouts qml6-module-qtquick-shapes
+        qml6-module-qtmultimedia qt6-svg-plugins qt6-image-formats-plugins qt6-wayland
+        ffmpeg fonts-ibm-plex
+        network-manager bluez
+        pipewire wireplumber pipewire-pulse pipewire-alsa
+        xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
+        xdg-user-dirs xdg-utils libnotify-bin udisks2
+        grim slurp wl-clipboard libglib2.0-bin libarchive-tools util-linux
+    )
+    [[ "$SKIP_GREETD" -eq 0 ]]    && APT_PKGS+=(greetd)
+    [[ "$WITH_KITTY" -eq 1 ]]     && APT_PKGS+=(kitty)
+    [[ "$WITH_ARCHIVES" -eq 1 ]]  && APT_PKGS+=(7zip unrar)
+    [[ "$WITH_RECORDER" -eq 1 ]]  && APT_PKGS+=(wf-recorder)
+
+    log "Updating APT package index and installing base packages (${#APT_PKGS[@]})..."
+    run_cmd sudo apt-get update
+    run_cmd sudo apt-get install -y "${APT_PKGS[@]}"
+
+    # 1a. Umbriel via official Noctalia signed APT repository (https://pkg.noctalia.dev/deb)
+    if ! command -v umbriel >/dev/null 2>&1 && ! apt-cache show umbriel >/dev/null 2>&1; then
+        local NOCTALIA_SUITE="unstable"
+        if [[ "$DISTRO_CODENAME" == "trixie" ]]; then
+            NOCTALIA_SUITE="trixie"
+        fi
+        log "Adding official Noctalia APT repository for Umbriel (suite: $NOCTALIA_SUITE)..."
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+            printf '[dry-run] download & install https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb\n'
+            printf '[dry-run] write /etc/apt/sources.list.d/noctalia.list (%s)\n' "$NOCTALIA_SUITE"
+            printf '[dry-run] sudo apt-get update && sudo apt-get install -y umbriel\n'
+        else
+            local KEYRING_DEB
+            KEYRING_DEB="$(mktemp --suffix=.deb)"
+            curl -fsSL --proto '=https' --tlsv1.2 \
+                "https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb" -o "$KEYRING_DEB"
+            sudo dpkg -i "$KEYRING_DEB"
+            rm -f -- "$KEYRING_DEB"
+            printf 'deb [signed-by=/usr/share/keyrings/nickh-archive-keyring.gpg] https://pkg.noctalia.dev/deb %s main\n' "$NOCTALIA_SUITE" \
+                | sudo tee /etc/apt/sources.list.d/noctalia.list >/dev/null
+            sudo apt-get update
+        fi
     fi
+    if ! command -v umbriel >/dev/null 2>&1; then
+        run_cmd sudo apt-get install -y umbriel
+    fi
+
+    # 1b. Quickshell: prefer official Debian/Ubuntu Universe repo; fallback to quickshell.org documented PPA on Ubuntu
+    if ! command -v qs >/dev/null 2>&1; then
+        if apt-cache show quickshell >/dev/null 2>&1; then
+            log "Installing quickshell from official APT repository..."
+            run_cmd sudo apt-get install -y quickshell
+        elif [[ "$DISTRO_ID" == "ubuntu" || "$DISTRO_ID_LIKE" == *"ubuntu"* ]]; then
+            log "Quickshell not found in Ubuntu official repos; adding quickshell.org documented PPA (ppa:avengemedia/danklinux)..."
+            run_cmd sudo apt-get install -y software-properties-common
+            run_cmd sudo add-apt-repository -y ppa:avengemedia/danklinux
+            run_cmd sudo apt-get update
+            run_cmd sudo apt-get install -y quickshell
+        else
+            warn "Quickshell package not found in APT repositories. See https://quickshell.org for Debian/manual installation."
+        fi
+    fi
+}
+
+log "Detected distribution: ${DISTRO_ID:-unknown} (family: $DISTRO_FAMILY)"
+if [[ "$DISTRO_FAMILY" == "arch" ]]; then
+    install_deps_arch
+else
+    install_deps_debian
 fi
 
 # 2. XDG directories and user configuration
@@ -170,8 +269,8 @@ if [[ "$DEV_MODE" -eq 0 ]]; then
     run_cmd chmod +x "$XDG_CFG/kj-shell/scripts/kj-"*
 fi
 
-# XDG Desktop Portal config for Light/Dark scheme and Wayland screen capture
-PORTALS_CONF="$XDG_CFG/xdg-desktop-portal/portals.conf"
+# Scoped XDG Desktop Portal config (applies ONLY to Umbriel/kj-shell; preserves GNOME/Plasma/Sway portals)
+PORTALS_CONF="$XDG_CFG/xdg-desktop-portal/umbriel-portals.conf"
 if [[ ! -f "$PORTALS_CONF" ]]; then
     log "Creating $PORTALS_CONF..."
     if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -186,6 +285,19 @@ org.freedesktop.impl.portal.Screenshot=wlr
 EOF
     fi
 fi
+
+# Register kj-shell as a selectable Wayland session (works with GDM, SDDM, LightDM, and greetd)
+if [[ -f "$REPO_DIR/sessions/kj-shell.desktop" ]]; then
+    log "Registering Wayland session entry in /usr/share/wayland-sessions/kj-shell.desktop..."
+    run_cmd sudo install -Dm644 "$REPO_DIR/sessions/kj-shell.desktop" /usr/share/wayland-sessions/kj-shell.desktop
+fi
+
+# Warn about conflicting user notification daemons (common on Sway/Hyprland setups)
+for nd in mako dunst swaync; do
+    if systemctl --user is-enabled "${nd}.service" >/dev/null 2>&1; then
+        warn "Conflicting notification daemon enabled: ${nd}.service (disable it with 'systemctl --user disable --now ${nd}.service' if notifications collide with kj-shell)."
+    fi
+done
 
 # WirePlumber: avoid broken a2dp-duplex profile on TWS Bluetooth speakers (force clean a2dp-sink)
 WP_BT_CONF="$XDG_CFG/wireplumber/wireplumber.conf.d/51-kj-bluetooth-a2dp.conf"
@@ -243,12 +355,19 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
         exit 1
     fi
 
-    # Detect other enabled display managers
-    for dm in gdm sddm lightdm ly lxdm; do
+    # Detect other enabled display managers (Arch & Debian/Ubuntu service names)
+    EXISTING_DMS=()
+    for dm in gdm gdm3 sddm lightdm ly lxdm; do
         if systemctl is-enabled "${dm}.service" >/dev/null 2>&1; then
-            warn "Another display manager is enabled: ${dm}.service (disable it before enabling greetd)."
+            EXISTING_DMS+=("${dm}.service")
         fi
     done
+
+    # Detect distro greetd user (Arch: 'greeter', Debian/Ubuntu: '_greetd')
+    GREETD_USER="greeter"
+    if ! id -u greeter >/dev/null 2>&1 && id -u _greetd >/dev/null 2>&1; then
+        GREETD_USER="_greetd"
+    fi
 
     run_cmd sudo mkdir -p /usr/local/share/kj-shell /etc/greetd
     run_cmd sudo rm -rf /usr/local/share/kj-shell/shell /usr/local/share/kj-shell/compositor
@@ -256,14 +375,15 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
     run_cmd sudo chmod -R a+rX /usr/local/share/kj-shell
 
     if [[ "$DRY_RUN" -eq 1 ]]; then
-        printf '[dry-run] install /etc/tmpfiles.d/kj-shell.conf (for user %s)\n' "$USER"
-        printf '[dry-run] install /etc/greetd/config.toml\n'
+        printf '[dry-run] install /etc/tmpfiles.d/kj-shell.conf (for user %s, greeter %s)\n' "$(id -un)" "$GREETD_USER"
+        printf '[dry-run] install /etc/greetd/config.toml (user %s)\n' "$GREETD_USER"
     else
         TMPFILES_TMP="$(mktemp)"
         GREETD_TMP="$(mktemp)"
         trap 'rm -f -- "$TMPFILES_TMP" "$GREETD_TMP"' EXIT
         TARGET_USER="$(id -un)"
-        sed "s/__USER__/${TARGET_USER}/g" "$REPO_DIR/greetd/tmpfiles-kj-shell.conf" > "$TMPFILES_TMP"
+        sed -e "s/__USER__/${TARGET_USER}/g" -e "s/greeter/${GREETD_USER}/g" \
+            "$REPO_DIR/greetd/tmpfiles-kj-shell.conf" > "$TMPFILES_TMP"
         sudo install -Dm644 "$TMPFILES_TMP" /etc/tmpfiles.d/kj-shell.conf
         if command -v systemd-tmpfiles >/dev/null 2>&1; then
             sudo systemd-tmpfiles --create /etc/tmpfiles.d/kj-shell.conf
@@ -274,7 +394,7 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
             cp -- "$XDG_CFG/kj-shell/theme" /var/cache/kj-shell/theme
         fi
 
-        cp -- "$REPO_DIR/greetd/config.toml" "$GREETD_TMP"
+        sed "s/user = \"greeter\"/user = \"${GREETD_USER}\"/g" "$REPO_DIR/greetd/config.toml" > "$GREETD_TMP"
         if [[ -f /etc/greetd/config.toml ]] && ! cmp -s /etc/greetd/config.toml "$GREETD_TMP"; then
             log "Backing up /etc/greetd/config.toml -> /etc/greetd/config.toml.bak.${STAMP}"
             sudo cp -- /etc/greetd/config.toml "/etc/greetd/config.toml.bak.${STAMP}"
@@ -282,15 +402,32 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
         sudo install -Dm644 "$GREETD_TMP" /etc/greetd/config.toml
     fi
 
-    if [[ "$DRY_RUN" -eq 1 ]]; then
+    if [[ "${#EXISTING_DMS[@]}" -gt 0 && "$REPLACE_DM" -eq 0 ]]; then
+        warn "Existing Display Manager detected: ${EXISTING_DMS[*]}"
+        log "Keeping your current Display Manager. Select 'kj-shell (Umbriel)' at login, or re-run with --replace-dm to switch to greetd."
+    elif [[ "$DRY_RUN" -eq 1 ]]; then
+        if [[ "${#EXISTING_DMS[@]}" -gt 0 ]]; then
+            printf '[dry-run] sudo systemctl disable %s\n' "${EXISTING_DMS[*]}"
+        fi
         printf '[dry-run] prompt for confirmation and run: sudo systemctl enable greetd.service\n'
     else
-        read -r -p "Enable greetd.service on boot now? [y/N]: " ans
-        if [[ "${ans,,}" == "y" || "${ans,,}" == "s" ]]; then
-            sudo systemctl enable greetd.service
-            log "greetd.service enabled. Reboot to enter the desktop."
+        if [[ "${#EXISTING_DMS[@]}" -gt 0 ]]; then
+            read -r -p "Disable ${EXISTING_DMS[*]} and enable greetd.service on boot? [y/N]: " ans
+            if [[ "${ans,,}" == "y" || "${ans,,}" == "s" ]]; then
+                sudo systemctl disable "${EXISTING_DMS[@]}"
+                sudo systemctl enable greetd.service
+                log "Switched Display Manager to greetd.service. Reboot to enter kj-shell."
+            else
+                log "Kept ${EXISTING_DMS[*]}. You can select 'kj-shell (Umbriel)' from your current login screen."
+            fi
         else
-            log "greetd.service was not enabled. You can enable it later with: sudo systemctl enable greetd.service"
+            read -r -p "Enable greetd.service on boot now? [y/N]: " ans
+            if [[ "${ans,,}" == "y" || "${ans,,}" == "s" ]]; then
+                sudo systemctl enable greetd.service
+                log "greetd.service enabled. Reboot to enter the desktop."
+            else
+                log "greetd.service was not enabled. You can enable it later with: sudo systemctl enable greetd.service"
+            fi
         fi
     fi
 else

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=kj-shell (Umbriel)
+Comment=Minimalist Ceramic Coral Wayland desktop built with Quickshell and Umbriel
+Exec=start-umbriel
+Type=Application
+DesktopNames=Umbriel
