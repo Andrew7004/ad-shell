@@ -293,6 +293,9 @@ Loader {
                                     id: histRow
                                     required property var modelData
                                     required property int index
+                                    readonly property string rowLevel: (modelData && modelData.level)
+                                        ? modelData.level
+                                        : ((modelData && modelData.critical) ? "error" : "normal")
                                     width: histList.width - (histList.contentHeight > histList.height + 2 ? 8 : 0)
                                     height: histCol.implicitHeight + 14
                                     radius: Theme.bentoRowRadius
@@ -325,7 +328,9 @@ Loader {
                                         anchors.bottomMargin: 8
                                         width: 2
                                         radius: 1
-                                        color: Theme.accent
+                                        color: histRow.rowLevel === "error"
+                                            ? Theme.danger
+                                            : (histRow.rowLevel === "warning" ? Theme.warning : Theme.accent)
                                         opacity: histRowMouse.containsMouse ? 1.0 : 0.0
 
                                         Behavior on opacity {
@@ -369,9 +374,9 @@ Loader {
                                                 text: (histRow.modelData && histRow.modelData.appName)
                                                     ? histRow.modelData.appName
                                                     : Strings.notificationFallbackApp
-                                                color: (histRow.modelData && histRow.modelData.critical)
+                                                color: histRow.rowLevel === "error"
                                                     ? Theme.danger
-                                                    : Theme.textMuted
+                                                    : (histRow.rowLevel === "warning" ? Theme.warning : Theme.textMuted)
                                                 elide: Text.ElideRight
                                             }
 

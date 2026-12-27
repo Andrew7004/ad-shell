@@ -44,6 +44,43 @@ QtObject {
         root.unreadCount = count;
     }
 
+    // 3-tier semantic notification classifier: "normal" | "warning" (alert) | "error"
+    function classifyLevel(isCriticalUrgency, summary, body, opts) {
+        const o = opts || {};
+        if (o.level === "error" || o.level === "warning" || o.level === "normal") {
+            return o.level;
+        }
+        if (o.critical === true) {
+            return "error";
+        }
+        const text = ((summary || "") + " " + (body || "")).toLowerCase();
+        const hasErrorCue = text.indexOf("error") !== -1
+            || text.indexOf("failed") !== -1
+            || text.indexOf("failure") !== -1
+            || text.indexOf("falló") !== -1
+            || text.indexOf("fallo") !== -1
+            || text.indexOf("crash") !== -1
+            || text.indexOf("denied") !== -1
+            || text.indexOf("denegado") !== -1
+            || text.indexOf("no se pudo") !== -1;
+        const hasWarningCue = text.indexOf("warning") !== -1
+            || text.indexOf("advertencia") !== -1
+            || text.indexOf("alerta") !== -1
+            || text.indexOf("alert") !== -1
+            || text.indexOf("sin conexión") !== -1
+            || text.indexOf("offline") !== -1
+            || text.indexOf("batería baja") !== -1
+            || text.indexOf("low battery") !== -1;
+
+        if (isCriticalUrgency) {
+            return hasErrorCue ? "error" : "warning";
+        }
+        if (hasWarningCue) {
+            return "warning";
+        }
+        return "normal";
+    }
+
     function _archiveEntry(entry, markRead) {
         if (!entry) {
             return;
@@ -55,6 +92,7 @@ QtObject {
             desktopEntry: entry.desktopEntry || "",
             summary: entry.summary || "",
             body: entry.body || "",
+            level: entry.level || (entry.critical ? "error" : "normal"),
             critical: Boolean(entry.critical),
             openPath: entry.openPath || "",
             openFilesDir: entry.openFilesDir || "",
@@ -85,7 +123,8 @@ QtObject {
 
             notification.tracked = true;
 
-            const isCritical = notification.urgency === NotificationUrgency.Critical;
+            const isCriticalUrgency = notification.urgency === NotificationUrgency.Critical;
+            const level = root.classifyLevel(isCriticalUrgency, notification.summary, notification.body, null);
             let timeoutMs = root.defaultTimeoutMs;
             if (notification.expireTimeout > 0) {
                 timeoutMs = Math.max(1500, Math.min(15000, Math.round(notification.expireTimeout * 1000)));
@@ -109,7 +148,8 @@ QtObject {
                 desktopEntry: deskEntry,
                 summary: notification.summary || "",
                 body: notification.body || "",
-                critical: isCritical,
+                level: level,
+                critical: level === "error",
                 openPath: "",
                 timestamp: now,
                 absorbing: false,
@@ -136,7 +176,7 @@ QtObject {
 
             root.toasts = next;
             root.scheduleNextExpiry();
-            SoundService.play(isCritical ? "alert" : "notify");
+            SoundService.play(level === "normal" ? "notify" : "alert");
         }
     }
 
@@ -282,7 +322,7 @@ QtObject {
 
     function notify(appName, summary, body, options) {
         const opts = options || {};
-        const isCritical = Boolean(opts.critical);
+        const level = root.classifyLevel(Boolean(opts.critical), summary, body, opts);
         const timeoutMs = opts.timeoutMs > 0 ? opts.timeoutMs : root.defaultTimeoutMs;
         const entryId = root.nextInternalId--;
         const now = Date.now();
@@ -294,7 +334,8 @@ QtObject {
             desktopEntry: opts.desktopEntry || "",
             summary: summary || "",
             body: body || "",
-            critical: isCritical,
+            level: level,
+            critical: level === "error",
             openPath: opts.openPath || "",
             openFilesDir: opts.openFilesDir || "",
             openFilesDevice: opts.openFilesDevice || "",
@@ -321,7 +362,7 @@ QtObject {
         root.toasts = next;
         root.scheduleNextExpiry();
         if (!opts.silent) {
-            SoundService.play(isCritical ? "alert" : "notify");
+            SoundService.play(level === "normal" ? "notify" : "alert");
         }
     }
 

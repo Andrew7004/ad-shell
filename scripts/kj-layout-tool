@@ -37,36 +37,45 @@ def fetch_snapshot() -> tuple[list[dict], list[dict]]:
         ["umbriel", "subscribe", "workspaces,windows"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        text=True,
+        bufsize=0,
     )
     try:
         assert proc.stdout is not None
+        fd = proc.stdout.fileno()
+        buf = b""
         deadline = time.monotonic() + 3.0
         while not (got_win and got_ws):
+            while b"\n" in buf:
+                raw_line, buf = buf.split(b"\n", 1)
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                try:
+                    payload = json.loads(line)
+                except Exception:
+                    continue
+                ev = payload.get("event")
+                data = payload.get("data")
+                if ev == "windows" and isinstance(data, list):
+                    windows = data
+                    got_win = True
+                elif ev == "workspaces" and isinstance(data, list):
+                    workspaces = data
+                    got_ws = True
+                if got_win and got_ws:
+                    break
+            if got_win and got_ws:
+                break
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
-            ready, _, _ = select.select([proc.stdout], [], [], remaining)
+            ready, _, _ = select.select([fd], [], [], remaining)
             if not ready:
                 break
-            line = proc.stdout.readline()
-            if not line:
+            chunk = os.read(fd, 8192)
+            if not chunk:
                 break
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                payload = json.loads(line)
-            except Exception:
-                continue
-            ev = payload.get("event")
-            data = payload.get("data")
-            if ev == "windows" and isinstance(data, list):
-                windows = data
-                got_win = True
-            elif ev == "workspaces" and isinstance(data, list):
-                workspaces = data
-                got_ws = True
+            buf += chunk
     finally:
         try:
             proc.terminate()
@@ -173,11 +182,22 @@ def cmd_close_window(wid: str) -> dict:
     return {"ok": True, "windowId": wid}
 
 
+_GENERIC_APP_TOKENS = {
+    "app", "application", "desktop", "org", "com", "net", "io",
+    "google", "mozilla", "gnu", "linux", "electron", "wayland", "bin",
+}
+
+
 def _norm_token(val: str) -> str:
     s = (val or "").strip().lower()
     if s.endswith(".desktop"):
         s = s[:-8]
     return s
+
+
+def _app_tokens(val: str) -> set[str]:
+    norm = _norm_token(val)
+    return {t for t in re.split(r"[^a-z0-9]+", norm) if len(t) >= 3 and t not in _GENERIC_APP_TOKENS}
 
 
 def cmd_focus_app(argv: list[str]) -> dict:
@@ -202,10 +222,11 @@ def cmd_focus_app(argv: list[str]) -> dict:
 
     norm_desktop = _norm_token(desktop)
     norm_app = _norm_token(app_name)
+    query_tokens = _app_tokens(desktop) | _app_tokens(app_name)
     norm_summary = (summary or "").strip().lower()
     summary_words = [w for w in re.split(r"[^a-z0-9]+", norm_summary) if len(w) >= 4]
 
-    if not norm_desktop and not norm_app and not summary_words:
+    if not norm_desktop and not norm_app and not query_tokens and not summary_words:
         return {"ok": True, "matched": False}
 
     workspaces, windows = fetch_snapshot()
@@ -222,6 +243,7 @@ def cmd_focus_app(argv: list[str]) -> dict:
             continue
         app_id = _norm_token(win.get("app_id") or "")
         app_id_base = app_id.split(".")[-1] if app_id else ""
+        win_tokens = _app_tokens(app_id)
         title = (win.get("title") or "").strip().lower()
 
         score = 0
@@ -232,9 +254,13 @@ def cmd_focus_app(argv: list[str]) -> dict:
                 score = 220
             elif norm_app in app_id or app_id_base in norm_app:
                 score = 200
+        if score == 0 and query_tokens and win_tokens and (query_tokens & win_tokens):
+            score = 180
         if score == 0 and title:
             if norm_app and len(norm_app) >= 3 and norm_app in title:
                 score = 120
+            elif query_tokens and any(tok in title for tok in query_tokens):
+                score = 110
             elif summary_words and any(word in title for word in summary_words):
                 score = 100
 
@@ -266,6 +292,13 @@ def cmd_focus_app(argv: list[str]) -> dict:
     if best_win.get("minimized"):
         restore_single_window(wid, windows)
     else:
+        umbriel_msg("window-focus", wid)
+
+    # Active focus verification + short retry if toast/popover layer unmap raced
+    _, verify_wins = fetch_snapshot()
+    focused_now = next((w.get("id") for w in verify_wins if w.get("focused")), "")
+    if focused_now != wid:
+        time.sleep(0.035)
         umbriel_msg("window-focus", wid)
 
     return {"ok": True, "matched": True, "windowId": wid, "appId": best_win.get("app_id", "")}

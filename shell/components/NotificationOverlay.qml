@@ -65,16 +65,11 @@ Loader {
                         id: toastSlot
                         required property var modelData
 
-                        readonly property bool isCritical: Boolean(modelData && modelData.critical)
-                        readonly property bool isWarning: Boolean(
-                            modelData && !modelData.critical && (function() {
-                                const low = (modelData.summary || "").toLowerCase();
-                                return low.indexOf("sin conexión") !== -1
-                                    || low.indexOf("advertencia") !== -1
-                                    || low.indexOf("offline") !== -1
-                                    || low.indexOf("warning") !== -1;
-                            })()
-                        )
+                        readonly property string notifLevel: (modelData && modelData.level)
+                            ? modelData.level
+                            : ((modelData && modelData.critical) ? "error" : "normal")
+                        readonly property bool isCritical: notifLevel === "error"
+                        readonly property bool isWarning: notifLevel === "warning"
                         readonly property bool isCapture: Boolean(
                             modelData && (modelData.appName || "") === Strings.captureAppName
                         )
@@ -246,7 +241,9 @@ Loader {
                             border.width: Theme.borderWidth
                             border.color: toastSlot.isCritical
                                 ? Theme.dangerBorder
-                                : (toastSlot.isHovered ? Theme.accentBorder : Theme.borderFrosted)
+                                : (toastSlot.isWarning
+                                    ? Theme.warningBorder
+                                    : (toastSlot.isHovered ? Theme.accentBorder : Theme.borderFrosted))
                             clip: true
                             opacity: Theme.motionEnabled ? 0.0 : 1.0
                             transform: Translate {
