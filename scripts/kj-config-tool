@@ -240,6 +240,15 @@ def atomic_apply_text(real_path: Path, new_text: str, keep_backup: bool = False,
     real_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".config.toml.", suffix=".tmp", dir=str(real_path.parent))
     tmp_path = Path(tmp_name)
+
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+    def _cleanup_on_sigterm(_signum, _frame):
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        sys.exit(143)
+    signal.signal(signal.SIGTERM, _cleanup_on_sigterm)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(new_text)
@@ -257,12 +266,28 @@ def atomic_apply_text(real_path: Path, new_text: str, keep_backup: bool = False,
                     msg = first.get("message", msg)
             return {"ok": False, "error": msg, "diagnostics": diag}
 
-        # 4. Backup original (unless --keep-backup preserves the last confirmed-good backup)
+        # 4. Atomic backup of original (unless --keep-backup preserves the last confirmed-good backup)
         backup_path = real_path.with_name(real_path.name + ".bak")
+        bak_content = None
         if backup_text is not None:
-            backup_path.write_text(backup_text, encoding="utf-8")
+            bak_content = backup_text
         elif real_path.is_file() and not (keep_backup and backup_path.is_file()):
-            shutil.copy2(real_path, backup_path)
+            bak_content = real_path.read_text(encoding="utf-8")
+        if bak_content is not None:
+            bfd, btmp = tempfile.mkstemp(prefix=f".{backup_path.name}.", suffix=".tmp", dir=str(real_path.parent))
+            try:
+                with os.fdopen(bfd, "w", encoding="utf-8") as bfh:
+                    bfh.write(bak_content)
+                    bfh.flush()
+                    os.fsync(bfh.fileno())
+                os.chmod(btmp, 0o644)
+                os.replace(btmp, backup_path)
+            except Exception:
+                try:
+                    os.unlink(btmp)
+                except OSError:
+                    pass
+                raise
         if real_path.is_file():
             shutil.copymode(real_path, tmp_path)
         else:
@@ -275,6 +300,8 @@ def atomic_apply_text(real_path: Path, new_text: str, keep_backup: bool = False,
         except Exception:
             pass
         return {"ok": False, "error": str(exc), "diagnostics": None}
+    finally:
+        signal.signal(signal.SIGTERM, prev_sigterm)
 
 
 def detect_touchpad() -> bool:

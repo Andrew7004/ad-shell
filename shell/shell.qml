@@ -12,12 +12,18 @@ ShellRoot {
         target: "launcher"
 
         function toggle(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.hide();
             CaptureService.close();
             LauncherService.toggle();
         }
 
         function open(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.hide();
             CaptureService.close();
             LauncherService.show();
@@ -48,18 +54,30 @@ ShellRoot {
         target: "control"
 
         function toggle(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.toggle("");
         }
 
         function wifi(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.toggle("wifi");
         }
 
         function bluetooth(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.toggle("bluetooth");
         }
 
         function monitor(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.togglePopover("monitor");
         }
     }
@@ -68,10 +86,16 @@ ShellRoot {
         target: "settings"
 
         function toggle(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.toggleSettings("");
         }
 
         function open(tabName: string): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.openSettings(tabName || "system");
         }
     }
@@ -92,10 +116,16 @@ ShellRoot {
         target: "capture"
 
         function toggle(): void {
+            if (LockService.locked) {
+                return;
+            }
             CaptureService.toggle();
         }
 
         function open(): void {
+            if (LockService.locked) {
+                return;
+            }
             CaptureService.open();
         }
 
@@ -108,10 +138,16 @@ ShellRoot {
         target: "switcher"
 
         function next(): void {
+            if (LockService.locked) {
+                return;
+            }
             SwitcherService.next();
         }
 
         function prev(): void {
+            if (LockService.locked) {
+                return;
+            }
             SwitcherService.prev();
         }
 
@@ -124,11 +160,17 @@ ShellRoot {
         target: "files"
 
         function toggle(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.hide();
             FilesService.toggleWindow("");
         }
 
         function open(path: string): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.hide();
             FilesService.openWindow(path || "");
         }
@@ -138,6 +180,9 @@ ShellRoot {
         target: "media"
 
         function open(path: string): void {
+            if (LockService.locked) {
+                return;
+            }
             if (path && path.length > 0) {
                 MediaService.openMedia(path, null);
             }
@@ -152,14 +197,23 @@ ShellRoot {
         target: "recorder"
 
         function toggle(): void {
+            if (LockService.locked) {
+                return;
+            }
             RecorderService.toggle();
         }
 
         function start(): void {
+            if (LockService.locked) {
+                return;
+            }
             RecorderService.start();
         }
 
         function stop(): void {
+            if (LockService.locked) {
+                return;
+            }
             RecorderService.stop();
         }
     }
@@ -168,6 +222,9 @@ ShellRoot {
         target: "shell"
 
         function reload(): void {
+            if (LockService.locked) {
+                return;
+            }
             ControlCenterService.hide();
             LauncherService.hide();
             CaptureService.close();

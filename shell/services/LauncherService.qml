@@ -144,9 +144,9 @@ QtObject {
             }
         }
         if (entry.desktopPath && entry.desktopPath.length > 0) {
-            Quickshell.execDetached(["gio", "launch", entry.desktopPath]);
+            Quickshell.execDetached(["gio", "launch", "--", entry.desktopPath]);
         } else if (entry.id && entry.id.length > 0) {
-            Quickshell.execDetached(["gtk-launch", entry.id]);
+            Quickshell.execDetached(["gtk-launch", "--", entry.id]);
         }
     }
 }

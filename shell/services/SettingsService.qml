@@ -1532,7 +1532,7 @@ QtObject {
             "Pantalla: " + (displaySummary || "—") + (displayDetail ? (" · " + displayDetail) : "")
         ];
         copyProc.running = false;
-        copyProc.command = ["wl-copy", lines.join("\n")];
+        copyProc.command = ["wl-copy", "--", lines.join("\n")];
         copyProc.running = true;
         summaryCopied = true;
         copiedResetTimer.restart();

@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1172,19 +1173,50 @@ def bt_connect_device(mac: str) -> None:
     print(json.dumps({"ok": True, "mac": clean_mac, "audio": audio_res}, ensure_ascii=False))
 
 
-def reload_shell(config_path: str = "") -> None:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-    lock_path = Path(runtime) / "kj-reload.lock"
+def _safe_runtime_dir() -> Path:
+    """Return user-private runtime dir ($XDG_RUNTIME_DIR or a verified 0700 per-UID fallback)."""
+    rt = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    if rt and os.path.isdir(rt):
+        try:
+            st = os.lstat(rt)
+            if stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode) and st.st_uid == os.getuid():
+                return Path(rt)
+        except OSError:
+            pass
+    fallback = Path(tempfile.gettempdir()) / f"kj-shell-{os.getuid()}"
+    fallback.mkdir(mode=0o700, exist_ok=True)
+    st = os.lstat(fallback)
+    if not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode) or st.st_uid != os.getuid():
+        raise RuntimeError("Unsafe runtime fallback directory")
+    os.chmod(fallback, 0o700)
+    return fallback
 
-    # Guard against concurrent double-click reloads (ignore stale locks > 5s)
-    try:
-        if lock_path.is_file():
-            age = time.time() - lock_path.stat().st_mtime
-            if age < 5.0:
+
+def reload_shell(config_path: str = "") -> None:
+    lock_path = _safe_runtime_dir() / "kj-reload.lock"
+
+    # Guard against concurrent double-click reloads with O_CREAT|O_EXCL|O_NOFOLLOW (ignore stale locks > 5s)
+    lock_acquired = False
+    for _ in range(2):
+        try:
+            fd = os.open(str(lock_path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(str(os.getpid()))
+            lock_acquired = True
+            break
+        except FileExistsError:
+            try:
+                st = os.lstat(lock_path)
+                if stat.S_ISLNK(st.st_mode) or (time.time() - st.st_mtime) >= 5.0:
+                    os.unlink(lock_path)
+                    continue
                 return
-        lock_path.write_text(str(os.getpid()), encoding="utf-8")
-    except OSError:
-        pass
+            except OSError:
+                return
+        except OSError:
+            return
+    if not lock_acquired:
+        return
 
     try:
         # 1. Validate and safely reload Umbriel config (never reload invalid config)
@@ -1220,6 +1252,87 @@ def reload_shell(config_path: str = "") -> None:
             pass
 
 
+def wifi_connect(ssid: str, use_saved: bool) -> None:
+    """Connect to a Wi-Fi network without ever exposing passphrases in process argv."""
+    if not ssid or len(ssid) > 64 or "\x00" in ssid or "\n" in ssid or "\r" in ssid:
+        sys.stderr.write("Invalid Wi-Fi SSID.\n")
+        sys.exit(1)
+
+    password = ""
+    try:
+        if not sys.stdin.isatty():
+            password = sys.stdin.read().rstrip("\r\n")
+    except OSError:
+        password = ""
+
+    # Activate existing saved profile directly when no new password is supplied
+    if use_saved and not password:
+        rc, _, err = run_cmd(["nmcli", "--wait", "20", "connection", "up", "id", ssid], timeout=25)
+        if rc != 0:
+            if err:
+                sys.stderr.write(err + "\n")
+            sys.exit(rc)
+        return
+
+    # Check whether a profile with this exact id already exists
+    rc_show, _, _ = run_cmd(["nmcli", "-g", "connection.id", "connection", "show", "id", ssid], timeout=5)
+    created_profile = False
+    if rc_show != 0:
+        add_cmd = ["nmcli", "connection", "add", "type", "wifi", "con-name", ssid, "ssid", ssid]
+        if password:
+            add_cmd += ["wifi-sec.key-mgmt", "wpa-psk"]
+        rc_add, _, err_add = run_cmd(add_cmd, timeout=10)
+        if rc_add != 0:
+            if err_add:
+                sys.stderr.write(err_add + "\n")
+            sys.exit(rc_add)
+        created_profile = True
+
+    pw_path = None
+    try:
+        up_cmd = ["nmcli", "--wait", "20", "connection", "up", "id", ssid]
+        if password:
+            rt = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+            if not rt or not os.path.isdir(rt):
+                rt = os.path.join(tempfile.gettempdir(), f"kj-shell-{os.getuid()}")
+                os.makedirs(rt, mode=0o700, exist_ok=True)
+            fd, pw_path = tempfile.mkstemp(prefix="kj-wifi-", dir=rt)
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(f"802-11-wireless-security.psk:{password}\n")
+                    fh.flush()
+            except Exception:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                raise
+            up_cmd += ["passwd-file", pw_path]
+
+        rc_up, _, err_up = run_cmd(up_cmd, timeout=25)
+        if rc_up != 0:
+            if created_profile:
+                run_cmd(["nmcli", "connection", "delete", "id", ssid], timeout=5)
+            if err_up:
+                sys.stderr.write(err_up + "\n")
+            sys.exit(rc_up)
+    finally:
+        if pw_path:
+            try:
+                with open(pw_path, "r+b") as fh:
+                    length = fh.seek(0, os.SEEK_END)
+                    fh.seek(0)
+                    fh.write(b"\x00" * length)
+                    fh.flush()
+            except OSError:
+                pass
+            try:
+                os.unlink(pw_path)
+            except OSError:
+                pass
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(1)
@@ -1251,6 +1364,10 @@ def main():
         audio_set_app_mute(sys.argv[2], sys.argv[3])
     elif cmd == "audio-move-app" and len(sys.argv) >= 4:
         audio_move_app(sys.argv[2], sys.argv[3])
+    elif cmd == "wifi-connect" and len(sys.argv) >= 4:
+        use_saved = sys.argv[2] == "1"
+        ssid_arg = sys.argv[4] if (len(sys.argv) >= 5 and sys.argv[3] == "--") else sys.argv[3]
+        wifi_connect(ssid_arg, use_saved)
     else:
         sys.exit(1)
 

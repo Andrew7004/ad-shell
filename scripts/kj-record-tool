@@ -36,8 +36,18 @@ def emit(obj: dict) -> None:
 
 
 def state_path() -> Path:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-    return Path(runtime) / "kj-record-state.json"
+    rt = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    if rt and os.path.isdir(rt):
+        try:
+            st = os.lstat(rt)
+            if st.st_uid == os.getuid():
+                return Path(rt) / "kj-record-state.json"
+        except OSError:
+            pass
+    fallback = Path(tempfile.gettempdir()) / f"kj-shell-{os.getuid()}"
+    fallback.mkdir(mode=0o700, exist_ok=True)
+    os.chmod(fallback, 0o700)
+    return fallback / "kj-record-state.json"
 
 
 def prefs_path() -> Path:

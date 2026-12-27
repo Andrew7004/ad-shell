@@ -19,10 +19,14 @@ QtObject {
     property bool copyToClipboard: true
     property bool saveToFile: false
 
-    // Temporary pre-capture / frozen PNG path under $XDG_RUNTIME_DIR (0700 user-private)
+    // Temporary pre-capture / frozen PNG path under $XDG_RUNTIME_DIR (or user-private ~/.cache/kj-shell)
     readonly property string tempDir: {
         const xdg = (Quickshell.env("XDG_RUNTIME_DIR") || "").trim();
-        return xdg.length > 0 ? xdg : "/tmp";
+        if (xdg.length > 0) {
+            return xdg;
+        }
+        const home = (Quickshell.env("HOME") || "").trim();
+        return home.length > 0 ? (home + "/.cache/kj-shell") : "/tmp";
     }
     property string frozenImagePath: ""
     property string pendingTargetPath: ""

@@ -262,7 +262,8 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
         TMPFILES_TMP="$(mktemp)"
         GREETD_TMP="$(mktemp)"
         trap 'rm -f -- "$TMPFILES_TMP" "$GREETD_TMP"' EXIT
-        sed "s/__USER__/${USER}/g" "$REPO_DIR/greetd/tmpfiles-kj-shell.conf" > "$TMPFILES_TMP"
+        TARGET_USER="$(id -un)"
+        sed "s/__USER__/${TARGET_USER}/g" "$REPO_DIR/greetd/tmpfiles-kj-shell.conf" > "$TMPFILES_TMP"
         sudo install -Dm644 "$TMPFILES_TMP" /etc/tmpfiles.d/kj-shell.conf
         if command -v systemd-tmpfiles >/dev/null 2>&1; then
             sudo systemd-tmpfiles --create /etc/tmpfiles.d/kj-shell.conf

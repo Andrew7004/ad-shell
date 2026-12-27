@@ -11,9 +11,16 @@ SRC="$1"
 DO_COPY="$2"
 DEST="$3"
 
-TMP_ROOT="${XDG_RUNTIME_DIR:-/tmp}"
+if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR}" ]]; then
+    TMP_ROOT="${XDG_RUNTIME_DIR}"
+elif [[ -n "${HOME:-}" ]]; then
+    TMP_ROOT="${HOME}/.cache/kj-shell"
+    mkdir -p -m 700 -- "$TMP_ROOT"
+else
+    exit 3
+fi
 
-# Strict path validation: source must be a kj-shell temporary capture PNG inside TMP_ROOT
+# Strict path validation: source must be a kj-shell temporary capture PNG inside user-private TMP_ROOT
 if [[ "$SRC" != "${TMP_ROOT}/kj-capture-"*.png ]] || [[ "$SRC" == *".."* ]] || [[ ! -f "$SRC" ]] || [[ -L "$SRC" ]]; then
     exit 3
 fi

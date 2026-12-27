@@ -155,7 +155,23 @@ QtObject {
         }
     }
 
+    readonly property string helperPath: {
+        const base = (Quickshell.env("KJ_SCRIPTS_DIR") || "").trim()
+            || ((Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "") + "/.config")) + "/kj-shell/scripts");
+        return base + "/kj-settings-helper";
+    }
+
+    property string _pendingActionStdin: ""
     property Process actionProcess: Process {
+        stdinEnabled: true
+        onStarted: {
+            if (root._pendingActionStdin.length > 0) {
+                const payload = root._pendingActionStdin;
+                root._pendingActionStdin = "";
+                actionProcess.write(payload);
+            }
+            actionProcess.stdinEnabled = false;
+        }
         stderr: StdioCollector {
             onStreamFinished: {
                 const err = (this.text || "").trim();
@@ -165,6 +181,7 @@ QtObject {
             }
         }
         onExited: {
+            root._pendingActionStdin = "";
             root.busy = false;
             root.refresh();
         }
@@ -300,12 +317,14 @@ QtObject {
         wifiListProcess.running = true;
     }
 
-    function runAction(cmd) {
+    function runAction(cmd, stdinPayload) {
         if (!available || busy) {
             return;
         }
         errorMessage = "";
         busy = true;
+        root._pendingActionStdin = stdinPayload || "";
+        actionProcess.stdinEnabled = true;
         actionProcess.command = cmd;
         actionProcess.running = true;
     }
@@ -319,20 +338,16 @@ QtObject {
         if (cleanSsid.length === 0) {
             return;
         }
-        if (savedWifiNames[cleanSsid] && (!password || password.length === 0)) {
-            runAction(["nmcli", "connection", "up", cleanSsid]);
-        } else if (password && password.length > 0) {
-            runAction(["nmcli", "device", "wifi", "connect", cleanSsid, "password", password]);
-        } else {
-            runAction(["nmcli", "device", "wifi", "connect", cleanSsid]);
-        }
+        const savedFlag = savedWifiNames[cleanSsid] ? "1" : "0";
+        const pwdPayload = (password && password.length > 0) ? (password + "\n") : "";
+        runAction([root.helperPath, "wifi-connect", savedFlag, "--", cleanSsid], pwdPayload);
     }
 
     function disconnectActive() {
         if (activeName.length > 0) {
-            runAction(["nmcli", "connection", "down", activeName]);
+            runAction(["nmcli", "connection", "down", "id", activeName]);
         } else if (activeDevice.length > 0) {
-            runAction(["nmcli", "device", "disconnect", activeDevice]);
+            runAction(["nmcli", "device", "disconnect", "--", activeDevice]);
         }
     }
 
