@@ -228,11 +228,11 @@ Item {
                 anchors.fill: parent
                 targetWindow: overlayWindow
                 iconName: "kj-logo"
+                showMaximize: false
                 title: Strings.settingsTitle + " · " + (overlayWindow.isSearching
                     ? Strings.settingsSearchResultsTitle
                     : overlayWindow.titleForTab(overlayWindow.activeTab))
                 onMinimizeRequested: Quickshell.execDetached(["umbriel", "msg", "window-minimize"])
-                onMaximizeRequested: Quickshell.execDetached(["umbriel", "msg", "window-toggle-maximize"])
                 onCloseRequested: ControlCenterService.closeSettings()
 
                 property real animY: -6

@@ -457,51 +457,63 @@ PanelWindow {
                             color: isFocused ? "transparent" : (isMinimized ? Theme.surfaceSecondary : Theme.railModuleBg)
                             border.width: isFocused ? 0 : Theme.borderWidth
                             border.color: Theme.railModuleBorder
-                            opacity: isMinimized ? 0.65 : 1.0
+                            opacity: isMinimized ? 0.52 : 1.0
                             clip: true
 
-                            property bool _minPulseReady: false
-                            property real _pulseY: 0
-                            transformOrigin: Item.Center
-                            transform: Translate { y: winPill._pulseY }
+                            Behavior on opacity {
+                                enabled: Theme.motionEnabled
+                                NumberAnimation {
+                                    duration: Math.round(260 * Theme.motionScale)
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
 
+                            property bool _minPulseReady: false
                             Component.onCompleted: _minPulseReady = true
                             onIsMinimizedChanged: {
                                 if (!_minPulseReady || !Theme.motionEnabled) {
                                     return;
                                 }
                                 if (isMinimized) {
-                                    restorePulseAnim.stop();
-                                    minimizePulseAnim.restart();
+                                    restoreGlintAnim.stop();
+                                    restoreGlintBorder.opacity = 0.0;
                                 } else {
-                                    minimizePulseAnim.stop();
-                                    restorePulseAnim.restart();
+                                    restoreGlintAnim.restart();
                                 }
                             }
 
-                            // Absorption tug when a window minimizes into its TopBar pill (0% CPU at rest)
-                            SequentialAnimation {
-                                id: minimizePulseAnim
-                                ParallelAnimation {
-                                    NumberAnimation { target: winPill; property: "scale"; to: 0.90; duration: 100; easing.type: Easing.OutCubic }
-                                    NumberAnimation { target: winPill; property: "_pulseY"; to: 2; duration: 100; easing.type: Easing.OutCubic }
-                                }
-                                ParallelAnimation {
-                                    NumberAnimation { target: winPill; property: "scale"; to: 1.0; duration: 140; easing.type: Easing.OutCubic }
-                                    NumberAnimation { target: winPill; property: "_pulseY"; to: 0; duration: 140; easing.type: Easing.OutCubic }
-                                }
-                            }
+                            // Option A (Ceramic Ink): calm Coral border glint on restore (zero bounce, zero transparent-color flash)
+                            Rectangle {
+                                id: restoreGlintBorder
+                                anchors.fill: parent
+                                radius: parent.radius
+                                color: "transparent"
+                                border.width: 1.5
+                                border.color: Theme.accent
+                                opacity: 0.0
+                                z: 8
 
-                            // Launch pop when a window restores from its TopBar pill (0% CPU at rest)
-                            SequentialAnimation {
-                                id: restorePulseAnim
-                                ParallelAnimation {
-                                    NumberAnimation { target: winPill; property: "scale"; to: 1.06; duration: 95; easing.type: Easing.OutCubic }
-                                    NumberAnimation { target: winPill; property: "_pulseY"; to: -2; duration: 95; easing.type: Easing.OutCubic }
-                                }
-                                ParallelAnimation {
-                                    NumberAnimation { target: winPill; property: "scale"; to: 1.0; duration: 140; easing.type: Easing.OutCubic }
-                                    NumberAnimation { target: winPill; property: "_pulseY"; to: 0; duration: 140; easing.type: Easing.OutCubic }
+                                SequentialAnimation {
+                                    id: restoreGlintAnim
+                                    NumberAnimation {
+                                        target: restoreGlintBorder
+                                        property: "opacity"
+                                        from: 0.0
+                                        to: 0.85
+                                        duration: Math.max(60, Math.round(120 * Theme.motionScale))
+                                        easing.type: Easing.OutCubic
+                                    }
+                                    PauseAnimation {
+                                        duration: Math.max(30, Math.round(80 * Theme.motionScale))
+                                    }
+                                    NumberAnimation {
+                                        target: restoreGlintBorder
+                                        property: "opacity"
+                                        from: 0.85
+                                        to: 0.0
+                                        duration: Math.max(140, Math.round(340 * Theme.motionScale))
+                                        easing.type: Easing.OutCubic
+                                    }
                                 }
                             }
 

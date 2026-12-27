@@ -59,7 +59,7 @@ Rectangle {
             ColorAnimation { duration: Theme.animTheme; easing.type: Easing.OutCubic }
         }
 
-        // Native window drag & double-click maximize on empty titlebar area
+        // Native window drag & double-click maximize on empty titlebar area (Qt6 Pointer Handlers coexist cleanly)
         DragHandler {
             target: null
             onActiveChanged: {
@@ -69,17 +69,10 @@ Rectangle {
             }
         }
 
-        MouseArea {
-            anchors.fill: parent
+        TapHandler {
+            enabled: root.showMaximize
             acceptedButtons: Qt.LeftButton
-            onDoubleClicked: {
-                if (root.showMaximize) {
-                    root.maximizeRequested();
-                }
-            }
-            onPressed: function(mouse) {
-                mouse.accepted = false;
-            }
+            onDoubleTapped: root.maximizeRequested()
         }
 
         // Left: optional icon + window title
