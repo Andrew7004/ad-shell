@@ -491,27 +491,7 @@ Column {
             }
         }
 
-        // 3. Base scale (90% | 100% | 110%)
-        SettingsRow {
-            objectName: "typo-scale"
-            showDivider: true
-            title: Strings.settingsFontScaleLabel
-
-            SegmentedControl {
-                model: [
-                    { value: 0.9, label: "90%" },
-                    { value: 1.0, label: "100%" },
-                    { value: 1.1, label: "110%" }
-                ]
-                currentValue: SettingsService.fontScale
-                textRole: "caption"
-                tabular: true
-                horizontalPad: 7
-                onSelected: function(val) { SettingsService.setFontScale(val); }
-            }
-        }
-
-        // 4. Glyph rendering (NativeRendering | QtRendering)
+        // 3. Glyph rendering (NativeRendering | QtRendering)
         SettingsRow {
             objectName: "typo-render"
             showDivider: true
@@ -526,6 +506,261 @@ Column {
                 textRole: "caption"
                 horizontalPad: 7
                 onSelected: function(val) { SettingsService.setFontRendering(val); }
+            }
+        }
+    }
+
+    // ========================================================================
+    // Card 2: Specific Font Sizes (Interface, Titles/Bar, Monospace, Display)
+    // ========================================================================
+    BentoCard {
+        objectName: "typo-scale"
+        pad: 10
+        spacing: Theme.space2
+
+        UiText {
+            role: "micro"
+            font.weight: Font.DemiBold
+            text: Strings.settingsSectionFontSizes.toUpperCase()
+            color: Theme.textMuted
+        }
+
+        Repeater {
+            model: [
+                {
+                    key: "ui",
+                    title: Strings.settingsFontSizeUiLabel,
+                    desc: Strings.settingsFontSizeUiDesc,
+                    minVal: 9,
+                    maxVal: 18,
+                    step: 1,
+                    value: SettingsService.uiFontSize
+                },
+                {
+                    key: "title",
+                    title: Strings.settingsFontSizeTitleLabel,
+                    desc: Strings.settingsFontSizeTitleDesc,
+                    minVal: 10,
+                    maxVal: 20,
+                    step: 1,
+                    value: SettingsService.titleFontSize
+                },
+                {
+                    key: "mono",
+                    title: Strings.settingsFontSizeMonoLabel,
+                    desc: Strings.settingsFontSizeMonoDesc,
+                    minVal: 9,
+                    maxVal: 18,
+                    step: 1,
+                    value: SettingsService.monoFontSize
+                },
+                {
+                    key: "display",
+                    title: Strings.settingsFontSizeDisplayLabel,
+                    desc: Strings.settingsFontSizeDisplayDesc,
+                    minVal: 28,
+                    maxVal: 52,
+                    step: 2,
+                    value: SettingsService.displayFontSize
+                }
+            ]
+
+            delegate: SettingsRow {
+                id: sizeRow
+                required property var modelData
+                required property int index
+
+                function applySize(nextPx) {
+                    const clamped = Math.max(modelData.minVal, Math.min(modelData.maxVal, nextPx));
+                    if (modelData.key === "ui") {
+                        SettingsService.setUiFontSize(clamped);
+                    } else if (modelData.key === "title") {
+                        SettingsService.setTitleFontSize(clamped);
+                    } else if (modelData.key === "mono") {
+                        SettingsService.setMonoFontSize(clamped);
+                    } else if (modelData.key === "display") {
+                        SettingsService.setDisplayFontSize(clamped);
+                    }
+                }
+
+                showDivider: index > 0
+                title: modelData.title
+                description: modelData.desc
+
+                Row {
+                    spacing: 8
+
+                    // Smooth Coral range slider
+                    Item {
+                        id: szTrack
+                        width: 112
+                        height: 22
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        readonly property real ratio: Math.max(
+                            0,
+                            Math.min(
+                                1,
+                                (sizeRow.modelData.value - sizeRow.modelData.minVal)
+                                    / Math.max(1, sizeRow.modelData.maxVal - sizeRow.modelData.minVal)
+                            )
+                        )
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 4
+                            radius: 2
+                            color: Theme.surfaceTrack
+
+                            Rectangle {
+                                width: Math.round(parent.width * szTrack.ratio)
+                                height: parent.height
+                                radius: 2
+                                color: Theme.accent
+
+                                Behavior on width {
+                                    enabled: !szMouse.pressed && Theme.motionEnabled
+                                    NumberAnimation { duration: Theme.animThumb; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
+
+                        Item {
+                            width: 10
+                            height: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: Math.max(0, Math.min(parent.width - width, Math.round(parent.width * szTrack.ratio) - 5))
+
+                            Behavior on x {
+                                enabled: !szMouse.pressed && Theme.motionEnabled
+                                NumberAnimation { duration: Theme.animThumb; easing.type: Easing.OutCubic }
+                            }
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 5
+                                color: Theme.accent
+                                transformOrigin: Item.Center
+                                scale: Theme.motionEnabled
+                                    ? (szMouse.pressed ? 1.32 : (szMouse.containsMouse ? 1.18 : 1.0))
+                                    : 1.0
+
+                                Behavior on scale {
+                                    NumberAnimation { duration: Theme.animThumb; easing.type: Easing.OutCubic }
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: szMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            preventStealing: true
+                            cursorShape: Qt.PointingHandCursor
+
+                            function updateFromX(mx) {
+                                const r = Math.max(0, Math.min(1, mx / Math.max(1, width)));
+                                const span = sizeRow.modelData.maxVal - sizeRow.modelData.minVal;
+                                const step = sizeRow.modelData.step;
+                                const raw = sizeRow.modelData.minVal + Math.round((r * span) / step) * step;
+                                sizeRow.applySize(raw);
+                            }
+
+                            onPressed: function(mouse) { updateFromX(mouse.x); }
+                            onPositionChanged: function(mouse) { if (pressed) updateFromX(mouse.x); }
+                        }
+                    }
+
+                    // Compact Ceramic Coral stepper pill (- | 12 px | +)
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 24
+                        width: 82
+                        radius: Theme.bentoRowRadius
+                        color: Theme.surfaceSecondary
+                        border.width: Theme.borderWidth
+                        border.color: Theme.railModuleBorder
+
+                        Row {
+                            anchors.fill: parent
+                            spacing: 0
+
+                            Rectangle {
+                                width: 22
+                                height: parent.height
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+                                opacity: sizeRow.modelData.value > sizeRow.modelData.minVal ? 1.0 : 0.35
+
+                                StateOverlay {
+                                    hovered: decMouse.containsMouse && decMouse.enabled
+                                    pressed: decMouse.pressed && decMouse.enabled
+                                }
+
+                                UiText {
+                                    anchors.centerIn: parent
+                                    role: "body"
+                                    font.weight: Font.DemiBold
+                                    text: "−"
+                                    color: decMouse.containsMouse ? Theme.accent : Theme.textPrimary
+                                }
+
+                                MouseArea {
+                                    id: decMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: sizeRow.modelData.value > sizeRow.modelData.minVal
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: sizeRow.applySize(sizeRow.modelData.value - sizeRow.modelData.step)
+                                }
+                            }
+
+                            UiText {
+                                width: 38
+                                height: parent.height
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                role: "micro"
+                                tabular: true
+                                font.weight: Font.DemiBold
+                                text: sizeRow.modelData.value + " px"
+                                color: Theme.textPrimary
+                            }
+
+                            Rectangle {
+                                width: 22
+                                height: parent.height
+                                radius: Theme.bentoRowRadius
+                                color: "transparent"
+                                opacity: sizeRow.modelData.value < sizeRow.modelData.maxVal ? 1.0 : 0.35
+
+                                StateOverlay {
+                                    hovered: incMouse.containsMouse && incMouse.enabled
+                                    pressed: incMouse.pressed && incMouse.enabled
+                                }
+
+                                UiText {
+                                    anchors.centerIn: parent
+                                    role: "body"
+                                    font.weight: Font.DemiBold
+                                    text: "+"
+                                    color: incMouse.containsMouse ? Theme.accent : Theme.textPrimary
+                                }
+
+                                MouseArea {
+                                    id: incMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: sizeRow.modelData.value < sizeRow.modelData.maxVal
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: sizeRow.applySize(sizeRow.modelData.value + sizeRow.modelData.step)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -606,7 +841,7 @@ Column {
                     width: parent.width
                     role: "caption"
                     mono: true
-                    text: "umbriel config validate -c umbriel/config.toml → config: ok"
+                    text: "umbriel config validate -c compositor/config.toml → config: ok"
                     color: Theme.textSecondary
                     elide: Text.ElideRight
                 }

@@ -37,12 +37,12 @@ QtObject {
         }
     }
 
-    // Shared theme state for greetd (written by desktop user, read by greeter)
+    // Shared theme state for greetd (written in-place by desktop user, read by greeter)
     property FileView sharedThemeFile: FileView {
         path: root.sharedThemeFilePath
         preload: true
         blockWrites: true
-        atomicWrites: true
+        atomicWrites: false
         printErrors: false
 
         onLoaded: {
@@ -252,14 +252,14 @@ QtObject {
     readonly property int space6: 24
 
     // Modular shell geometry (40px single-line 3-island rail, formula-derived concentric radii & dynamic offsets)
-    readonly property int barHeight: 40
+    readonly property int barHeight: 44
     readonly property int barTopMargin: 8
     readonly property int barSideMargin: 14
     readonly property int barRailPadding: 6
-    readonly property int barModuleHeight: barHeight - (barRailPadding * 2)          // 28
+    readonly property int barModuleHeight: barHeight - (barRailPadding * 2)          // 32
     readonly property int barModuleInnerPad: 3
-    readonly property int barControlHeight: barModuleHeight - (barModuleInnerPad * 2) // 22
-    readonly property int popoverTopOffset: barTopMargin + barHeight + space2        // 58
+    readonly property int barControlHeight: barModuleHeight - (barModuleInnerPad * 2) // 26
+    readonly property int popoverTopOffset: barTopMargin + barHeight + space2        // 60
     readonly property int radiusRail: 16
     readonly property int radiusIsland: 14
     readonly property int radiusRailModule: radiusRail - barRailPadding              // 10
@@ -319,33 +319,50 @@ QtObject {
     // Formal typography scale (reactive via SettingsService, integer-rounded for crisp 1:1 QHD)
     property string fontFamily: "IBM Plex Sans"
     property string monoFontFamily: "JetBrains Mono"
-    property real fontScale: 1.0 // 0.9 | 1.0 | 1.1
+    property real fontScale: 1.0 // Derived from uiFontSize / 12.0 for legacy consumers
+    property int uiFontSize: 12       // 9..18 px (body; micro/caption derived proportionally)
+    property int titleFontSize: 13    // 10..20 px (titles, TopBar, headers)
+    property int monoFontSize: 12     // 9..18 px (monospace text, shortcuts, GTK/Qt fixed)
+    property int displayFontSize: 36  // 28..52 px (hero clock & display numbers)
     property string fontRendering: "native" // "native" | "qt"
     readonly property int fontRenderType: fontRendering === "qt" ? Text.QtRendering : Text.NativeRendering
 
-    function setTypography(uiFont, monoFont, scale, rendering) {
+    function setTypography(uiFont, monoFont, scale, rendering, uiSize, titleSize, monoSize, displaySize) {
         if (uiFont && uiFont.length > 0) {
             fontFamily = uiFont;
         }
         if (monoFont && monoFont.length > 0) {
             monoFontFamily = monoFont;
         }
-        if (scale === 0.9 || scale === 1.0 || scale === 1.1) {
+        if (typeof uiSize === "number" && uiSize >= 9 && uiSize <= 18) {
+            uiFontSize = Math.round(uiSize);
+            fontScale = uiFontSize / 12.0;
+        } else if (typeof scale === "number" && scale >= 0.75 && scale <= 1.5) {
             fontScale = scale;
+            uiFontSize = Math.max(9, Math.min(18, Math.round(12 * scale)));
+        }
+        if (typeof titleSize === "number" && titleSize >= 10 && titleSize <= 20) {
+            titleFontSize = Math.round(titleSize);
+        }
+        if (typeof monoSize === "number" && monoSize >= 9 && monoSize <= 18) {
+            monoFontSize = Math.round(monoSize);
+        }
+        if (typeof displaySize === "number" && displaySize >= 28 && displaySize <= 52) {
+            displayFontSize = Math.round(displaySize);
         }
         if (rendering === "native" || rendering === "qt") {
             fontRendering = rendering;
         }
     }
 
-    readonly property real fontSizeMicro: Math.round(10.5 * fontScale)
-    readonly property real fontSizeCaption: Math.round(11.5 * fontScale)
-    readonly property real fontSizeBody: Math.round(12 * fontScale)
-    readonly property real fontSizeTitle: Math.round(13 * fontScale)
-    readonly property real fontSizeDisplay: Math.round(36 * fontScale)
+    readonly property real fontSizeMicro: Math.max(8, Math.round(uiFontSize - 1.5))
+    readonly property real fontSizeCaption: Math.max(9, Math.round(uiFontSize - 0.5))
+    readonly property real fontSizeBody: uiFontSize
+    readonly property real fontSizeTitle: titleFontSize
+    readonly property real fontSizeDisplay: displayFontSize
 
     // Integer pixel sizes for TextInput / legacy bindings
-    readonly property int fontSizeXs: Math.round(11 * fontScale)
-    readonly property int fontSizeSm: Math.round(12 * fontScale)
-    readonly property int fontSizeMd: Math.round(13 * fontScale)
+    readonly property int fontSizeXs: Math.max(9, uiFontSize - 1)
+    readonly property int fontSizeSm: uiFontSize
+    readonly property int fontSizeMd: titleFontSize
 }

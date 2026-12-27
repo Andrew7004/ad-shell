@@ -10,6 +10,21 @@ Text {
     property bool mono: false
 
     readonly property real roleSizePx: {
+        if (mono) {
+            if (role === "micro") {
+                return Math.max(8, Math.round(Theme.monoFontSize - 1.5));
+            }
+            if (role === "caption") {
+                return Math.max(9, Math.round(Theme.monoFontSize - 0.5));
+            }
+            if (role === "title") {
+                return Theme.monoFontSize + 1;
+            }
+            if (role === "display") {
+                return Theme.fontSizeDisplay;
+            }
+            return Theme.monoFontSize;
+        }
         if (role === "micro") {
             return Theme.fontSizeMicro;
         }

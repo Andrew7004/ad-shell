@@ -86,7 +86,7 @@ Visual source of truth for `shell/` (Quickshell QML/Qt6). All design tokens live
 
 ## 5. Top Bar (`TopBar.qml`)
 
-- **Geometry:** `barHeight: 40 px`, `barTopMargin: 8 px`, `barSideMargin: 14 px`, `barModuleHeight: 28 px`, `barControlHeight: 22 px`, `popoverTopOffset: 58 px`.
+- **Geometry:** `barHeight: 44 px`, `barTopMargin: 8 px`, `barSideMargin: 14 px`, `barModuleHeight: 32 px`, `barControlHeight: 26 px`, `popoverTopOffset: 60 px`.
 - **Quick Utilities Capsule (right):** groups four controls inside one `quickAppsBlock` capsule (`radiusRailModule: 10`, `implicitWidth: quickAppsRow.implicitWidth + 12`, `spacing: 6`) with uniform spacing:
   1. **Files** (`folder`, `24 × 22 px`),
   2. **Settings** (`settings`, `24 × 22 px`),
@@ -102,7 +102,7 @@ Visual source of truth for `shell/` (Quickshell QML/Qt6). All design tokens live
 - **Unified Switch (`KjSwitch.qml`):** all switches use `KjSwitch` (`CeramicSwitch` and `ToggleSwitch` are direct aliases). Circular pill track (`34 × 20 px`, `compact: 30 × 18 px`, `radius: height / 2`), `Theme.accent` when checked / `#2C2C2C` (Dark) or `#D4D4D4` (Light) when unchecked, and a circular white thumb (`14 px` / `12 px`).
 - **Buttons (`ActionButton.qml`):** `primary` (`Theme.accent` fill, `#FFFFFF` fg), `secondary` (`surfaceSecondary` + `borderSubtle`), `ghost` (transparent), and `dangerConfirm` (`dangerSubtle` + `dangerBorder` + `danger` fg).
 - **Icons (`Icon.qml`):** Lucide SVGs cached in `SvgCache`, rasterized 1:1 to physical pixels (`size * dpr`), and loaded lazily only when `visible`.
-- **Typography (`UiText.qml`):** `IBM Plex Sans` (UI) and `JetBrains Mono` (monospace), integer-rounded scale `micro (10.5)`, `caption (11.5)`, `body (12)`, `title (13)`, `display (36)` multiplied by `fontScale` (`0.9 | 1.0 | 1.1`), defaulting to `Text.NativeRendering`.
+- **Typography (`UiText.qml`):** `IBM Plex Sans` (UI) and `JetBrains Mono` (monospace), fine-grained pixel sizes (`uiFontSize: 9–18 px` default `12`, `titleFontSize: 10–20 px` default `13`, `monoFontSize: 9–18 px` default `12`, `displayFontSize: 28–52 px` default `36`), defaulting to `Text.NativeRendering` (`Theme.fontRenderType`).
 
 ---
 

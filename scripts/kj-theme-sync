@@ -116,7 +116,7 @@ def format_qt_font(family: str, pt_size: int) -> str:
     return f'"{clean},{pt_size},-1,5,400,0,0,0,0,0,0,0,0,0,0,1"'
 
 
-def sync_qt_target(base_dir: Path, conf_name: str, mode: str, style: str, ui_font: str, mono_font: str, font_scale: float, icon_theme: str) -> None:
+def sync_qt_target(base_dir: Path, conf_name: str, mode: str, style: str, ui_font: str, mono_font: str, font_scale: float, icon_theme: str, ui_font_pt: int = 0, mono_font_pt: int = 0) -> None:
     colors_dir = base_dir / "colors"
     light_path = colors_dir / "kj-ceramic-coral-light.conf"
     dark_path = colors_dir / "kj-ceramic-coral-dark.conf"
@@ -145,9 +145,10 @@ def sync_qt_target(base_dir: Path, conf_name: str, mode: str, style: str, ui_fon
     if icon_theme:
         parser.set("Appearance", "icon_theme", icon_theme)
 
-    scaled_pt = max(8, round(10 * font_scale))
-    parser.set("Fonts", "general", format_qt_font(ui_font, scaled_pt))
-    parser.set("Fonts", "fixed", format_qt_font(mono_font, scaled_pt))
+    ui_pt = max(8, min(20, ui_font_pt)) if ui_font_pt > 0 else max(8, round(10 * font_scale))
+    mono_pt = max(8, min(20, mono_font_pt)) if mono_font_pt > 0 else ui_pt
+    parser.set("Fonts", "general", format_qt_font(ui_font, ui_pt))
+    parser.set("Fonts", "fixed", format_qt_font(mono_font, mono_pt))
 
     atomic_write_ini(conf_path, parser)
 
@@ -163,6 +164,8 @@ def cmd_sync_qt(args: argparse.Namespace) -> None:
         args.mono_font,
         args.font_scale,
         args.icon_theme or "",
+        getattr(args, "ui_font_pt", 0) or 0,
+        getattr(args, "mono_font_pt", 0) or 0,
     )
     if Path("/usr/bin/qt5ct").is_file() or (home / ".config" / "qt5ct").is_dir():
         sync_qt_target(
@@ -174,12 +177,15 @@ def cmd_sync_qt(args: argparse.Namespace) -> None:
             args.mono_font,
             args.font_scale,
             args.icon_theme or "",
+            getattr(args, "ui_font_pt", 0) or 0,
+            getattr(args, "mono_font_pt", 0) or 0,
         )
 
 
 def cmd_sync_gtk_font(args: argparse.Namespace) -> None:
     home = Path.home()
-    scaled_pt = max(8, round(10 * args.font_scale))
+    ui_pt = getattr(args, "ui_font_pt", 0) or 0
+    scaled_pt = max(8, min(20, ui_pt)) if ui_pt > 0 else max(8, round(10 * args.font_scale))
     font_value = f"{args.ui_font.strip()} {scaled_pt}"
 
     for ver in ("gtk-3.0", "gtk-4.0"):
@@ -578,11 +584,14 @@ def main() -> None:
     p_qt.add_argument("--ui-font", default="IBM Plex Sans")
     p_qt.add_argument("--mono-font", default="JetBrains Mono")
     p_qt.add_argument("--font-scale", type=float, default=1.0)
+    p_qt.add_argument("--ui-font-pt", type=int, default=0)
+    p_qt.add_argument("--mono-font-pt", type=int, default=0)
     p_qt.add_argument("--icon-theme", default="")
 
     p_gtk = sub.add_parser("sync-gtk-font")
     p_gtk.add_argument("--ui-font", default="IBM Plex Sans")
     p_gtk.add_argument("--font-scale", type=float, default=1.0)
+    p_gtk.add_argument("--ui-font-pt", type=int, default=0)
 
     p_desk = sub.add_parser("sync-desktop")
     p_desk.add_argument("--mode", choices=("light", "dark"), required=True)
@@ -594,6 +603,8 @@ def main() -> None:
     p_desk.add_argument("--ui-font", default="IBM Plex Sans")
     p_desk.add_argument("--mono-font", default="JetBrains Mono")
     p_desk.add_argument("--font-scale", type=float, default=1.0)
+    p_desk.add_argument("--ui-font-pt", type=int, default=0)
+    p_desk.add_argument("--mono-font-pt", type=int, default=0)
     p_desk.add_argument("--icon-theme", default="")
 
     sub.add_parser("sync-decorations")

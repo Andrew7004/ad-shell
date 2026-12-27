@@ -45,7 +45,11 @@ QtObject {
     // Phase 2 persisted settings (Typography & Qt5/Qt6 theming)
     property string uiFont: "IBM Plex Sans"
     property string monoFont: "JetBrains Mono"
-    property real fontScale: 1.0 // 0.9 | 1.0 | 1.1
+    property real fontScale: 1.0
+    property int uiFontSize: 12
+    property int titleFontSize: 13
+    property int monoFontSize: 12
+    property int displayFontSize: 36
     property string fontRendering: "native" // "native" | "qt"
     property bool qtSyncEnabled: true
     property string qtStyle: "Fusion" // "Fusion" | "Breeze"
@@ -236,7 +240,16 @@ QtObject {
     }
 
     function applyTypographyToTheme() {
-        Theme.setTypography(root.uiFont, root.monoFont, root.fontScale, root.fontRendering);
+        Theme.setTypography(
+            root.uiFont,
+            root.monoFont,
+            root.fontScale,
+            root.fontRendering,
+            root.uiFontSize,
+            root.titleFontSize,
+            root.monoFontSize,
+            root.displayFontSize
+        );
     }
 
     property Process desktopThemeSyncProc: Process {}
@@ -269,7 +282,9 @@ QtObject {
             "--style", qtStyle,
             "--ui-font", uiFont,
             "--mono-font", monoFont,
-            "--font-scale", String(fontScale)
+            "--font-scale", String(fontScale),
+            "--ui-font-pt", String(Math.max(8, Math.round(uiFontSize * 0.83))),
+            "--mono-font-pt", String(Math.max(8, Math.round(monoFontSize * 0.83)))
         ];
         desktopThemeSyncProc.running = true;
         scheduleSave();
@@ -362,7 +377,7 @@ QtObject {
     }
 
     function setSoundVolume(vol) {
-        const clamped = Math.max(0.1, Math.min(1.0, Math.round(Number(vol) * 20) / 20));
+        const clamped = Math.max(0.1, Math.min(1.0, Math.round(Number(vol) * 100) / 100));
         soundVolume = clamped;
         SoundService.volume = clamped;
         scheduleSave();
@@ -403,13 +418,50 @@ QtObject {
     }
 
     function setFontScale(scale) {
-        const valid = (scale === 0.9 || scale === 1.1) ? scale : 1.0;
-        if (valid === fontScale) {
+        const clamped = Math.max(0.75, Math.min(1.5, Number(scale) || 1.0));
+        setUiFontSize(Math.round(12 * clamped));
+    }
+
+    function setUiFontSize(px) {
+        const clamped = Math.max(9, Math.min(18, Math.round(Number(px) || 12)));
+        if (clamped === uiFontSize) {
             return;
         }
-        fontScale = valid;
+        uiFontSize = clamped;
+        fontScale = Math.round((clamped / 12.0) * 100) / 100;
         applyTypographyToTheme();
         syncFonts();
+        scheduleSave();
+    }
+
+    function setTitleFontSize(px) {
+        const clamped = Math.max(10, Math.min(20, Math.round(Number(px) || 13)));
+        if (clamped === titleFontSize) {
+            return;
+        }
+        titleFontSize = clamped;
+        applyTypographyToTheme();
+        scheduleSave();
+    }
+
+    function setMonoFontSize(px) {
+        const clamped = Math.max(9, Math.min(18, Math.round(Number(px) || 12)));
+        if (clamped === monoFontSize) {
+            return;
+        }
+        monoFontSize = clamped;
+        applyTypographyToTheme();
+        syncFonts();
+        scheduleSave();
+    }
+
+    function setDisplayFontSize(px) {
+        const clamped = Math.max(28, Math.min(52, Math.round(Number(px) || 36)));
+        if (clamped === displayFontSize) {
+            return;
+        }
+        displayFontSize = clamped;
+        applyTypographyToTheme();
         scheduleSave();
     }
 
@@ -445,6 +497,10 @@ QtObject {
         uiFont = "IBM Plex Sans";
         monoFont = "JetBrains Mono";
         fontScale = 1.0;
+        uiFontSize = 12;
+        titleFontSize = 13;
+        monoFontSize = 12;
+        displayFontSize = 36;
         fontRendering = "native";
         applyTypographyToTheme();
         syncFonts();
@@ -473,6 +529,10 @@ QtObject {
             uiFont: root.uiFont,
             monoFont: root.monoFont,
             fontScale: root.fontScale,
+            uiFontSize: root.uiFontSize,
+            titleFontSize: root.titleFontSize,
+            monoFontSize: root.monoFontSize,
+            displayFontSize: root.displayFontSize,
             fontRendering: root.fontRendering,
             qtSyncEnabled: root.qtSyncEnabled,
             qtStyle: root.qtStyle,
@@ -595,8 +655,29 @@ QtObject {
             if (typeof d.monoFont === "string" && d.monoFont.trim().length > 0) {
                 monoFont = d.monoFont.trim();
             }
-            if (d.fontScale === 0.9 || d.fontScale === 1.0 || d.fontScale === 1.1) {
+            if (typeof d.fontScale === "number" && d.fontScale >= 0.75 && d.fontScale <= 1.5) {
                 fontScale = d.fontScale;
+            }
+            if (typeof d.uiFontSize === "number" && d.uiFontSize >= 9 && d.uiFontSize <= 18) {
+                uiFontSize = Math.round(d.uiFontSize);
+                fontScale = Math.round((uiFontSize / 12.0) * 100) / 100;
+            } else if (typeof d.fontScale === "number" && d.fontScale !== 1.0) {
+                uiFontSize = Math.max(9, Math.min(18, Math.round(12 * d.fontScale)));
+            }
+            if (typeof d.titleFontSize === "number" && d.titleFontSize >= 10 && d.titleFontSize <= 20) {
+                titleFontSize = Math.round(d.titleFontSize);
+            } else if (typeof d.fontScale === "number" && d.fontScale !== 1.0) {
+                titleFontSize = Math.max(10, Math.min(20, Math.round(13 * d.fontScale)));
+            }
+            if (typeof d.monoFontSize === "number" && d.monoFontSize >= 9 && d.monoFontSize <= 18) {
+                monoFontSize = Math.round(d.monoFontSize);
+            } else if (typeof d.fontScale === "number" && d.fontScale !== 1.0) {
+                monoFontSize = Math.max(9, Math.min(18, Math.round(12 * d.fontScale)));
+            }
+            if (typeof d.displayFontSize === "number" && d.displayFontSize >= 28 && d.displayFontSize <= 52) {
+                displayFontSize = Math.round(d.displayFontSize);
+            } else if (typeof d.fontScale === "number" && d.fontScale !== 1.0) {
+                displayFontSize = Math.max(28, Math.min(52, Math.round(36 * d.fontScale)));
             }
             if (d.fontRendering === "native" || d.fontRendering === "qt") {
                 fontRendering = d.fontRendering;
@@ -645,20 +726,22 @@ QtObject {
     property Process qtSyncProc: Process {}
 
     function syncFonts() {
-        const pt = Math.max(8, Math.round(10 * fontScale));
+        const uiPt = Math.max(8, Math.round(uiFontSize * 0.83));
+        const monoPt = Math.max(8, Math.round(monoFontSize * 0.83));
         gsettingsFontProc.running = false;
-        gsettingsFontProc.command = ["gsettings", "set", "org.gnome.desktop.interface", "font-name", uiFont + " " + pt];
+        gsettingsFontProc.command = ["gsettings", "set", "org.gnome.desktop.interface", "font-name", uiFont + " " + uiPt];
         gsettingsFontProc.running = true;
 
         gsettingsMonoFontProc.running = false;
-        gsettingsMonoFontProc.command = ["gsettings", "set", "org.gnome.desktop.interface", "monospace-font-name", monoFont + " " + pt];
+        gsettingsMonoFontProc.command = ["gsettings", "set", "org.gnome.desktop.interface", "monospace-font-name", monoFont + " " + monoPt];
         gsettingsMonoFontProc.running = true;
 
         gtkFontIniProc.running = false;
         gtkFontIniProc.command = [
             themeSyncPath, "sync-gtk-font",
             "--ui-font", uiFont,
-            "--font-scale", String(fontScale)
+            "--font-scale", String(fontScale),
+            "--ui-font-pt", String(uiPt)
         ];
         gtkFontIniProc.running = true;
 
@@ -669,6 +752,8 @@ QtObject {
         if (!qtSyncEnabled || !qt6ctInstalled) {
             return;
         }
+        const uiPt = Math.max(8, Math.round(uiFontSize * 0.83));
+        const monoPt = Math.max(8, Math.round(monoFontSize * 0.83));
         qtSyncProc.running = false;
         qtSyncProc.command = [
             themeSyncPath, "sync-qt",
@@ -676,7 +761,9 @@ QtObject {
             "--style", qtStyle,
             "--ui-font", uiFont,
             "--mono-font", monoFont,
-            "--font-scale", String(fontScale)
+            "--font-scale", String(fontScale),
+            "--ui-font-pt", String(uiPt),
+            "--mono-font-pt", String(monoPt)
         ];
         qtSyncProc.running = true;
     }

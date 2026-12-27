@@ -1529,14 +1529,16 @@ PanelWindow {
                                 }
                             }
 
-                            // Network icon + side 5x5 ceramic green dot (zero overlap over SVG stroke)
-                            Row {
+                            // Network icon (crisp 16px) + 8x2 ceramic green underline bar (3px gap)
+                            Item {
                                 visible: NetworkService.available
                                 anchors.verticalCenter: parent.verticalCenter
-                                spacing: 3
+                                width: 18
+                                height: Theme.barControlHeight
 
                                 Icon {
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: barWindow.networkConnected ? 2 : Math.round((parent.height - height) / 2)
                                     name: barWindow.networkIconName
                                     size: 16
                                     color: statusPill.isHubOpen
@@ -1546,21 +1548,26 @@ PanelWindow {
 
                                 Rectangle {
                                     visible: barWindow.networkConnected
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 5
-                                    height: 5
-                                    radius: 2.5
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: 21
+                                    width: 8
+                                    height: 2
+                                    radius: 1
                                     color: statusPill.statusDotColor
                                 }
                             }
 
-                            // Bluetooth icon + side 5x5 ceramic green dot (zero overlap over SVG stroke)
-                            Row {
+                            // Bluetooth icon (crisp 16px) + 8x2 ceramic green underline bar (3px gap)
+                            Item {
                                 anchors.verticalCenter: parent.verticalCenter
-                                spacing: 3
+                                width: 18
+                                height: Theme.barControlHeight
 
                                 Icon {
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: (BluetoothService.powered && BluetoothService.hasConnectedDevice)
+                                        ? 2
+                                        : Math.round((parent.height - height) / 2)
                                     name: BluetoothService.powered ? "bluetooth" : "bluetooth-off"
                                     size: 16
                                     opacity: BluetoothService.powered ? 1.0 : 0.45
@@ -1571,10 +1578,11 @@ PanelWindow {
 
                                 Rectangle {
                                     visible: BluetoothService.powered && BluetoothService.hasConnectedDevice
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 5
-                                    height: 5
-                                    radius: 2.5
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: 21
+                                    width: 8
+                                    height: 2
+                                    radius: 1
                                     color: statusPill.statusDotColor
                                 }
                             }
