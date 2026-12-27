@@ -265,13 +265,17 @@ Loader {
                                 hovered: toastSlot.isHovered
                             }
 
-                            // 2px Coral countdown bar along bottom edge (hidden for persistent critical toasts)
+                            // 2px inset pill Coral countdown bar (stays strictly inside radius: 13 corners without FBO masking)
                             Rectangle {
                                 visible: !toastSlot.isCritical && !toastSlot.absorbing && !toastSlot.exiting
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                anchors.bottomMargin: 4
                                 height: 2
+                                radius: 1
                                 color: Theme.surfaceTrack
 
                                 Rectangle {
@@ -279,6 +283,7 @@ Loader {
                                     anchors.top: parent.top
                                     anchors.bottom: parent.bottom
                                     width: Math.max(0, Math.round(parent.width * toastSlot.progressRatio))
+                                    radius: 1
                                     color: Theme.accent
                                 }
                             }
