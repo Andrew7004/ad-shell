@@ -1,46 +1,17 @@
 #!/usr/bin/env python3
 """Atomic Umbriel pure-floating window control tool for kj-shell.
 
-Zero shell invocations (shell=False exclusively). Session window geometry state
-is persisted atomically in $XDG_RUNTIME_DIR/kj-layout-state.json.
+Zero shell invocations (shell=False exclusively).
 """
 
 import json
 import os
 import re
+import select
 import subprocess
 import sys
 import time
 from pathlib import Path
-
-
-TOP_RESERVED_PX = 48  # TopBar top margin (8) + bar height (40)
-
-
-def state_path() -> Path:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-    return Path(runtime) / "kj-layout-state.json"
-
-
-def load_state() -> dict:
-    p = state_path()
-    if p.is_file():
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                data.setdefault("workspaces", {})
-                return data
-        except Exception:
-            pass
-    return {"workspaces": {}}
-
-
-def save_state(state: dict) -> None:
-    p = state_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.parent / f"{p.name}.tmp.{os.getpid()}"
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
 
 
 def umbriel_msg(*args: str) -> bool:
@@ -70,7 +41,17 @@ def fetch_snapshot() -> tuple[list[dict], list[dict]]:
     )
     try:
         assert proc.stdout is not None
-        for line in proc.stdout:
+        deadline = time.monotonic() + 3.0
+        while not (got_win and got_ws):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            ready, _, _ = select.select([proc.stdout], [], [], remaining)
+            if not ready:
+                break
+            line = proc.stdout.readline()
+            if not line:
+                break
             line = line.strip()
             if not line:
                 continue
@@ -86,8 +67,6 @@ def fetch_snapshot() -> tuple[list[dict], list[dict]]:
             elif ev == "workspaces" and isinstance(data, list):
                 workspaces = data
                 got_ws = True
-            if got_win and got_ws:
-                break
     finally:
         try:
             proc.terminate()

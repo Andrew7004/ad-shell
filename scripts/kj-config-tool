@@ -70,6 +70,44 @@ def split_inline_comment(line: str) -> str:
     return ""
 
 
+def _bracket_delta(text: str) -> int:
+    """Return net [ minus ] count outside quoted strings and # comments."""
+    in_str = False
+    str_ch = ""
+    escaped = False
+    delta = 0
+    for ch in text:
+        if escaped:
+            escaped = False
+            continue
+        if in_str:
+            if ch == "\\" and str_ch == '"':
+                escaped = True
+            elif ch == str_ch:
+                in_str = False
+            continue
+        if ch == "#":
+            break
+        if ch in ('"', "'"):
+            in_str = True
+            str_ch = ch
+        elif ch == "[":
+            delta += 1
+        elif ch == "]":
+            delta -= 1
+    return delta
+
+
+def safe_loads_toml(raw_text: str) -> tuple[dict | None, str]:
+    if not raw_text.strip():
+        return {}, ""
+    try:
+        data = tomllib.loads(raw_text)
+        return (data if isinstance(data, dict) else {}), ""
+    except tomllib.TOMLDecodeError as exc:
+        return None, f"Invalid existing TOML: {exc}"
+
+
 def patch_toml_text(original: str, section_patches: dict) -> str:
     """Surgically patch [section] keys while preserving all comments and unrelated lines."""
     lines = original.splitlines(keepends=True)
@@ -105,21 +143,32 @@ def patch_toml_text(original: str, section_patches: dict) -> str:
             start, end = sections[section]
             remaining = dict(kv)
             new_body = []
-            for ln in lines[start + 1 : end]:
+            body_lines = lines[start + 1 : end]
+            idx = 0
+            while idx < len(body_lines):
+                ln = body_lines[idx]
                 matched_key = None
                 for key in list(remaining.keys()):
                     if re.match(rf"^\s*{re.escape(key)}\s*=", ln):
                         matched_key = key
                         break
                 if matched_key is not None:
+                    # Consume continuation lines if the existing value is a multi-line [...] array
+                    rhs = ln.split("=", 1)[1]
+                    depth = _bracket_delta(rhs)
+                    end_idx = idx
+                    while depth > 0 and end_idx + 1 < len(body_lines):
+                        end_idx += 1
+                        depth += _bracket_delta(body_lines[end_idx])
                     val = remaining.pop(matched_key)
-                    if val is None:
-                        continue  # Remove key
-                    comment = split_inline_comment(ln)
-                    val_str = format_toml_float(val) if isinstance(val, float) else format_toml_value(val)
-                    new_body.append(f"{matched_key} = {val_str}{comment}\n")
+                    if val is not None:
+                        comment = split_inline_comment(ln) if end_idx == idx else ""
+                        val_str = format_toml_float(val) if isinstance(val, float) else format_toml_value(val)
+                        new_body.append(f"{matched_key} = {val_str}{comment}\n")
+                    idx = end_idx + 1
                 else:
                     new_body.append(ln)
+                    idx += 1
 
             if remaining:
                 # Insert new keys right after the last non-blank/non-comment line in this section
@@ -188,6 +237,7 @@ def atomic_apply_text(real_path: Path, new_text: str, keep_backup: bool = False,
         return {"ok": False, "error": f"Invalid TOML syntax: {exc}", "diagnostics": str(exc)}
 
     # 2. Write temp file in the exact same directory (preserves atomic os.replace & symlinks)
+    real_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".config.toml.", suffix=".tmp", dir=str(real_path.parent))
     tmp_path = Path(tmp_name)
     try:
@@ -259,10 +309,11 @@ def read_live_keyboard_layout() -> str:
 
 
 def cmd_read_input(config_path: Path) -> int:
-    data = {}
-    if config_path.is_file():
-        with config_path.open("rb") as fh:
-            data = tomllib.load(fh)
+    raw = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    data, toml_err = safe_loads_toml(raw)
+    if data is None:
+        print(json.dumps({"ok": False, "error": toml_err}))
+        return 1
 
     inp = data.get("input", {}) if isinstance(data.get("input"), dict) else {}
     kb = inp.get("keyboard", {}) if isinstance(inp.get("keyboard"), dict) else {}
@@ -321,7 +372,10 @@ def cmd_apply_input(config_path: Path, raw_json: str) -> int:
         return 1
 
     original = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
-    existing_data = tomllib.loads(original) if original.strip() else {}
+    existing_data, toml_err = safe_loads_toml(original)
+    if existing_data is None:
+        print(json.dumps({"ok": False, "error": toml_err, "diagnostics": None}))
+        return 1
     existing_kb = existing_data.get("input", {}).get("keyboard", {})
 
     section_patches = {}
@@ -364,13 +418,21 @@ def cmd_apply_input(config_path: Path, raw_json: str) -> int:
                 prev_opts.append(new_toggle)
             kb_out["options"] = ",".join(prev_opts)
         if "repeatDelay" in kb_in:
-            val = int(kb_in["repeatDelay"])
+            try:
+                val = int(kb_in["repeatDelay"])
+            except (ValueError, TypeError):
+                print(json.dumps({"ok": False, "error": "Invalid repeat_delay value", "diagnostics": None}))
+                return 1
             if val < 100 or val > 2000:
                 print(json.dumps({"ok": False, "error": f"repeat_delay out of range (100–2000 ms): {val}", "diagnostics": None}))
                 return 1
             kb_out["repeat_delay"] = val
         if "repeatRate" in kb_in:
-            val = int(kb_in["repeatRate"])
+            try:
+                val = int(kb_in["repeatRate"])
+            except (ValueError, TypeError):
+                print(json.dumps({"ok": False, "error": "Invalid repeat_rate value", "diagnostics": None}))
+                return 1
             if val < 5 or val > 120:
                 print(json.dumps({"ok": False, "error": f"repeat_rate out of range (5–120 cps): {val}", "diagnostics": None}))
                 return 1
@@ -382,7 +444,11 @@ def cmd_apply_input(config_path: Path, raw_json: str) -> int:
         ms_in = patch["mouse"]
         ms_out = {}
         if "sensitivity" in ms_in:
-            val = float(ms_in["sensitivity"])
+            try:
+                val = float(ms_in["sensitivity"])
+            except (ValueError, TypeError):
+                print(json.dumps({"ok": False, "error": "Invalid mouse sensitivity value", "diagnostics": None}))
+                return 1
             if val < -1.0 or val > 1.0:
                 print(json.dumps({"ok": False, "error": f"sensitivity out of range (-1.0 to 1.0): {val}", "diagnostics": None}))
                 return 1
@@ -816,7 +882,10 @@ def _strip_inline_comment(rhs: str) -> str:
 
 def cmd_read_shortcuts(config_path: Path) -> int:
     raw_text = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
-    data = tomllib.loads(raw_text) if raw_text.strip() else {}
+    data, toml_err = safe_loads_toml(raw_text)
+    if data is None:
+        print(json.dumps({"ok": False, "error": toml_err}))
+        return 1
     titles_by_combo = _extract_keybind_titles(raw_text)
 
     kb_map = data.get("keybinds", {}) if isinstance(data.get("keybinds"), dict) else {}
@@ -892,7 +961,10 @@ def cmd_apply_keybinds(config_path: Path, raw_json: str) -> int:
             return 1
 
         # Hard conflict check against existing [keybinds] and [input.keyboard].options
-        parsed = tomllib.loads(original) if original.strip() else {}
+        parsed, toml_err = safe_loads_toml(original)
+        if parsed is None:
+            print(json.dumps({"ok": False, "error": toml_err}))
+            return 1
         existing_kb = parsed.get("keybinds", {}) if isinstance(parsed.get("keybinds"), dict) else {}
         for ex_combo, ex_val in existing_kb.items():
             ex_canon = canonical_combo(ex_combo)

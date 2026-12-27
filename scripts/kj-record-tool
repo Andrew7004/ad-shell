@@ -19,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -45,9 +46,19 @@ def prefs_path() -> Path:
 
 def atomic_write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.parent / f".{path.name}.tmp.{os.getpid()}"
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def load_json(path: Path, default: dict) -> dict:
@@ -352,7 +363,7 @@ def cmd_start(args: argparse.Namespace) -> dict:
         if area == "region" and gsr_region:
             cmd += ["-w", "region", "-region", gsr_region]
         else:
-            cmd += ["-w", mon["name"]]
+            cmd += ["-w", mon["name"] or "screen"]
         cmd += ["-c", "mp4", "-k", "h264", "-encoder", "gpu", "-fallback-cpu-encoding", "no", "-f", str(target_fps)]
         if quality == "ultra":
             cmd += ["-q", "very_high"]
@@ -411,7 +422,7 @@ def cmd_start(args: argparse.Namespace) -> dict:
 
     err_log = state_path().parent / "kj-record-err.log"
     try:
-        raw_fd = os.open(err_log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        raw_fd = os.open(err_log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         err_fd = os.fdopen(raw_fd, "wb")
         proc = subprocess.Popen(
             cmd,

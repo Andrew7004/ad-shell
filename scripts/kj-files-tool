@@ -1107,11 +1107,21 @@ def fallback_trash_one(src: str) -> None:
     dest = unique_dest_path(str(tfiles), base)
     dest_name = os.path.basename(dest)
     info_path = tinfo / (dest_name + ".trashinfo")
-    info_tmp = tinfo / (f".{dest_name}.trashinfo.tmp.{os.getpid()}")
     encoded_path = urllib.parse.quote(os.path.abspath(src), safe="/")
     ts = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
-    info_tmp.write_text(f"[Trash Info]\nPath={encoded_path}\nDeletionDate={ts}\n", encoding="utf-8")
-    os.replace(info_tmp, info_path)
+    fd, tmp_name = tempfile.mkstemp(prefix=".trashinfo.", suffix=".tmp", dir=str(tinfo))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(f"[Trash Info]\nPath={encoded_path}\nDeletionDate={ts}\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, info_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     shutil.move(src, dest)
 
 
@@ -1524,12 +1534,17 @@ def inspect_archive_entries(archive_path: str, dest_dir: str, split_parts: list[
         bsdtar = shutil.which("bsdtar")
         if not bsdtar:
             return {"ok": False, "error": "No se encontró bsdtar (paquete libarchive) para inspeccionar este formato."}
-        res = subprocess.run(
-            [bsdtar, "-tvf", archive_path],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            res = subprocess.run(
+                [bsdtar, "-tvf", archive_path],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30.0,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": "Tiempo de espera agotado al inspeccionar el archivo."}
         if res.returncode != 0:
             err_txt = (res.stderr or "").strip()
             if "passphrase" in err_txt.lower() or "password" in err_txt.lower() or "encrypted" in err_txt.lower():
@@ -1590,13 +1605,17 @@ def inspect_archive_entries(archive_path: str, dest_dir: str, split_parts: list[
         if unrar:
             # Official unrar handles RAR4/RAR5 and native multi-volume (.partXX.dat / .partXX.rar)
             # -p- guarantees non-interactive exit on encrypted headers (zero hang)
-            res = subprocess.run(
-                [unrar, "lt", "-p-", "--", archive_path],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            try:
+                res = subprocess.run(
+                    [unrar, "lt", "-p-", "--", archive_path],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=30.0,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                return {"ok": False, "error": "Tiempo de espera agotado al inspeccionar el archivo .rar."}
             combined_low = ((res.stderr or "") + "\n" + (res.stdout or "")).lower()
             if res.returncode != 0:
                 if any(tok in combined_low for tok in ("password", "encrypted", "wrong password", "checksum error")):
@@ -1666,13 +1685,17 @@ def inspect_archive_entries(archive_path: str, dest_dir: str, split_parts: list[
                     return {"ok": False, "error": err}
         else:
             # Fallback to 7z with empty stdin so encrypted headers never hang
-            res = subprocess.run(
-                [sevenz, "l", "-slt", "--", archive_path],
-                input="\n",
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            try:
+                res = subprocess.run(
+                    [sevenz, "l", "-slt", "--", archive_path],
+                    input="\n",
+                    capture_output=True,
+                    text=True,
+                    timeout=30.0,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                return {"ok": False, "error": "Tiempo de espera agotado al inspeccionar el archivo .rar."}
             if res.returncode != 0:
                 err_txt = ((res.stderr or "") + "\n" + (res.stdout or "")).lower()
                 if any(tok in err_txt for tok in ("password", "encrypted", "wrong password", "headers error")):
@@ -1954,6 +1977,35 @@ def run_unrar_extract(
                 pass
 
 
+def audit_extracted_stage(extract_stage: str, archive_size: int, dest_dir: str) -> None:
+    """Post-extraction security audit (catches encrypted-header archives that bypassed listing)."""
+    stage_real = os.path.realpath(extract_stage)
+    total_bytes = 0
+    for rdir, dirs, files in os.walk(stage_real, followlinks=False):
+        for name in dirs + files:
+            full = os.path.join(rdir, name)
+            try:
+                st = os.lstat(full)
+            except OSError:
+                continue
+            mode = st.st_mode
+            if stat.S_ISCHR(mode) or stat.S_ISBLK(mode) or stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode):
+                raise ValueError(f"Tipo de nodo peligroso bloqueado tras extracción: {name}")
+            if stat.S_ISLNK(mode):
+                target = os.readlink(full)
+                resolved = os.path.realpath(os.path.join(rdir, target)) if not os.path.isabs(target) else os.path.realpath(target)
+                try:
+                    if os.path.commonpath([stage_real, resolved]) != stage_real:
+                        raise ValueError(f"Symlink escape bloqueado tras extracción: {name}")
+                except ValueError:
+                    raise ValueError(f"Symlink escape bloqueado tras extracción: {name}")
+            elif stat.S_ISREG(mode):
+                total_bytes += max(0, int(st.st_size))
+    bomb_ok, bomb_err = check_zip_bomb(archive_size, total_bytes, dest_dir)
+    if not bomb_ok:
+        raise ValueError(bomb_err)
+
+
 def cmd_extract(args: argparse.Namespace) -> int:
     lower_bg_priority()
     orig_arch = os.path.realpath(os.path.expanduser(args.archive))
@@ -1967,9 +2019,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
     def handle_sig(signum, frame):
         cancelled["flag"] = True
-        safe_rmtree_no_follow(staging_dir)
-        emit({"type": "error", "cancelled": True, "message": "Extracción cancelada."})
-        sys.exit(130)
+        raise InterruptedError("cancelled")
 
     signal.signal(signal.SIGTERM, handle_sig)
     signal.signal(signal.SIGINT, handle_sig)
@@ -2235,6 +2285,9 @@ def cmd_extract(args: argparse.Namespace) -> int:
             else:
                 raise RuntimeError("Para extraer .rar instalá el paquete opcional: sudo pacman -S unrar (o 7zip)")
 
+        # Mandatory post-extraction audit (protects against encrypted-header .7z/.rar bypasses)
+        audit_extracted_stage(extract_stage, archive_size, dest_dir)
+
         # Move atomically from extract_stage to final non-colliding path (smart anti-tar-bomb)
         if single_root and single_root_name and os.path.isdir(os.path.join(extract_stage, single_root_name)):
             src_root = os.path.join(extract_stage, single_root_name)
@@ -2249,6 +2302,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
         emit({"type": "done", "created_path": final_path})
         return 0
 
+    except InterruptedError:
+        safe_rmtree_no_follow(staging_dir)
+        emit({"type": "error", "cancelled": True, "message": "Extracción cancelada."})
+        return 130
     except RuntimeError as exc:
         safe_rmtree_no_follow(staging_dir)
         msg = str(exc)
@@ -2289,7 +2346,8 @@ def cmd_compress(args: argparse.Namespace) -> int:
         zip_name = (stem or "archivo") + ".zip"
 
     final_zip = unique_dest_path(dest_dir, zip_name)
-    tmp_zip = os.path.join(dest_dir, f".kj-zip-{os.getpid()}.tmp")
+    tmp_fd, tmp_zip = tempfile.mkstemp(prefix=".kj-zip-", suffix=".tmp", dir=dest_dir)
+    os.close(tmp_fd)
 
     def cleanup_sig(signum, frame):
         try:
