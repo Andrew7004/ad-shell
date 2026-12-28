@@ -374,8 +374,8 @@ Loader {
                                     Column {
                                         anchors.left: iconSlot.right
                                         anchors.leftMargin: Theme.space3
-                                        anchors.right: enterHint.left
-                                        anchors.rightMargin: Theme.space2
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: Theme.space3
                                         anchors.verticalCenter: parent.verticalCenter
                                         spacing: 1
 
@@ -397,34 +397,6 @@ Loader {
                                                 : ""
                                             color: Theme.textMuted
                                             elide: Text.ElideRight
-                                        }
-                                    }
-
-                                    // Subtle Enter key hint on active selection
-                                    Rectangle {
-                                        id: enterHint
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: Theme.space3
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 20
-                                        height: 18
-                                        radius: 4
-                                        color: Theme.surfaceTrack
-                                        opacity: rowItem.isSelected ? 1.0 : 0.0
-
-                                        Behavior on opacity {
-                                            NumberAnimation {
-                                                duration: Theme.motionEnabled ? Math.round(110 * Theme.motionScale) : 0
-                                                easing.type: Easing.OutCubic
-                                            }
-                                        }
-
-                                        UiText {
-                                            anchors.centerIn: parent
-                                            role: "micro"
-                                            mono: true
-                                            text: "↵"
-                                            color: Theme.textMuted
                                         }
                                     }
                                 }

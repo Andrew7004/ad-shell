@@ -132,7 +132,7 @@ QtObject {
         if (forceApply || root._lastScheduledMode !== target) {
             root._lastScheduledMode = target;
             if (Theme.mode !== target) {
-                SettingsService.setThemeMode(target);
+                SettingsService.setThemeMode(target, true);
             }
         }
     }

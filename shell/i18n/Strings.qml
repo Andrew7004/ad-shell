@@ -229,6 +229,8 @@ QtObject {
     readonly property string settingsAutoThemeDesc: tr("Switch automatically between Light and Dark mode", "Alternar entre modo Claro y Oscuro automáticamente")
     readonly property string settingsAutoThemeLightAt: tr("Light from", "Claro desde")
     readonly property string settingsAutoThemeDarkAt: tr("Dark from", "Oscuro desde")
+    readonly property string settingsAutoThemeDisabledTitle: tr("Automatic theme disabled", "Tema automático desactivado")
+    readonly property string settingsAutoThemeDisabledBody: tr("Scheduled theme switching was active and has been turned off due to manual change.", "El cambio automático según la hora estaba activo y se desactivó al cambiar el tema manualmente.")
 
     // Settings — Power & Idle tab
     readonly property string settingsSectionPowerIdle: tr("Automatic Idle Actions", "Acciones por inactividad")

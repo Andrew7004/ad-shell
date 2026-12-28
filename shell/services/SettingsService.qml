@@ -267,9 +267,19 @@ QtObject {
     property Process desktopThemeSyncProc: Process {}
     property Process instantSchemeProc: Process {}
 
-    function setThemeMode(mode) {
+    function setThemeMode(mode, fromSchedule) {
         if (mode !== "light" && mode !== "dark") {
             return;
+        }
+        if (!fromSchedule && root.autoThemeEnabled) {
+            root.autoThemeEnabled = false;
+            NotificationService.notify(
+                Strings.settingsTabAppearance,
+                Strings.settingsAutoThemeDisabledTitle,
+                Strings.settingsAutoThemeDisabledBody,
+                { level: "warning" }
+            );
+            scheduleSave();
         }
         if (mode === Theme.mode) {
             return;

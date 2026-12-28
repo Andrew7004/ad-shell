@@ -319,7 +319,7 @@ Loader {
                                     anchors.centerIn: parent
                                     name: "refresh-cw"
                                     size: 14
-                                    color: Theme.textSecondary
+                                    color: (WeatherService.isLoading || refreshMouse.containsMouse) ? Theme.accent : Theme.textSecondary
 
                                     RotationAnimation on rotation {
                                         from: 0
@@ -405,7 +405,7 @@ Loader {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "thermometer"
                                     size: 12
-                                    color: Theme.textMuted
+                                    color: Theme.accent
                                 }
 
                                 UiText {
@@ -426,7 +426,7 @@ Loader {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "droplets"
                                     size: 12
-                                    color: Theme.textMuted
+                                    color: Theme.accent
                                 }
 
                                 UiText {
@@ -447,7 +447,7 @@ Loader {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "wind"
                                     size: 12
-                                    color: Theme.textMuted
+                                    color: Theme.accent
                                 }
 
                                 UiText {
@@ -565,7 +565,7 @@ Loader {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "calendar"
                                     size: 14
-                                    color: Theme.textSecondary
+                                    color: (overlayWindow.calendarOpen || calTrigMouse.containsMouse) ? Theme.accent : Theme.textSecondary
                                 }
 
                                 UiText {
@@ -698,9 +698,9 @@ Loader {
                                         height: 20
                                         implicitWidth: todayBtnLabel.implicitWidth + 10
                                         radius: 5
-                                        color: Theme.surfaceSecondary
+                                        color: Theme.accentSubtle
                                         border.width: Theme.borderWidth
-                                        border.color: todayMouse.containsMouse ? Theme.borderHover : Theme.borderSubtle
+                                        border.color: Theme.accentBorder
 
                                         StateOverlay {
                                             hovered: todayMouse.containsMouse
@@ -711,8 +711,9 @@ Loader {
                                             id: todayBtnLabel
                                             anchors.centerIn: parent
                                             role: "micro"
+                                            font.weight: Font.DemiBold
                                             text: Strings.calendarToday
-                                            color: Theme.textSecondary
+                                            color: Theme.accent
                                         }
 
                                         MouseArea {
@@ -739,7 +740,7 @@ Loader {
                                             anchors.centerIn: parent
                                             name: "chevron-left"
                                             size: 14
-                                            color: Theme.textSecondary
+                                            color: prevMouse.containsMouse ? Theme.accent : Theme.textSecondary
                                         }
 
                                         MouseArea {
@@ -766,7 +767,7 @@ Loader {
                                             anchors.centerIn: parent
                                             name: "chevron-right"
                                             size: 14
-                                            color: Theme.textSecondary
+                                            color: nextMouse.containsMouse ? Theme.accent : Theme.textSecondary
                                         }
 
                                         MouseArea {
@@ -847,16 +848,16 @@ Loader {
                                             width: parent.cellW
                                             height: 26
                                             radius: Theme.bentoRowRadius
-                                            color: modelData.today ? Theme.surfaceActive : "transparent"
+                                            color: modelData.today ? Theme.accent : "transparent"
 
                                             UiText {
                                                 anchors.centerIn: parent
                                                 role: "caption"
                                                 tabular: true
-                                                font.weight: modelData.today ? Font.DemiBold : Font.Medium
+                                                font.weight: modelData.today ? Font.Bold : Font.Medium
                                                 text: String(modelData.day)
                                                 color: modelData.today
-                                                    ? Theme.textOnActive
+                                                    ? Theme.textOnAccent
                                                     : (modelData.muted ? Theme.textMuted : Theme.textPrimary)
                                                 opacity: modelData.muted ? 0.45 : 1.0
                                             }
