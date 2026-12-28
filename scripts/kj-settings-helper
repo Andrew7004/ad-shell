@@ -1294,10 +1294,7 @@ def wifi_connect(ssid: str, use_saved: bool) -> None:
     try:
         up_cmd = ["nmcli", "--wait", "20", "connection", "up", "id", ssid]
         if password:
-            rt = os.environ.get("XDG_RUNTIME_DIR", "").strip()
-            if not rt or not os.path.isdir(rt):
-                rt = os.path.join(tempfile.gettempdir(), f"kj-shell-{os.getuid()}")
-                os.makedirs(rt, mode=0o700, exist_ok=True)
+            rt = str(_safe_runtime_dir())
             fd, pw_path = tempfile.mkstemp(prefix="kj-wifi-", dir=rt)
             try:
                 os.fchmod(fd, 0o600)

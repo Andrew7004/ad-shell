@@ -428,7 +428,8 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
     run_cmd sudo mkdir -p /usr/local/share/kj-shell /etc/greetd
     run_cmd sudo rm -rf /usr/local/share/kj-shell/shell /usr/local/share/kj-shell/compositor
     run_cmd sudo cp -a "$REPO_DIR/shell" "$REPO_DIR/compositor" /usr/local/share/kj-shell/
-    run_cmd sudo chmod -R a+rX /usr/local/share/kj-shell
+    run_cmd sudo chown -R root:root /usr/local/share/kj-shell
+    run_cmd sudo chmod -R u=rwX,go=rX /usr/local/share/kj-shell
 
     if [[ "$DRY_RUN" -eq 1 ]]; then
         printf '[dry-run] install /etc/tmpfiles.d/kj-shell.conf (for user %s, greeter %s)\n' "$(id -un)" "$GREETD_USER"
