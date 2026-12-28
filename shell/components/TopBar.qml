@@ -520,9 +520,6 @@ PanelWindow {
                             }
 
                             readonly property bool isHovered: winPillMouse.containsMouse || winCloseMouse.containsMouse
-                            readonly property color pillSurfaceBg: winPill.isFocused
-                                ? Theme.barActiveBg
-                                : (winPill.isMinimized ? Theme.surfaceSecondary : Theme.barRailBg)
 
                             MouseArea {
                                 id: winPillMouse
@@ -549,15 +546,22 @@ PanelWindow {
                                 }
                             }
 
-                            Row {
-                                id: winPillRow
-                                anchors.centerIn: winPill.isCompactIconOnly ? parent : undefined
-                                anchors.left: winPill.isCompactIconOnly ? undefined : parent.left
-                                anchors.leftMargin: winPill.isCompactIconOnly ? 0 : 7
-                                anchors.right: winPill.isCompactIconOnly ? undefined : parent.right
-                                anchors.rightMargin: winPill.isCompactIconOnly ? 0 : 7
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: winPill.isCompactIconOnly ? 0 : 6
+                            // Clips text cleanly left of the hover close button without changing winPill.implicitWidth or painting a fake backdrop
+                            Item {
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.right: parent.right
+                                anchors.rightMargin: (winPill.isHovered && !winPill.isCompactIconOnly) ? 24 : 0
+                                clip: true
+
+                                Row {
+                                    id: winPillRow
+                                    anchors.centerIn: winPill.isCompactIconOnly ? parent : undefined
+                                    anchors.left: winPill.isCompactIconOnly ? undefined : parent.left
+                                    anchors.leftMargin: winPill.isCompactIconOnly ? 0 : 7
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: winPill.isCompactIconOnly ? 0 : 6
 
                                 // App .desktop icon (Lucide fallback only)
                                 Item {
@@ -654,9 +658,10 @@ PanelWindow {
                                     size: 12
                                     color: Theme.textMuted
                                 }
+                                }
                             }
 
-                            // Hover-revealed lateral close button (closes window directly without focusing or unminimizing)
+                            // Hover-revealed lateral close button (pure transparent overlay; zero backdrop seam or color mismatch)
                             Item {
                                 id: winCloseOverlay
                                 visible: !winPill.isCompactIconOnly
@@ -664,7 +669,7 @@ PanelWindow {
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
                                 anchors.margins: 1
-                                width: 32
+                                width: 24
                                 z: 5
                                 opacity: winPill.isHovered ? 1.0 : 0.0
                                 enabled: winPill.isHovered
@@ -672,29 +677,6 @@ PanelWindow {
                                 Behavior on opacity {
                                     enabled: Theme.motionEnabled
                                     NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
-                                }
-
-                                // Soft fade mask so elided title text transitions cleanly behind the close button
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    width: 12
-                                    gradient: Gradient {
-                                        orientation: Gradient.Horizontal
-                                        GradientStop { position: 0.0; color: "transparent" }
-                                        GradientStop { position: 1.0; color: winPill.pillSurfaceBg }
-                                    }
-                                }
-
-                                Rectangle {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 12
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    radius: Math.max(0, Theme.radiusRailModule - 1)
-                                    color: winPill.pillSurfaceBg
                                 }
 
                                 Rectangle {
