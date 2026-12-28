@@ -37,10 +37,36 @@ Loader {
                 exitAnim.stop();
                 contentColumn.opacity = Theme.motionEnabled ? 0.0 : 1.0;
                 panel.contentAnimY = Theme.motionEnabled ? -4 : 0;
-                enterAnim.restart();
                 searchInput.forceActiveFocus();
+                if (Theme.motionEnabled) {
+                    // Hold the start pose until frames are flowing: mapping the layer surface takes
+                    // ~100 ms and its first frame stalls another ~50 ms, which used to eat most of
+                    // the enter animation and make it look like a stutter.
+                    enterAnim.stop();
+                    panel.opacity = 0.0;
+                    panel.animY = -8;
+                    enterGate.frames = 0;
+                    enterGate.start();
+                } else {
+                    enterAnim.restart();
+                }
+            }
+
+            // One-shot gate for playEnter(): runs only between an open and the enter animation's start
+            FrameAnimation {
+                id: enterGate
+                property int frames: 0
+                running: false
+                onTriggered: {
+                    frames++;
+                    if (frames >= 2) {
+                        stop();
+                        enterAnim.restart();
+                    }
+                }
             }
             function playExit() {
+                enterGate.stop();
                 enterAnim.stop();
                 exitAnim.restart();
             }
@@ -352,7 +378,9 @@ Loader {
                                             anchors.fill: parent
                                             visible: rowItem.resolvedIcon.length > 0 && status === Image.Ready
                                             source: rowItem.resolvedIcon
-                                            cache: false
+                                            // Decode off the GUI thread and keep decoded icons between opens
+                                            asynchronous: true
+                                            cache: true
                                             sourceSize: Qt.size(
                                                 Math.round(20 * (Screen.devicePixelRatio || 1)),
                                                 Math.round(20 * (Screen.devicePixelRatio || 1))
