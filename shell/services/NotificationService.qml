@@ -350,6 +350,11 @@ QtObject {
             expiresAt: now + timeoutMs
         };
 
+        if (LockService.locked) {
+            root._archiveEntry(entry, false);
+            return;
+        }
+
         const next = root.toasts.slice();
         next.unshift(entry);
         while (next.length > root.maxVisible) {
@@ -372,6 +377,29 @@ QtObject {
         }
     }
 
+    function flushToastsOnLock() {
+        expiryTimer.stop();
+        if (root.toasts.length === 0) {
+            return;
+        }
+        const pending = root.toasts.slice();
+        root.toasts = [];
+        for (let i = 0; i < pending.length; ++i) {
+            const item = pending[i];
+            if (!item) {
+                continue;
+            }
+            if (item.notification) {
+                try {
+                    item.notification.expire();
+                } catch (err) {
+                    // Already invalidated
+                }
+            }
+            root._archiveEntry(item, false);
+        }
+    }
+
     function activateNotification(entry) {
         if (!entry) {
             return;
@@ -384,7 +412,7 @@ QtObject {
             if (MediaService.isSupportedMediaPath(entry.openPath)) {
                 MediaService.openMedia(entry.openPath, null);
             } else {
-                Quickshell.execDetached(["xdg-open", entry.openPath]);
+                Quickshell.execDetached(["xdg-open", "--", entry.openPath]);
             }
         } else {
             // Invoke live DBus "default" action when still tracked (opens specific tab/chat)
@@ -404,9 +432,9 @@ QtObject {
             // Focus matching source app window via kj-layout-tool (restoring if minimized / switching ws)
             Quickshell.execDetached([
                 root.layoutToolPath, "focus-app",
-                "--desktop", entry.desktopEntry || "",
-                "--app", entry.appName || "",
-                "--summary", entry.summary || ""
+                "--desktop=" + (entry.desktopEntry || ""),
+                "--app=" + (entry.appName || ""),
+                "--summary=" + (entry.summary || "")
             ]);
         }
 

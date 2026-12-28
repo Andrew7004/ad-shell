@@ -484,10 +484,18 @@ def sync_kitty_theme(mode: str) -> None:
     reload_kitty_instances()
 
 
+def _clean_single_line(val: str) -> str:
+    s = str(val or "").strip()
+    if any(ch in s for ch in ("\r", "\n", "\x00")):
+        return ""
+    return s
+
+
 def sync_window_decorations() -> None:
     try:
         subprocess.run(
-            ["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", DECORATION_LAYOUT],
+            ["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", "--", DECORATION_LAYOUT],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=3,
@@ -521,20 +529,22 @@ def cmd_sync_desktop(args: argparse.Namespace) -> None:
     except Exception:
         pass
 
+    gtk_theme = _clean_single_line(args.gtk_theme)
+    cursor_theme = _clean_single_line(args.cursor_theme)
     # 2. Update gsettings (drives XDG portal color-scheme, GTK4/Libadwaita, Firefox, Chromium)
     gsettings_cmds = [
-        ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme],
-        ["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", DECORATION_LAYOUT],
+        ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "--", scheme],
+        ["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", "--", DECORATION_LAYOUT],
     ]
-    if args.gtk_theme:
-        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", args.gtk_theme])
-    if args.cursor_theme:
-        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", args.cursor_theme])
+    if gtk_theme:
+        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "--", gtk_theme])
+    if cursor_theme:
+        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", "--", cursor_theme])
     if args.cursor_size > 0:
-        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(args.cursor_size)])
+        gsettings_cmds.append(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", "--", str(args.cursor_size)])
     for cmd in gsettings_cmds:
         try:
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False)
+            subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3, check=False)
         except Exception:
             pass
 
@@ -553,10 +563,10 @@ def cmd_sync_desktop(args: argparse.Namespace) -> None:
             parser.add_section("Settings")
         parser.set("Settings", "gtk-application-prefer-dark-theme", "1" if is_dark else "0")
         parser.set("Settings", "gtk-decoration-layout", DECORATION_LAYOUT)
-        if args.gtk_theme:
-            parser.set("Settings", "gtk-theme-name", args.gtk_theme)
-        if args.cursor_theme:
-            parser.set("Settings", "gtk-cursor-theme-name", args.cursor_theme)
+        if gtk_theme:
+            parser.set("Settings", "gtk-theme-name", gtk_theme)
+        if cursor_theme:
+            parser.set("Settings", "gtk-cursor-theme-name", cursor_theme)
         if args.cursor_size > 0:
             parser.set("Settings", "gtk-cursor-theme-size", str(args.cursor_size))
         atomic_write_ini(ini_path, parser)

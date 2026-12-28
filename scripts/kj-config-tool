@@ -35,7 +35,15 @@ def format_toml_value(value) -> str:
     if isinstance(value, float):
         return format_toml_float(value)
     if isinstance(value, str):
-        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        if "\x00" in value:
+            raise ValueError("NUL byte not allowed in TOML string")
+        escaped = (
+            value.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+        )
         return f'"{escaped}"'
     if isinstance(value, list):
         inner = ", ".join(format_toml_value(v) for v in value)
@@ -1053,6 +1061,9 @@ def cmd_apply_keybinds(config_path: Path, raw_json: str) -> int:
         if not new_combo or not action:
             print(json.dumps({"ok": False, "error": "Both combo and action are required"}))
             return 1
+        if any(ch in new_combo or ch in action for ch in ("\r", "\n", "\x00")):
+            print(json.dumps({"ok": False, "error": "Control characters are not allowed in keybind combo or action"}))
+            return 1
         esc_combo = new_combo.replace("\\", "\\\\").replace('"', '\\"')
         esc_action = action.replace("\\", "\\\\").replace('"', '\\"')
         title_suffix = f"  # {clean_title}" if clean_title else ""
@@ -1067,7 +1078,7 @@ def cmd_apply_keybinds(config_path: Path, raw_json: str) -> int:
                     rhs_no_comment = _strip_inline_comment(raw_rhs)
                     updated_rhs = re.sub(
                         r'action\s*=\s*"(?:[^"\\]|\\.)*"',
-                        f'action = "{esc_action}"',
+                        lambda _m: f'action = "{esc_action}"',
                         rhs_no_comment,
                         count=1,
                     )
@@ -1109,6 +1120,9 @@ def cmd_apply_autostart(config_path: Path, raw_json: str) -> int:
         cmd = str(it.get("cmd", "") or "").strip()
         if not cmd:
             continue
+        if any(ch in cmd for ch in ("\r", "\n", "\x00")):
+            print(json.dumps({"ok": False, "error": "Control characters are not allowed in autostart commands"}))
+            return 1
         if it.get("enabled", True):
             enabled_cmds.append(cmd)
         else:

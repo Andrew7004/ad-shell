@@ -176,6 +176,27 @@ QtObject {
         frozenImagePath = "";
     }
 
+    function cancelAll() {
+        countdownTimer.stop();
+        postCountdownTimer.stop();
+        countdownRemaining = 0;
+        captureOpen = false;
+        overlayOpen = false;
+        busy = false;
+        pendingAction = "";
+        if (grimProcess.running) {
+            grimProcess.running = false;
+        }
+        if (pendingTargetPath.length > 0) {
+            cleanupTemp(pendingTargetPath);
+            pendingTargetPath = "";
+        }
+        if (frozenImagePath.length > 0) {
+            cleanupTemp(frozenImagePath);
+            frozenImagePath = "";
+        }
+    }
+
     function confirmCrop(x, y, w, h) {
         const rx = Math.max(0, Math.round(x));
         const ry = Math.max(0, Math.round(y));
@@ -229,6 +250,10 @@ QtObject {
         interval: 100
         repeat: false
         onTriggered: {
+            if (LockService.locked) {
+                root.cancelAll();
+                return;
+            }
             root.pendingTargetPath = root.makeTempPath("delay");
             root.pendingAction = "postDelay";
             root.busy = true;
@@ -244,6 +269,11 @@ QtObject {
             const target = root.pendingTargetPath;
             root.pendingAction = "";
             root.pendingTargetPath = "";
+
+            if (LockService.locked) {
+                root.cleanupTemp(target);
+                return;
+            }
 
             if (exitCode !== 0) {
                 root.cleanupTemp(target);

@@ -648,6 +648,7 @@ QtObject {
                 taskProc.write(root._pendingTaskPassword + "\n");
                 root._pendingTaskPassword = "";
             }
+            taskProc.stdinEnabled = false;
         }
 
         stdout: SplitParser {
@@ -684,6 +685,7 @@ QtObject {
         }
 
         onExited: function(exitCode) {
+            root._pendingTaskPassword = "";
             if (root.taskBusy) {
                 root.taskBusy = false;
                 if (exitCode !== 0 && root.pendingPasswordArchive.length === 0) {
@@ -961,7 +963,7 @@ QtObject {
             return;
         }
         root._pendingOpLabel = Strings.filesFolderCreated;
-        opProc.command = [root.toolPath, "mkdir", "--parent", root.currentPath, "--name", name];
+        opProc.command = [root.toolPath, "mkdir", "--parent=" + root.currentPath, "--name=" + name];
         opProc.running = true;
     }
 
@@ -970,7 +972,7 @@ QtObject {
             return;
         }
         root._pendingOpLabel = Strings.filesRenamed;
-        opProc.command = [root.toolPath, "rename", "--path", pathStr, "--new-name", newName];
+        opProc.command = [root.toolPath, "rename", "--path=" + pathStr, "--new-name=" + newName];
         opProc.running = true;
     }
 
@@ -1080,7 +1082,7 @@ QtObject {
         taskProc.stdinEnabled = false;
         const cmd = [root.toolPath, "compress", "--dest", root.currentPath];
         if (zipName && zipName.trim().length > 0) {
-            cmd.push("--name", zipName.trim());
+            cmd.push("--name=" + zipName.trim());
         }
         cmd.push("--");
         for (let i = 0; i < paths.length; ++i) {

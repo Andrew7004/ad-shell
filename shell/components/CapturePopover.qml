@@ -8,7 +8,7 @@ import "ui"
 
 Loader {
     id: capturePopoverLoader
-    readonly property bool isOpen: CaptureService.captureOpen
+    readonly property bool isOpen: !LockService.locked && CaptureService.captureOpen
     property bool closing: false
 
     active: isOpen || closing

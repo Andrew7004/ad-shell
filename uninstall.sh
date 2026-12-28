@@ -108,33 +108,32 @@ else
     log "Preserving user preferences in $XDG_CFG/kj-shell and $XDG_CFG/umbriel/config.toml (pass --purge-config to remove them)."
 fi
 
-# 3. Remove kj-shell system files (strictly whitelisted paths only)
-remove_system_path /usr/local/share/kj-shell
-remove_system_path /usr/share/wayland-sessions/kj-shell.desktop
-remove_system_path /etc/pam.d/kj-lock
-remove_system_path /etc/tmpfiles.d/kj-shell.conf
-remove_system_path /var/cache/kj-shell
-remove_system_path /etc/apt/preferences.d/kj-quickshell-ppa.pref
-
-# 4. Restore previous /etc/greetd/config.toml backup if one was created by install.sh
+# 3. Restore previous /etc/greetd/config.toml backup if one was created by install.sh
 LATEST_GREETD_BAK=""
-if compgen -G "/etc/greetd/config.toml.bak.*" >/dev/null 2>&1; then
-    LATEST_GREETD_BAK="$(ls -1t /etc/greetd/config.toml.bak.* 2>/dev/null | head -n 1 || true)"
-fi
+LATEST_GREETD_MTIME=0
+for bak in /etc/greetd/config.toml.bak.*; do
+    if [[ -f "$bak" ]]; then
+        mt="$(stat -c '%Y' -- "$bak" 2>/dev/null || echo 0)"
+        if [[ "$mt" -ge "$LATEST_GREETD_MTIME" ]]; then
+            LATEST_GREETD_MTIME="$mt"
+            LATEST_GREETD_BAK="$bak"
+        fi
+    fi
+done
 if [[ -n "$LATEST_GREETD_BAK" && -f "$LATEST_GREETD_BAK" ]]; then
     log "Found greetd backup: $LATEST_GREETD_BAK"
     if [[ "$DRY_RUN" -eq 1 ]]; then
-        printf '[dry-run] sudo install -Dm644 %s /etc/greetd/config.toml\n' "$LATEST_GREETD_BAK"
+        printf '[dry-run] sudo install -Dm644 -- %s /etc/greetd/config.toml\n' "$LATEST_GREETD_BAK"
     else
         read -r -p "Restore $LATEST_GREETD_BAK to /etc/greetd/config.toml? [y/N]: " bak_ans
         if [[ "${bak_ans,,}" == "y" || "${bak_ans,,}" == "s" ]]; then
-            sudo install -Dm644 "$LATEST_GREETD_BAK" /etc/greetd/config.toml
+            sudo install -Dm644 -- "$LATEST_GREETD_BAK" /etc/greetd/config.toml
             log "Restored /etc/greetd/config.toml from backup."
         fi
     fi
 fi
 
-# 5. Safe Display Manager restoration (never strand the user without a login screen unexpectedly)
+# 4. Safe Display Manager restoration BEFORE deleting greeter assets (prevents boot lockout)
 if [[ "$KEEP_DM" -eq 0 ]] && systemctl is-enabled greetd.service >/dev/null 2>&1; then
     ALT_DMS=()
     for dm in gdm gdm3 sddm lightdm ly lxdm; do
@@ -173,6 +172,24 @@ if [[ "$KEEP_DM" -eq 0 ]] && systemctl is-enabled greetd.service >/dev/null 2>&1
         fi
     fi
 fi
+
+# 5. Remove kj-shell system files (strictly whitelisted paths only)
+GREETD_NEEDS_ASSETS=0
+if systemctl is-enabled greetd.service >/dev/null 2>&1 \
+    && [[ -f /etc/greetd/config.toml ]] \
+    && grep -q "/usr/local/share/kj-shell" /etc/greetd/config.toml 2>/dev/null; then
+    GREETD_NEEDS_ASSETS=1
+fi
+if [[ "$GREETD_NEEDS_ASSETS" -eq 1 ]]; then
+    warn "Keeping /usr/local/share/kj-shell because greetd.service is still enabled and /etc/greetd/config.toml references it."
+else
+    remove_system_path /usr/local/share/kj-shell
+fi
+remove_system_path /usr/share/wayland-sessions/kj-shell.desktop
+remove_system_path /etc/pam.d/kj-lock
+remove_system_path /etc/tmpfiles.d/kj-shell.conf
+remove_system_path /var/cache/kj-shell
+remove_system_path /etc/apt/preferences.d/kj-quickshell-ppa.pref
 
 log "kj-shell files removed cleanly."
 log "Shared system packages (PipeWire, NetworkManager, BlueZ, Qt6, portals) were intentionally kept."

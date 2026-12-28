@@ -20,8 +20,8 @@ else
     exit 3
 fi
 
-# Strict path validation: source must be a kj-shell temporary capture PNG inside user-private TMP_ROOT
-if [[ "$SRC" != "${TMP_ROOT}/kj-capture-"*.png ]] || [[ "$SRC" == *".."* ]] || [[ ! -f "$SRC" ]] || [[ -L "$SRC" ]]; then
+# Strict path validation: source must be a direct kj-shell temporary capture PNG inside user-private TMP_ROOT
+if [[ "$SRC" != "${TMP_ROOT}/kj-capture-"*.png ]] || [[ "$(dirname -- "$SRC")" != "$TMP_ROOT" ]] || [[ "$SRC" == *".."* ]] || [[ ! -f "$SRC" ]] || [[ -L "$SRC" ]]; then
     exit 3
 fi
 
@@ -54,7 +54,7 @@ if [[ $# -eq 7 ]]; then
 
     CROPPED="$(mktemp "${TMP_ROOT}/kj-capture-crop-XXXXXX.png")"
     if command -v magick >/dev/null 2>&1; then
-        magick "$SRC" -crop "${W}x${H}+${X}+${Y}" +repage "$CROPPED"
+        magick "png:${SRC}" -crop "${W}x${H}+${X}+${Y}" +repage "png:${CROPPED}"
     elif command -v ffmpeg >/dev/null 2>&1; then
         ffmpeg -y -v error -i "$SRC" -vf "crop=${W}:${H}:${X}:${Y}" -frames:v 1 "$CROPPED"
     else
@@ -71,6 +71,9 @@ if [[ "$DO_COPY" == "1" ]]; then
 fi
 
 if [[ -n "$DEST" ]]; then
+    if [[ -L "$DEST" ]]; then
+        exit 8
+    fi
     mkdir -p -- "$(dirname -- "$DEST")"
     cp -- "$WORK" "$DEST"
 fi

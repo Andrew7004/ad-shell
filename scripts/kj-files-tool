@@ -2259,6 +2259,83 @@ def audit_extracted_stage(extract_stage: str, archive_size: int, dest_dir: str) 
         raise ValueError(bomb_err)
 
 
+def _audit_7z_pre_extract(
+    sevenz: str,
+    arch: str,
+    pw_bytes: bytes,
+    archive_size: int,
+    dest_dir: str,
+) -> None:
+    """Fail-closed pre-extraction audit for 7z (including encrypted-header archives)."""
+    try:
+        res = subprocess.run(
+            [sevenz, "l", "-slt", "--", arch],
+            input=pw_bytes,
+            capture_output=True,
+            timeout=30.0,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Tiempo de espera agotado al inspeccionar el archivo.")
+    if res.returncode != 0:
+        raise RuntimeError("Contraseña incorrecta o error al inspeccionar el archivo.")
+
+    stdout_txt = (res.stdout or b"").decode("utf-8", errors="replace")
+    cur_path = ""
+    cur_size = 0
+    cur_is_link = False
+    in_entries = False
+    total_size = 0
+
+    def _flush() -> None:
+        nonlocal total_size
+        if not cur_path or cur_path == arch:
+            return
+        ok, _rel, err = validate_member_relpath(cur_path)
+        if not ok:
+            raise ValueError(err)
+        if cur_is_link:
+            raise ValueError(f"Enlace simbólico o duro bloqueado en archivo cifrado: {cur_path}")
+        total_size += max(0, cur_size)
+
+    for raw_ln in stdout_txt.splitlines():
+        ln = raw_ln.strip()
+        if ln.startswith("----------"):
+            in_entries = True
+            continue
+        if not in_entries:
+            continue
+        if not ln:
+            _flush()
+            cur_path = ""
+            cur_size = 0
+            cur_is_link = False
+            continue
+        if ln.startswith("Path = "):
+            cur_path = ln[7:].strip()
+        elif ln.startswith("Size = "):
+            try:
+                cur_size = int(ln[7:].strip())
+            except ValueError:
+                cur_size = 0
+        elif ln.startswith("Symbolic Link = ") or ln.startswith("Hard Link = "):
+            if ln.split(" = ", 1)[1].strip():
+                cur_is_link = True
+        elif ln.startswith("Mode = "):
+            mode_val = ln[7:].strip()
+            if mode_val.startswith("l"):
+                cur_is_link = True
+        elif ln.startswith("Attributes = "):
+            attr_val = ln[13:].strip()
+            if "L" in attr_val:
+                cur_is_link = True
+    _flush()
+
+    bomb_ok, bomb_err = check_zip_bomb(archive_size, total_size, dest_dir)
+    if not bomb_ok:
+        raise ValueError(bomb_err)
+
+
 def cmd_extract(args: argparse.Namespace) -> int:
     lower_bg_priority()
     orig_arch = os.path.realpath(os.path.expanduser(args.archive))
@@ -2418,8 +2495,9 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 if not sevenz:
                     raise RuntimeError("Este ZIP usa cifrado AES. Instalá el paquete opcional: sudo pacman -S 7zip")
                 pw_bytes = (password_bytes + b"\n") if password_bytes else b"\n"
+                _audit_7z_pre_extract(sevenz, arch, pw_bytes, archive_size, dest_dir)
                 rc, _ = _run_external_extractor(
-                    [sevenz, "x", "-y", "-snl", f"-o{extract_stage}", "--", arch],
+                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
                     extract_stage,
                     max_written,
                     cancelled,
@@ -2508,12 +2586,14 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 sevenz = (shutil.which("7z") or shutil.which("7zz"))
                 if not sevenz:
                     raise RuntimeError("Para extraer archivos .7z con contraseña instalá: sudo pacman -S 7zip")
+                pw_bytes = password_bytes + b"\n"
+                _audit_7z_pre_extract(sevenz, arch, pw_bytes, archive_size, dest_dir)
                 rc, _ = _run_external_extractor(
-                    [sevenz, "x", "-y", "-snl", f"-o{extract_stage}", "--", arch],
+                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
                     extract_stage,
                     max_written,
                     cancelled,
-                    stdin_bytes=password_bytes + b"\n",
+                    stdin_bytes=pw_bytes,
                     label=os.path.basename(orig_arch),
                 )
                 if rc != 0:
@@ -2552,8 +2632,9 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 )
             elif sevenz:
                 pw_bytes = (password_bytes + b"\n") if password_bytes else b"\n"
+                _audit_7z_pre_extract(sevenz, arch, pw_bytes, archive_size, dest_dir)
                 rc, _ = _run_external_extractor(
-                    [sevenz, "x", "-y", "-snl", f"-o{extract_stage}", "--", arch],
+                    [sevenz, "x", "-y", f"-o{extract_stage}", "--", arch],
                     extract_stage,
                     max_written,
                     cancelled,
@@ -2569,7 +2650,12 @@ def cmd_extract(args: argparse.Namespace) -> int:
         audit_extracted_stage(extract_stage, archive_size, dest_dir)
 
         # Move atomically from extract_stage to final non-colliding path (smart anti-tar-bomb)
-        if single_root and single_root_name and os.path.isdir(os.path.join(extract_stage, single_root_name)):
+        if (
+            single_root
+            and single_root_name
+            and os.path.isdir(os.path.join(extract_stage, single_root_name))
+            and not os.path.islink(os.path.join(extract_stage, single_root_name))
+        ):
             src_root = os.path.join(extract_stage, single_root_name)
             final_path = unique_dest_path(dest_dir, single_root_name)
             os.replace(src_root, final_path)

@@ -93,11 +93,15 @@ QtObject {
 
     function lock() {
         unlockFinishTimer.stop();
+        if (pam.active) {
+            pam.abort();
+        }
+        SettingsService.recordingKeybind = false;
         LauncherService.hide();
         ControlCenterService.hide();
-        CaptureService.cancelOverlay();
-        CaptureService.close();
+        CaptureService.cancelAll();
         SwitcherService.cancel();
+        NotificationService.flushToastsOnLock();
         pendingPassword = "";
         authenticating = false;
         unlocking = false;

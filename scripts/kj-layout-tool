@@ -14,10 +14,19 @@ import time
 from pathlib import Path
 
 
+_VALID_WID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
+
+
+def _is_valid_wid(wid: str) -> bool:
+    return bool(wid and _VALID_WID_RE.match(wid))
+
+
 def umbriel_msg(*args: str) -> bool:
     try:
         res = subprocess.run(
             ["umbriel", "msg", *[str(a) for a in args]],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=2.5,
@@ -35,6 +44,7 @@ def fetch_snapshot() -> tuple[list[dict], list[dict]]:
     got_ws = False
     proc = subprocess.Popen(
         ["umbriel", "subscribe", "workspaces,windows"],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         bufsize=0,
@@ -76,6 +86,8 @@ def fetch_snapshot() -> tuple[list[dict], list[dict]]:
             if not chunk:
                 break
             buf += chunk
+            if len(buf) > _MAX_SNAPSHOT_BYTES:
+                break
     finally:
         try:
             proc.terminate()
@@ -115,23 +127,23 @@ def restore_single_window(wid: str, windows: list[dict]) -> bool:
 
 
 def cmd_minimize_window(wid: str) -> dict:
-    if not wid:
-        return {"ok": False, "error": "missing-window-id"}
+    if not _is_valid_wid(wid):
+        return {"ok": False, "error": "invalid-window-id"}
     umbriel_msg("window-minimize", wid)
     return {"ok": True, "windowId": wid}
 
 
 def cmd_restore_window(wid: str) -> dict:
-    if not wid:
-        return {"ok": False, "error": "missing-window-id"}
+    if not _is_valid_wid(wid):
+        return {"ok": False, "error": "invalid-window-id"}
     _, windows = fetch_snapshot()
     ok = restore_single_window(wid, windows)
     return {"ok": ok, "windowId": wid}
 
 
 def cmd_focus_window(wid: str) -> dict:
-    if not wid:
-        return {"ok": False, "error": "missing-window-id"}
+    if not _is_valid_wid(wid):
+        return {"ok": False, "error": "invalid-window-id"}
     workspaces, windows = fetch_snapshot()
     win = next((w for w in windows if w.get("id") == wid), None)
     if not win:
@@ -168,16 +180,16 @@ def cmd_focus_window(wid: str) -> dict:
 
 
 def cmd_toggle_maximize_window(wid: str) -> dict:
-    if not wid:
-        return {"ok": False, "error": "missing-window-id"}
+    if not _is_valid_wid(wid):
+        return {"ok": False, "error": "invalid-window-id"}
     umbriel_msg("window-focus", wid)
     umbriel_msg("window-toggle-maximize")
     return {"ok": True, "windowId": wid}
 
 
 def cmd_close_window(wid: str) -> dict:
-    if not wid:
-        return {"ok": False, "error": "missing-window-id"}
+    if not _is_valid_wid(wid):
+        return {"ok": False, "error": "invalid-window-id"}
     umbriel_msg("window-close", wid)
     return {"ok": True, "windowId": wid}
 

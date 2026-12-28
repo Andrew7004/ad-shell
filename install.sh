@@ -3,8 +3,24 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -z "${HOME:-}" || "$HOME" == "/" ]]; then
+    echo "Error: unsafe or unset HOME directory." >&2
+    exit 1
+fi
 XDG_CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+if [[ -z "$XDG_CFG" || "$XDG_CFG" == "/" ]]; then
+    echo "Error: unsafe XDG_CONFIG_HOME directory." >&2
+    exit 1
+fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
+
+TMP_FILES=()
+cleanup_tmp_files() {
+    if [[ "${#TMP_FILES[@]}" -gt 0 ]]; then
+        rm -f -- "${TMP_FILES[@]}"
+    fi
+}
+trap cleanup_tmp_files EXIT
 
 DRY_RUN=0
 DEV_MODE=0
@@ -171,8 +187,8 @@ install_deps_arch() {
             AUR_HELPER="yay"
         fi
         if [[ -n "$AUR_HELPER" ]]; then
-            log "AUR helper detected ($AUR_HELPER): installing gpu-screen-recorder (optional)..."
-            run_cmd "$AUR_HELPER" -S --needed --noconfirm gpu-screen-recorder || warn "Could not install gpu-screen-recorder from AUR; falling back to wf-recorder."
+            log "AUR helper detected ($AUR_HELPER): installing gpu-screen-recorder (optional, interactive review)..."
+            run_cmd "$AUR_HELPER" -S --needed gpu-screen-recorder || warn "Could not install gpu-screen-recorder from AUR; falling back to wf-recorder."
         else
             warn "No AUR helper (yay/paru) found: using official wf-recorder. Install 'gpu-screen-recorder' from AUR later for GPU-accelerated recording."
         fi
@@ -217,10 +233,10 @@ install_deps_debian() {
             printf '[dry-run] write /etc/apt/sources.list.d/noctalia.list (%s)\n' "$NOCTALIA_SUITE"
             printf '[dry-run] sudo apt-get update && sudo apt-get install -y umbriel\n'
         else
-            local KEYRING_DEB KEYRING_GPG
+            local KEYRING_DEB KEYRING_GPG KEYRING_SHA
             KEYRING_DEB="$(mktemp --suffix=.deb)"
             KEYRING_GPG="$(mktemp --suffix=.gpg)"
-            trap 'rm -f -- "${KEYRING_DEB:-}" "${KEYRING_GPG:-}"' RETURN
+            TMP_FILES+=("$KEYRING_DEB" "$KEYRING_GPG")
             curl -fsSL --proto '=https' --tlsv1.2 \
                 "https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb" -o "$KEYRING_DEB"
             dpkg-deb --fsys-tarfile "$KEYRING_DEB" \
@@ -229,7 +245,24 @@ install_deps_debian() {
                 echo "Error: extracted Noctalia GPG keyring is empty." >&2
                 exit 1
             fi
-            sudo install -Dm644 "$KEYRING_GPG" /usr/share/keyrings/nickh-archive-keyring.gpg
+            KEYRING_SHA="$(sha256sum -- "$KEYRING_GPG" | awk '{print $1}')"
+            if [[ -n "${NOCTALIA_KEYRING_SHA256:-}" ]]; then
+                if [[ "$KEYRING_SHA" != "$NOCTALIA_KEYRING_SHA256" ]]; then
+                    echo "Error: Noctalia GPG keyring SHA-256 mismatch (got $KEYRING_SHA)." >&2
+                    exit 1
+                fi
+            else
+                log "Noctalia APT keyring SHA-256: $KEYRING_SHA"
+                if command -v gpg >/dev/null 2>&1; then
+                    gpg --show-keys --with-fingerprint "$KEYRING_GPG" 2>/dev/null || true
+                fi
+                read -r -p "Trust this Noctalia APT signing key to install Umbriel? [y/N]: " key_ans
+                if [[ "${key_ans,,}" != "y" && "${key_ans,,}" != "s" ]]; then
+                    echo "Aborted by user before trusting external APT keyring." >&2
+                    exit 1
+                fi
+            fi
+            sudo install -Dm644 -- "$KEYRING_GPG" /usr/share/keyrings/nickh-archive-keyring.gpg
             printf 'deb [signed-by=/usr/share/keyrings/nickh-archive-keyring.gpg] https://pkg.noctalia.dev/deb %s main\n' "$NOCTALIA_SUITE" \
                 | sudo tee /etc/apt/sources.list.d/noctalia.list >/dev/null
             sudo apt-get update
@@ -369,13 +402,13 @@ if [[ ! -f /etc/pam.d/kj-lock ]]; then
         printf '[dry-run] install /etc/pam.d/kj-lock (%s)\n' "$DISTRO_FAMILY"
     else
         PAM_TMP="$(mktemp)"
+        TMP_FILES+=("$PAM_TMP")
         if [[ "$DISTRO_FAMILY" == "debian" ]]; then
             printf '# Minimal PAM auth profile for kj-shell LockScreen\n@include common-auth\n' > "$PAM_TMP"
         else
             printf '# Minimal PAM auth profile for kj-shell LockScreen\nauth include system-auth\n' > "$PAM_TMP"
         fi
-        sudo install -Dm644 "$PAM_TMP" /etc/pam.d/kj-lock
-        rm -f -- "$PAM_TMP"
+        sudo install -Dm644 -- "$PAM_TMP" /etc/pam.d/kj-lock
     fi
 fi
 
@@ -427,7 +460,7 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
 
     run_cmd sudo mkdir -p /usr/local/share/kj-shell /etc/greetd
     run_cmd sudo rm -rf /usr/local/share/kj-shell/shell /usr/local/share/kj-shell/compositor
-    run_cmd sudo cp -a "$REPO_DIR/shell" "$REPO_DIR/compositor" /usr/local/share/kj-shell/
+    run_cmd sudo cp -a -- "$REPO_DIR/shell" "$REPO_DIR/compositor" /usr/local/share/kj-shell/
     run_cmd sudo chown -R root:root /usr/local/share/kj-shell
     run_cmd sudo chmod -R u=rwX,go=rX /usr/local/share/kj-shell
 
@@ -437,11 +470,15 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
     else
         TMPFILES_TMP="$(mktemp)"
         GREETD_TMP="$(mktemp)"
-        trap 'rm -f -- "$TMPFILES_TMP" "$GREETD_TMP"' EXIT
+        TMP_FILES+=("$TMPFILES_TMP" "$GREETD_TMP")
         TARGET_USER="$(id -un)"
+        if [[ ! "$TARGET_USER" =~ ^[a-zA-Z0-9._-]+$ || ! "$GREETD_USER" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+            echo "Error: invalid username characters for greetd configuration." >&2
+            exit 1
+        fi
         sed -e "s/__USER__/${TARGET_USER}/g" -e "s/__GREETD_USER__/${GREETD_USER}/g" \
             "$REPO_DIR/greetd/tmpfiles-kj-shell.conf" > "$TMPFILES_TMP"
-        sudo install -Dm644 "$TMPFILES_TMP" /etc/tmpfiles.d/kj-shell.conf
+        sudo install -Dm644 -- "$TMPFILES_TMP" /etc/tmpfiles.d/kj-shell.conf
         if command -v systemd-tmpfiles >/dev/null 2>&1; then
             sudo systemd-tmpfiles --create /etc/tmpfiles.d/kj-shell.conf
         fi
@@ -456,7 +493,7 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
             log "Backing up /etc/greetd/config.toml -> /etc/greetd/config.toml.bak.${STAMP}"
             sudo cp -- /etc/greetd/config.toml "/etc/greetd/config.toml.bak.${STAMP}"
         fi
-        sudo install -Dm644 "$GREETD_TMP" /etc/greetd/config.toml
+        sudo install -Dm644 -- "$GREETD_TMP" /etc/greetd/config.toml
     fi
 
     if [[ "${#EXISTING_DMS[@]}" -gt 0 && "$REPLACE_DM" -eq 0 ]]; then

@@ -7,7 +7,7 @@ import "ui"
 
 Loader {
     id: captureOverlayLoader
-    active: CaptureService.overlayOpen && CaptureService.frozenImagePath.length > 0
+    active: !LockService.locked && CaptureService.overlayOpen && CaptureService.frozenImagePath.length > 0
     sourceComponent: captureOverlayComponent
 
     Component {

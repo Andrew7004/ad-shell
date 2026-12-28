@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -18,6 +19,7 @@ def run_cmd(args, timeout=3):
     try:
         res = subprocess.run(
             args,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -842,7 +844,7 @@ def scan_applications(prev_token: str = "") -> None:
 
 
 MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
-SINK_NAME_RE = re.compile(r"^[A-Za-z0-9._:@/-]+$")
+SINK_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]*$")
 
 
 def _parse_pactl_vol_percent(vol_obj) -> int:
@@ -979,35 +981,41 @@ def audio_set_default_sink(sink_name: str) -> None:
     if not clean or not SINK_NAME_RE.match(clean):
         print(json.dumps({"ok": False, "error": "invalid-sink"}))
         sys.exit(1)
-    rc, _, err = run_cmd(["pactl", "set-default-sink", clean], timeout=3)
+    rc, _, err = run_cmd(["pactl", "set-default-sink", "--", clean], timeout=3)
     print(json.dumps({"ok": rc == 0, "sink": clean, "error": err if rc != 0 else ""}, ensure_ascii=False))
 
 
 def audio_set_app_volume(input_id: str, percent_str: str) -> None:
     try:
         iid = int(input_id)
+        if iid < 0:
+            raise ValueError("negative-id")
         pct = max(0, min(150, int(round(float(percent_str)))))
     except ValueError:
         print(json.dumps({"ok": False, "error": "invalid-args"}))
         sys.exit(1)
-    rc, _, err = run_cmd(["pactl", "set-sink-input-volume", str(iid), f"{pct}%"], timeout=3)
+    rc, _, err = run_cmd(["pactl", "set-sink-input-volume", "--", str(iid), f"{pct}%"], timeout=3)
     print(json.dumps({"ok": rc == 0, "id": iid, "volumePercent": pct, "error": err if rc != 0 else ""}, ensure_ascii=False))
 
 
 def audio_set_app_mute(input_id: str, muted_str: str) -> None:
     try:
         iid = int(input_id)
+        if iid < 0:
+            raise ValueError("negative-id")
     except ValueError:
         print(json.dumps({"ok": False, "error": "invalid-id"}))
         sys.exit(1)
     flag = "1" if str(muted_str).strip().lower() in ("1", "true", "yes") else "0"
-    rc, _, err = run_cmd(["pactl", "set-sink-input-mute", str(iid), flag], timeout=3)
+    rc, _, err = run_cmd(["pactl", "set-sink-input-mute", "--", str(iid), flag], timeout=3)
     print(json.dumps({"ok": rc == 0, "id": iid, "muted": flag == "1", "error": err if rc != 0 else ""}, ensure_ascii=False))
 
 
 def audio_move_app(input_id: str, sink_name: str) -> None:
     try:
         iid = int(input_id)
+        if iid < 0:
+            raise ValueError("negative-id")
     except ValueError:
         print(json.dumps({"ok": False, "error": "invalid-id"}))
         sys.exit(1)
@@ -1015,7 +1023,7 @@ def audio_move_app(input_id: str, sink_name: str) -> None:
     if not clean or not SINK_NAME_RE.match(clean):
         print(json.dumps({"ok": False, "error": "invalid-sink"}))
         sys.exit(1)
-    rc, _, err = run_cmd(["pactl", "move-sink-input", str(iid), clean], timeout=3)
+    rc, _, err = run_cmd(["pactl", "move-sink-input", "--", str(iid), clean], timeout=3)
     print(json.dumps({"ok": rc == 0, "id": iid, "sink": clean, "error": err if rc != 0 else ""}, ensure_ascii=False))
 
 
@@ -1267,9 +1275,13 @@ def wifi_connect(ssid: str, use_saved: bool) -> None:
     except OSError:
         password = ""
 
+    if "\n" in password or "\r" in password or "\x00" in password:
+        sys.stderr.write("Invalid Wi-Fi password characters.\n")
+        sys.exit(1)
+
     # Activate existing saved profile directly when no new password is supplied
     if use_saved and not password:
-        rc, _, err = run_cmd(["nmcli", "--wait", "20", "connection", "up", "id", ssid], timeout=25)
+        rc, _, err = run_cmd(["nmcli", "--wait", "20", "connection", "up", "--", "id", ssid], timeout=25)
         if rc != 0:
             if err:
                 sys.stderr.write(err + "\n")
@@ -1277,10 +1289,10 @@ def wifi_connect(ssid: str, use_saved: bool) -> None:
         return
 
     # Check whether a profile with this exact id already exists
-    rc_show, _, _ = run_cmd(["nmcli", "-g", "connection.id", "connection", "show", "id", ssid], timeout=5)
+    rc_show, _, _ = run_cmd(["nmcli", "-g", "connection.id", "connection", "show", "--", "id", ssid], timeout=5)
     created_profile = False
     if rc_show != 0:
-        add_cmd = ["nmcli", "connection", "add", "type", "wifi", "con-name", ssid, "ssid", ssid]
+        add_cmd = ["nmcli", "connection", "add", "--", "type", "wifi", "con-name", ssid, "ssid", ssid]
         if password:
             add_cmd += ["wifi-sec.key-mgmt", "wpa-psk"]
         rc_add, _, err_add = run_cmd(add_cmd, timeout=10)
@@ -1290,9 +1302,14 @@ def wifi_connect(ssid: str, use_saved: bool) -> None:
             sys.exit(rc_add)
         created_profile = True
 
+    def _on_term(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    prev_term = signal.signal(signal.SIGTERM, _on_term)
+    prev_int = signal.signal(signal.SIGINT, _on_term)
     pw_path = None
     try:
-        up_cmd = ["nmcli", "--wait", "20", "connection", "up", "id", ssid]
+        up_cmd = ["nmcli", "--wait", "20", "connection", "up", "--", "id", ssid]
         if password:
             rt = str(_safe_runtime_dir())
             fd, pw_path = tempfile.mkstemp(prefix="kj-wifi-", dir=rt)
@@ -1312,11 +1329,13 @@ def wifi_connect(ssid: str, use_saved: bool) -> None:
         rc_up, _, err_up = run_cmd(up_cmd, timeout=25)
         if rc_up != 0:
             if created_profile:
-                run_cmd(["nmcli", "connection", "delete", "id", ssid], timeout=5)
+                run_cmd(["nmcli", "connection", "delete", "--", "id", ssid], timeout=5)
             if err_up:
                 sys.stderr.write(err_up + "\n")
             sys.exit(rc_up)
     finally:
+        signal.signal(signal.SIGTERM, prev_term)
+        signal.signal(signal.SIGINT, prev_int)
         if pw_path:
             try:
                 with open(pw_path, "r+b") as fh:
