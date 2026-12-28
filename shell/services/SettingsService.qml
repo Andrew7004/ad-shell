@@ -227,7 +227,18 @@ QtObject {
         }
     }
 
-    readonly property string distroIconName: distroId === "arch" ? "distro-arch" : "info"
+    readonly property string distroIconName: {
+        if (distroId === "arch" || distroId === "endeavouros" || distroId === "cachyos") {
+            return "distro-arch";
+        }
+        if (distroId === "ubuntu" || distroId === "kubuntu" || distroId === "xubuntu" || distroId === "pop" || distroId === "linuxmint") {
+            return "distro-ubuntu";
+        }
+        if (distroId === "debian") {
+            return "distro-debian";
+        }
+        return "info";
+    }
     readonly property color distroColor: {
         if (distroId === "arch" || distroId === "endeavouros" || distroId === "cachyos") {
             return "#1793D1";

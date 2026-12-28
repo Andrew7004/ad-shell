@@ -279,8 +279,9 @@ PanelWindow {
                 readonly property int inactiveCount: Math.max(0, winCount - (hasFocused ? 1 : 0))
                 readonly property real totalGaps: Math.max(0, winCount - 1) * 4
 
-                readonly property real activeNaturalCap: 228
-                readonly property real inactiveNaturalCap: 196
+                // Uniform natural cap in Tier 1 so clicking between windows never resizes pills or cuts the slide animation
+                readonly property real activeNaturalCap: 212
+                readonly property real inactiveNaturalCap: 212
                 readonly property real inactiveMinReadable: 96
                 readonly property real compactIconWidth: 30
 
@@ -454,7 +455,8 @@ PanelWindow {
                                 ? windowStripHost.compactIconWidth
                                 : Math.ceil(Math.min(maxCap, winPillRow.implicitWidth + 14))
                             radius: Theme.radiusRailModule
-                            color: isFocused ? "transparent" : (isMinimized ? Theme.surfaceSecondary : Theme.railModuleBg)
+                            // Transparent fill on inactive pills keeps sliding activeWinPill (z: 1) visible across siblings with zero blink
+                            color: isMinimized ? Theme.surfaceSecondary : "transparent"
                             border.width: isFocused ? 0 : Theme.borderWidth
                             border.color: Theme.railModuleBorder
                             opacity: isMinimized ? 0.52 : 1.0
@@ -520,7 +522,7 @@ PanelWindow {
                             readonly property bool isHovered: winPillMouse.containsMouse || winCloseMouse.containsMouse
                             readonly property color pillSurfaceBg: winPill.isFocused
                                 ? Theme.barActiveBg
-                                : (winPill.isMinimized ? Theme.surfaceSecondary : Theme.railModuleBg)
+                                : (winPill.isMinimized ? Theme.surfaceSecondary : Theme.barRailBg)
 
                             MouseArea {
                                 id: winPillMouse
