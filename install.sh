@@ -221,22 +221,56 @@ install_deps_debian() {
         run_cmd sudo apt-get install -y unrar || warn "Could not install 'unrar' (enable Ubuntu multiverse repo if you need .rar extraction)."
     fi
 
-    # 1a. Umbriel via official Noctalia signed APT repository (extract keyring GPG only; never run dpkg -i as root)
+    # 1a. Umbriel via official Noctalia signed flat APT repository (DEB822 .sources; extract keyring GPG only)
     if ! command -v umbriel >/dev/null 2>&1 && ! apt-cache show umbriel >/dev/null 2>&1; then
-        local NOCTALIA_SUITE="unstable"
-        if [[ "$DISTRO_CODENAME" == "trixie" ]]; then
-            NOCTALIA_SUITE="trixie"
+        local ARCH_DEB NOCTALIA_SUITES=""
+        ARCH_DEB="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+        if [[ "$ARCH_DEB" != "amd64" ]]; then
+            echo "Error: Noctalia APT repository currently provides amd64 packages only (detected: $ARCH_DEB)." >&2
+            echo "Install 'umbriel' manually for your architecture and re-run ./install.sh." >&2
+            exit 1
         fi
-        log "Adding official Noctalia APT repository for Umbriel (suite: $NOCTALIA_SUITE)..."
+
+        case "$DISTRO_CODENAME" in
+            stonking)
+                NOCTALIA_SUITES="stonking/"
+                ;;
+            resolute)
+                NOCTALIA_SUITES="resolute/ resolute-backports/"
+                ;;
+            trixie)
+                NOCTALIA_SUITES="trixie/ trixie-backports/"
+                ;;
+            sid|unstable)
+                NOCTALIA_SUITES="unstable/"
+                ;;
+            *)
+                warn "Noctalia APT repository officially publishes suites for: trixie, unstable, resolute (Ubuntu 26.04), and stonking (Ubuntu 26.10). Detected codename: '${DISTRO_CODENAME:-unknown}'."
+                if [[ "$DRY_RUN" -eq 1 ]]; then
+                    NOCTALIA_SUITES="resolute/ resolute-backports/"
+                else
+                    read -r -p "Fallback to Noctalia 'resolute/' suite anyway? [y/N]: " suite_ans
+                    if [[ "${suite_ans,,}" == "y" || "${suite_ans,,}" == "s" ]]; then
+                        NOCTALIA_SUITES="resolute/ resolute-backports/"
+                    else
+                        echo "Aborted. Install 'umbriel' manually for your release and re-run ./install.sh." >&2
+                        exit 1
+                    fi
+                fi
+                ;;
+        esac
+
+        log "Adding official Noctalia APT repository for Umbriel (Suites: $NOCTALIA_SUITES)..."
         if [[ "$DRY_RUN" -eq 1 ]]; then
             printf '[dry-run] fetch keyring GPG from https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb (dpkg-deb extract only)\n'
-            printf '[dry-run] write /etc/apt/sources.list.d/noctalia.list (%s)\n' "$NOCTALIA_SUITE"
+            printf '[dry-run] write /etc/apt/sources.list.d/noctalia.sources (Suites: %s)\n' "$NOCTALIA_SUITES"
             printf '[dry-run] sudo apt-get update && sudo apt-get install -y umbriel\n'
         else
-            local KEYRING_DEB KEYRING_GPG KEYRING_SHA
+            local KEYRING_DEB KEYRING_GPG KEYRING_SHA SOURCES_TMP
             KEYRING_DEB="$(mktemp --suffix=.deb)"
             KEYRING_GPG="$(mktemp --suffix=.gpg)"
-            TMP_FILES+=("$KEYRING_DEB" "$KEYRING_GPG")
+            SOURCES_TMP="$(mktemp --suffix=.sources)"
+            TMP_FILES+=("$KEYRING_DEB" "$KEYRING_GPG" "$SOURCES_TMP")
             curl -fsSL --proto '=https' --tlsv1.2 \
                 "https://pkg.noctalia.dev/deb/nickh-archive-keyring.deb" -o "$KEYRING_DEB"
             dpkg-deb --fsys-tarfile "$KEYRING_DEB" \
@@ -263,8 +297,15 @@ install_deps_debian() {
                 fi
             fi
             sudo install -Dm644 -- "$KEYRING_GPG" /usr/share/keyrings/nickh-archive-keyring.gpg
-            printf 'deb [signed-by=/usr/share/keyrings/nickh-archive-keyring.gpg] https://pkg.noctalia.dev/deb %s main\n' "$NOCTALIA_SUITE" \
-                | sudo tee /etc/apt/sources.list.d/noctalia.list >/dev/null
+            cat << EOF > "$SOURCES_TMP"
+Enabled: True
+Types: deb
+URIs: https://pkg.noctalia.dev/deb/
+Signed-By: /usr/share/keyrings/nickh-archive-keyring.gpg
+Suites: ${NOCTALIA_SUITES}
+Architectures: amd64
+EOF
+            sudo install -Dm644 -- "$SOURCES_TMP" /etc/apt/sources.list.d/noctalia.sources
             sudo apt-get update
         fi
     fi
