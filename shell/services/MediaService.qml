@@ -15,7 +15,10 @@ QtObject {
     readonly property string currentPath: currentItem ? (currentItem.path || "") : ""
     readonly property string currentName: currentItem ? (currentItem.name || "") : ""
     readonly property string currentKind: currentItem ? (currentItem.kind || "image") : "image"
+    readonly property int currentSize: currentItem ? (Number(currentItem.size) || 0) : 0
     readonly property bool isVideo: currentKind === "video"
+    readonly property bool isSvg: currentKind === "image" && currentPath.toLowerCase().endsWith(".svg")
+    readonly property bool svgTooLarge: isSvg && currentSize > 8 * 1024 * 1024
     readonly property bool isAnimated: currentKind === "image" && currentPath.toLowerCase().endsWith(".gif")
 
     readonly property var imageExts: [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".avif", ".ico", ".tiff", ".tif"]
@@ -77,7 +80,8 @@ QtObject {
                 list.push({
                     path: it.path,
                     name: it.name || _basename(it.path),
-                    kind: k
+                    kind: k,
+                    size: Number(it.size) || 0
                 });
             }
         }

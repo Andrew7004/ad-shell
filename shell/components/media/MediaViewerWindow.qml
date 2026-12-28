@@ -63,10 +63,13 @@ Item {
             readonly property string currentPath: MediaService.currentPath
             readonly property string currentName: MediaService.currentName
             readonly property bool isVideo: MediaService.isVideo
+            readonly property bool isSvg: MediaService.isSvg
+            readonly property bool svgTooLarge: MediaService.svgTooLarge
             readonly property bool isAnimated: MediaService.isAnimated
             readonly property int totalCount: MediaService.playlist.length
             readonly property int curIdx: MediaService.currentIndex
             readonly property bool hasMultiple: totalCount > 1
+            property bool invertCanvas: false
 
             function resetView() {
                 zoom = 1.0;
@@ -273,11 +276,18 @@ Item {
                             // ================================================
                             // MEDIA VIEWPORT (Image / Animated GIF / Video)
                             // ================================================
-                            Item {
+                            Rectangle {
                                 id: stageArea
                                 width: parent.width
                                 height: parent.height - 44
+                                color: (!win.isVideo && win.invertCanvas)
+                                    ? (Theme.isDark ? Theme.gray100 : Theme.gray800)
+                                    : "transparent"
                                 clip: true
+
+                                Behavior on color {
+                                    ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                }
 
                                 // Static Image viewer
                                 Item {
@@ -287,12 +297,12 @@ Item {
                                     Image {
                                         id: staticImg
                                         anchors.centerIn: parent
-                                        width: Math.min(stageArea.width - 24, stageArea.width - 24)
-                                        height: Math.min(stageArea.height - 24, stageArea.height - 24)
-                                        source: (!win.isVideo && !win.isAnimated && win.currentPath.length > 0)
+                                        width: Math.max(1, stageArea.width - 24)
+                                        height: Math.max(1, stageArea.height - 24)
+                                        source: (!win.isVideo && !win.isAnimated && !win.svgTooLarge && win.currentPath.length > 0)
                                             ? win.pathToFileUrl(win.currentPath)
                                             : ""
-                                        sourceSize: win.currentPath.toLowerCase().endsWith(".svg")
+                                        sourceSize: win.isSvg
                                             ? Qt.size(1920, 1080)
                                             : Qt.size(3840, 2160)
                                         fillMode: Image.PreserveAspectFit
@@ -314,10 +324,10 @@ Item {
                                     }
 
                                     UiText {
-                                        visible: staticImg.status === Image.Error
+                                        visible: win.svgTooLarge || staticImg.status === Image.Error
                                         anchors.centerIn: parent
                                         role: "body"
-                                        text: Strings.mediaLoadError
+                                        text: win.svgTooLarge ? Strings.mediaSvgTooLarge : Strings.mediaLoadError
                                         color: Theme.textMuted
                                     }
                                 }
@@ -559,6 +569,28 @@ Item {
                                         StateOverlay { hovered: rotM.containsMouse; pressed: rotM.pressed }
                                         Icon { anchors.centerIn: parent; name: "rotate-cw"; size: 13; color: Theme.textPrimary }
                                         MouseArea { id: rotM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.rotateClockwise() }
+                                    }
+
+                                    // Contrast backdrop toggle for dark/light/transparent SVGs and PNGs
+                                    Rectangle {
+                                        width: 26; height: 26; radius: Theme.bentoRowRadius
+                                        color: win.invertCanvas ? Theme.accentSubtle : Theme.surfaceSecondary
+                                        border.width: Theme.borderWidth
+                                        border.color: win.invertCanvas ? Theme.accentBorder : Theme.railModuleBorder
+                                        StateOverlay { hovered: bgM.containsMouse; pressed: bgM.pressed }
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            name: (Theme.isDark !== win.invertCanvas) ? "sun" : "moon"
+                                            size: 13
+                                            color: win.invertCanvas ? Theme.accent : Theme.textPrimary
+                                        }
+                                        MouseArea {
+                                            id: bgM
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.invertCanvas = !win.invertCanvas
+                                        }
                                     }
                                 }
 

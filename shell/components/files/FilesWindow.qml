@@ -1117,7 +1117,8 @@ Item {
                                         required property var modelData
                                         required property int index
                                         readonly property bool selected: FilesService.selectedPaths.indexOf(modelData.path) !== -1
-                                        readonly property bool showThumb: modelData.isImage && modelData.size > 0 && modelData.size <= 20 * 1024 * 1024
+                                        readonly property bool isSvgFile: Boolean(modelData && modelData.path) && String(modelData.path).toLowerCase().endsWith(".svg")
+                                        readonly property bool showThumb: modelData.isImage && modelData.size > 0 && modelData.size <= (isSvgFile ? 2 * 1024 * 1024 : 20 * 1024 * 1024)
 
                                         readonly property bool hasSubPath: Boolean(modelData && modelData.relDir && modelData.relDir.length > 0)
 
@@ -1303,7 +1304,8 @@ Item {
                                         required property var modelData
                                         required property int index
                                         readonly property bool selected: FilesService.selectedPaths.indexOf(modelData.path) !== -1
-                                        readonly property bool showThumb: modelData.isImage && modelData.size > 0 && modelData.size <= 20 * 1024 * 1024
+                                        readonly property bool isSvgFile: Boolean(modelData && modelData.path) && String(modelData.path).toLowerCase().endsWith(".svg")
+                                        readonly property bool showThumb: modelData.isImage && modelData.size > 0 && modelData.size <= (isSvgFile ? 2 * 1024 * 1024 : 20 * 1024 * 1024)
 
                                         width: fileGridView.cellWidth
                                         height: fileGridView.cellHeight
