@@ -380,7 +380,23 @@ PanelWindow {
                         }
                     }
                     if (!same) {
+                        // Snap activeWinPill across open/close + compositor focus handoff (~35ms)
+                        // so it never drags across the clipped right edge or bounces from x = 0
+                        activeWinPill.ready = false;
                         stableWindowIds = next;
+                        activeWinSnapTimer.restart();
+                    }
+                }
+
+                // One-shot settle timer (0% idle CPU) to re-enable focus-slide after window list mutations
+                Timer {
+                    id: activeWinSnapTimer
+                    interval: 60
+                    repeat: false
+                    onTriggered: {
+                        if (activeWinPill.visible) {
+                            activeWinPill.ready = true;
+                        }
                     }
                 }
 
@@ -397,6 +413,14 @@ PanelWindow {
                     x: windowStripHost.focusedWinItem ? windowStripHost.focusedWinItem.x : 0
                     width: windowStripHost.focusedWinItem ? windowStripHost.focusedWinItem.width : 0
                     z: 1
+
+                    onVisibleChanged: {
+                        if (!visible) {
+                            ready = false;
+                        } else if (!ready && !activeWinSnapTimer.running) {
+                            activeWinSnapTimer.restart();
+                        }
+                    }
 
                     Behavior on x {
                         enabled: activeWinPill.ready && Theme.motionEnabled

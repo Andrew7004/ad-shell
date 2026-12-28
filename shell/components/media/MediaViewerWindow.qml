@@ -18,6 +18,12 @@ Item {
         active: mediaRoot.isOpen || mediaRoot.closing
         sourceComponent: mediaWindowComponent
 
+        onActiveChanged: {
+            if (!active) {
+                MediaService.clearPlaylist();
+            }
+        }
+
         onIsOpenChanged: {
             if (isOpen) {
                 mediaRoot.closing = false;

@@ -117,7 +117,12 @@ QtObject {
 
     function close() {
         open = false;
-        playlist = [];
-        currentIndex = -1;
+    }
+
+    function clearPlaylist() {
+        if (!open) {
+            playlist = [];
+            currentIndex = -1;
+        }
     }
 }
