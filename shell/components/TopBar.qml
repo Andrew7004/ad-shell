@@ -2034,7 +2034,8 @@ PanelWindow {
 
                         Row {
                             id: statusRow
-                            anchors.centerIn: parent
+                            x: Math.round((parent.width - width) / 2)
+                            y: Math.round((parent.height - height) / 2)
                             spacing: 8
 
                             // Volume
@@ -2056,6 +2057,7 @@ PanelWindow {
 
                                 UiText {
                                     anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.ceil(implicitWidth)
                                     role: "title"
                                     font.weight: Font.Medium
                                     tabular: true
@@ -2066,16 +2068,14 @@ PanelWindow {
                                 }
                             }
 
-                            // Network icon (crisp 16px, locked baseline) + 8x2 ceramic LED underline bar
-                            Item {
+                            // Network icon (crisp 16px, integer-aligned) + lateral 2x10 ceramic status micro-bar
+                            Row {
                                 visible: NetworkService.available
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 18
-                                height: Theme.barControlHeight
+                                spacing: 5
 
                                 Icon {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    y: 2
+                                    anchors.verticalCenter: parent.verticalCenter
                                     name: barWindow.networkIconName
                                     size: 16
                                     color: statusPill.isHubOpen
@@ -2084,25 +2084,22 @@ PanelWindow {
                                 }
 
                                 Rectangle {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    y: 21
-                                    width: 8
-                                    height: 2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 2
+                                    height: 10
                                     radius: 1
                                     color: barWindow.networkConnected ? statusPill.statusDotColor : Theme.textMuted
                                     opacity: barWindow.networkConnected ? 1.0 : 0.25
                                 }
                             }
 
-                            // Bluetooth icon (crisp 16px, locked baseline) + 8x2 ceramic LED underline bar
-                            Item {
+                            // Bluetooth icon (crisp 16px, integer-aligned) + lateral 2x10 ceramic status micro-bar
+                            Row {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 18
-                                height: Theme.barControlHeight
+                                spacing: 2
 
                                 Icon {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    y: 2
+                                    anchors.verticalCenter: parent.verticalCenter
                                     name: BluetoothService.powered ? "bluetooth" : "bluetooth-off"
                                     size: 16
                                     opacity: BluetoothService.powered ? 1.0 : 0.45
@@ -2112,10 +2109,9 @@ PanelWindow {
                                 }
 
                                 Rectangle {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    y: 21
-                                    width: 8
-                                    height: 2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 2
+                                    height: 10
                                     radius: 1
                                     color: (BluetoothService.powered && BluetoothService.hasConnectedDevice)
                                         ? statusPill.statusDotColor
