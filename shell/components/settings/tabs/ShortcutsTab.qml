@@ -187,6 +187,8 @@ Column {
         return clean.length === 1 ? clean.toUpperCase() : "";
     }
 
+    property int editingAutostartIndex: -1
+
     function toggleAutostartAt(idx, enabled) {
         const next = (SettingsService.autostartList || []).map(function(it, i) {
             return { cmd: it.cmd, enabled: i === idx ? enabled : it.enabled };
@@ -194,7 +196,24 @@ Column {
         SettingsService.updateAutostart(next);
     }
 
+    function editAutostartAt(idx, rawCmd) {
+        const cmd = (rawCmd || "").trim();
+        editingAutostartIndex = -1;
+        if (cmd.length === 0) {
+            return;
+        }
+        const cur = SettingsService.autostartList || [];
+        if (idx < 0 || idx >= cur.length || cur[idx].cmd === cmd) {
+            return;
+        }
+        const next = cur.map(function(it, i) {
+            return { cmd: i === idx ? cmd : it.cmd, enabled: it.enabled };
+        });
+        SettingsService.updateAutostart(next);
+    }
+
     function removeAutostartAt(idx) {
+        editingAutostartIndex = -1;
         const next = (SettingsService.autostartList || []).filter(function(_, i) {
             return i !== idx;
         });
@@ -206,6 +225,7 @@ Column {
         if (cmd.length === 0) {
             return;
         }
+        editingAutostartIndex = -1;
         const next = (SettingsService.autostartList || []).map(function(it) {
             return { cmd: it.cmd, enabled: it.enabled };
         });
@@ -1050,12 +1070,89 @@ Column {
             model: SettingsService.autostartList
 
             delegate: Item {
+                id: autoRow
                 required property var modelData
                 required property int index
+                readonly property bool isEditing: root.editingAutostartIndex === index
                 width: parent.width
                 height: 30
 
+                // Inline command editor
+                Row {
+                    visible: autoRow.isEditing
+                    anchors.fill: parent
+                    spacing: 6
+
+                    TextField {
+                        id: editAutoField
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 56
+                        fieldHeight: 26
+                        fontSize: Theme.fontSizeSm
+                        placeholder: Strings.settingsAutostartPlaceholder
+                        onVisibleChanged: {
+                            if (visible) {
+                                text = autoRow.modelData.cmd || "";
+                                forceActiveFocus();
+                            }
+                        }
+                        onAccepted: root.editAutostartAt(autoRow.index, text)
+                        Keys.onEscapePressed: root.editingAutostartIndex = -1
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22
+                        height: 22
+                        radius: 5
+                        color: saveAutoMouse.containsMouse ? Theme.accentSubtle : Theme.surfaceSecondary
+                        border.width: Theme.borderWidth
+                        border.color: saveAutoMouse.containsMouse ? Theme.accentBorder : Theme.borderHairline
+
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "check"
+                            size: 13
+                            color: editAutoField.text.trim().length > 0 ? Theme.accent : Theme.textMuted
+                        }
+
+                        MouseArea {
+                            id: saveAutoMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            enabled: editAutoField.text.trim().length > 0
+                            onClicked: root.editAutostartAt(autoRow.index, editAutoField.text)
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22
+                        height: 22
+                        radius: 5
+                        color: cancelAutoMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "x"
+                            size: 13
+                            color: cancelAutoMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                        }
+
+                        MouseArea {
+                            id: cancelAutoMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.editingAutostartIndex = -1
+                        }
+                    }
+                }
+
+                // Read-only row with inline edit trigger
                 UiText {
+                    visible: !autoRow.isEditing
                     anchors.left: parent.left
                     anchors.right: autoCtrls.left
                     anchors.rightMargin: 8
@@ -1065,10 +1162,17 @@ Column {
                     text: modelData.cmd
                     color: modelData.enabled ? Theme.textPrimary : Theme.textMuted
                     elide: Text.ElideRight
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onDoubleClicked: root.editingAutostartIndex = autoRow.index
+                    }
                 }
 
                 Row {
                     id: autoCtrls
+                    visible: !autoRow.isEditing
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
@@ -1078,6 +1182,29 @@ Column {
                         checked: Boolean(modelData.enabled)
                         onToggled: function(nextVal) {
                             root.toggleAutostartAt(index, nextVal);
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 22
+                        height: 22
+                        radius: 5
+                        color: editAutoMouse.containsMouse ? Theme.surfaceHover : "transparent"
+
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "pencil"
+                            size: 13
+                            color: editAutoMouse.containsMouse ? Theme.textPrimary : Theme.textMuted
+                        }
+
+                        MouseArea {
+                            id: editAutoMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.editingAutostartIndex = autoRow.index
                         }
                     }
 
