@@ -449,11 +449,18 @@ PanelWindow {
                                 ? windowStripHost.activeMaxWidth
                                 : windowStripHost.inactiveMaxWidth
                             readonly property real textBudget: Math.max(0, maxCap - 36 - (isMinimized ? 16 : 0))
+                            readonly property real naturalTextWidth: textBudget > 16
+                                ? (pillAppLabel.implicitWidth + (hasDistinctTitle ? (14 + pillTitleLabel.implicitWidth) : 0))
+                                : 0
+                            readonly property real renderTextBudget: Math.max(
+                                0,
+                                width - 29 - (isMinimized ? 18 : 0) - ((isHovered && !isCompactIconOnly) ? 24 : 7)
+                            )
 
                             height: Theme.barModuleHeight
                             implicitWidth: isCompactIconOnly
                                 ? windowStripHost.compactIconWidth
-                                : Math.ceil(Math.min(maxCap, winPillRow.implicitWidth + 14))
+                                : Math.ceil(Math.min(maxCap, (textBudget > 16 ? (36 + Math.min(naturalTextWidth, textBudget)) : 30) + (isMinimized ? 18 : 0)))
                             radius: Theme.radiusRailModule
                             // Transparent fill on inactive pills keeps sliding activeWinPill (z: 1) visible across siblings with zero blink
                             color: isMinimized ? Theme.surfaceSecondary : "transparent"
@@ -593,13 +600,13 @@ PanelWindow {
                                     }
                                 }
 
-                                // App name (DemiBold) + distinct window title (elides title first; hidden in Tier 3 icon-only)
+                                // App name (DemiBold) + distinct window title (elides cleanly with '...' left of hover close button)
                                 Row {
                                     id: winTextRow
-                                    visible: !winPill.isCompactIconOnly && winPill.textBudget > 16
+                                    visible: !winPill.isCompactIconOnly && winPill.renderTextBudget > 16
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 4
-                                    width: Math.min(implicitWidth, winPill.textBudget)
+                                    width: Math.min(implicitWidth, winPill.renderTextBudget)
                                     clip: true
 
                                     UiText {
@@ -607,9 +614,9 @@ PanelWindow {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.min(
                                             implicitWidth,
-                                            winPill.hasDistinctTitle && winPill.textBudget > 90
-                                                ? Math.min(104, winPill.textBudget * 0.56)
-                                                : winPill.textBudget
+                                            winPill.hasDistinctTitle && winPill.renderTextBudget > 90
+                                                ? Math.min(104, winPill.renderTextBudget * 0.56)
+                                                : winPill.renderTextBudget
                                         )
                                         role: "title"
                                         font.weight: Font.DemiBold
@@ -625,7 +632,7 @@ PanelWindow {
                                     }
 
                                     UiText {
-                                        visible: winPill.hasDistinctTitle && (winPill.textBudget - pillAppLabel.width) > 28
+                                        visible: winPill.hasDistinctTitle && (winPill.renderTextBudget - pillAppLabel.width) > 28
                                         anchors.verticalCenter: parent.verticalCenter
                                         role: "body"
                                         text: "·"
@@ -633,9 +640,10 @@ PanelWindow {
                                     }
 
                                     UiText {
-                                        visible: winPill.hasDistinctTitle && (winPill.textBudget - pillAppLabel.width) > 28
+                                        id: pillTitleLabel
+                                        visible: winPill.hasDistinctTitle && (winPill.renderTextBudget - pillAppLabel.width) > 28
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.min(implicitWidth, Math.max(0, winPill.textBudget - pillAppLabel.width - 14))
+                                        width: Math.min(implicitWidth, Math.max(0, winPill.renderTextBudget - pillAppLabel.width - 14))
                                         role: "body"
                                         font.weight: Font.Normal
                                         text: winPill.rawTitle

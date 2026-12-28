@@ -35,23 +35,23 @@ left_handed = false
 [appearance]
 border_width = 1
 outer_border_width = 0
-corner_radius = 12
+corner_radius = 14
 
 [appearance.title_bar]
 mode = "negotiated"
 buttons = ["minimize", "maximize", "close"]
-height = 28
-font = "IBM Plex Sans Medium 9.5"
+height = 34
+font = "IBM Plex Sans SemiBold 9.75"
 title_align = "left"
 button_position = "right"
 button_background = true
 button_glyph = "always"
-button_size = 20
-button_glyph_size = 9
-button_glyph_stroke = 1.4
+button_size = 22
+button_glyph_size = 7
+button_glyph_stroke = 1.1
 button_corner_radius = 6
 button_gap = 4
-button_padding = 6
+button_padding = 8
 
 [appearance.shadow]
 enabled = false

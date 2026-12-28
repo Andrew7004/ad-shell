@@ -157,7 +157,9 @@ Rectangle {
                 }
 
                 Icon {
-                    anchors.centerIn: parent
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: 3
                     name: "minus"
                     size: 12
                     color: minBtnMouse.containsMouse ? Theme.textPrimary : Theme.windowControlFg
