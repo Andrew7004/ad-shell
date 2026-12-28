@@ -169,6 +169,7 @@ install_deps_arch() {
         xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
         xdg-user-dirs xdg-utils libnotify udisks2
         grim slurp wl-clipboard glib2 libarchive util-linux
+        mate-polkit
     )
     [[ "$SKIP_GREETD" -eq 0 ]]    && OFFICIAL_PKGS+=(greetd)
     [[ "$WITH_KITTY" -eq 1 ]]     && OFFICIAL_PKGS+=(kitty)
@@ -207,6 +208,7 @@ install_deps_debian() {
         xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
         xdg-user-dirs xdg-utils libnotify-bin udisks2
         grim slurp wl-clipboard libglib2.0-bin libarchive-tools util-linux
+        mate-polkit
     )
     [[ "$SKIP_GREETD" -eq 0 ]]    && APT_PKGS+=(greetd)
     [[ "$WITH_KITTY" -eq 1 ]]     && APT_PKGS+=(kitty)
