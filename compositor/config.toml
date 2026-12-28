@@ -5,6 +5,7 @@
 # General
 # ==============================================================================
 [general]
+show_cheatsheet = false
 autostart = [
     "dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP",
     "qs -c kj-shell"
