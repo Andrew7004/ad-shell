@@ -939,7 +939,7 @@ PanelWindow {
                     Row {
                         id: mediaInnerRow
                         anchors.centerIn: parent
-                        spacing: 4
+                        spacing: 6
 
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
@@ -1156,7 +1156,7 @@ PanelWindow {
                     Row {
                         id: cdInnerRow
                         anchors.centerIn: parent
-                        spacing: 4
+                        spacing: 6
 
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
@@ -1515,26 +1515,10 @@ PanelWindow {
 
                 Rectangle {
                     id: monitorBtn
-                    // Latch natural max width (with integer pixel centering) so fluctuating digits never jitter or vibrate the island
-                    property int latchedContentWidth: 0
-                    readonly property int rawContentWidth: Math.ceil(monitorMetricsRow.implicitWidth)
-                    onRawContentWidthChanged: {
-                        if (monitorBlock.showInline && rawContentWidth > latchedContentWidth) {
-                            latchedContentWidth = rawContentWidth;
-                        }
-                    }
-
-                    Connections {
-                        target: Theme
-                        function onFontSizeCaptionChanged() {
-                            monitorBtn.latchedContentWidth = 0;
-                        }
-                    }
-
                     anchors.centerIn: parent
                     height: Theme.barControlHeight
                     implicitWidth: monitorBlock.showInline
-                        ? (Math.max(rawContentWidth, latchedContentWidth) + 12)
+                        ? (Math.ceil(monitorMetricsRow.implicitWidth) + 12)
                         : 24
                     radius: Theme.radiusRailControl
                     color: "transparent"
@@ -1579,12 +1563,12 @@ PanelWindow {
                         visible: monitorBlock.showInline
                         x: Math.round((parent.width - implicitWidth) / 2)
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 7
+                        spacing: 10
 
                         // CPU
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 3
+                            spacing: 4
 
                             Icon {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1594,6 +1578,7 @@ PanelWindow {
                             }
 
                             UiText {
+                                id: cpuValText
                                 anchors.verticalCenter: parent.verticalCenter
                                 role: "caption"
                                 tabular: true
@@ -1629,7 +1614,7 @@ PanelWindow {
                         // RAM
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 3
+                            spacing: 4
 
                             Icon {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1654,7 +1639,7 @@ PanelWindow {
                         Row {
                             visible: SystemMonitorService.hasData && SystemMonitorService.netIface.length > 0
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
+                            spacing: 3
 
                             UiText {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1665,6 +1650,7 @@ PanelWindow {
                             }
 
                             UiText {
+                                id: netValText
                                 anchors.verticalCenter: parent.verticalCenter
                                 role: "caption"
                                 tabular: true
@@ -1689,7 +1675,7 @@ PanelWindow {
             Rectangle {
                 id: quickAppsBlock
                 height: Theme.barModuleHeight
-                implicitWidth: quickAppsRow.implicitWidth + 12
+                implicitWidth: quickAppsRow.implicitWidth + 8
                 radius: Theme.radiusRailModule
                 color: Theme.railModuleBg
                 border.width: Theme.borderWidth
@@ -1702,7 +1688,7 @@ PanelWindow {
                 Row {
                     id: quickAppsRow
                     anchors.centerIn: parent
-                    spacing: 6
+                    spacing: 4
 
                     // Direct Files button (Super+E)
                     Rectangle {
@@ -1893,7 +1879,7 @@ PanelWindow {
                 Row {
                     id: systemBlockRow
                     anchors.centerIn: parent
-                    spacing: 4
+                    spacing: 6
 
                     // Conditional SystemTray (0px + hidden divider when empty)
                     Row {
@@ -2020,7 +2006,7 @@ PanelWindow {
                         readonly property color statusDotColor: Theme.success
 
                         height: Theme.barControlHeight
-                        implicitWidth: statusRow.implicitWidth + 12
+                        implicitWidth: statusRow.implicitWidth + 14
                         radius: Theme.radiusRailControl
                         color: isHubOpen ? Theme.barActiveBg : "transparent"
                         border.width: isHubOpen ? Theme.borderWidth : 0
@@ -2036,7 +2022,7 @@ PanelWindow {
                             id: statusRow
                             x: Math.round((parent.width - width) / 2)
                             y: Math.round((parent.height - height) / 2)
-                            spacing: 8
+                            spacing: 10
 
                             // Volume
                             Row {
