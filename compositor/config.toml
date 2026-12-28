@@ -12,6 +12,10 @@ autostart = [
     "\"${XDG_CONFIG_HOME:-$HOME/.config}/kj-shell/scripts/kj-polkit-agent\""
 ]
 
+# Session environment (Qt apps and Quickshell follow the qt6ct palette and icon theme)
+[environment]
+QT_QPA_PLATFORMTHEME = "qt6ct"
+
 # ==============================================================================
 # Outputs (auto-detected by Umbriel; configure via Settings -> Display)
 # ==============================================================================
