@@ -1659,6 +1659,35 @@ PanelWindow {
                                 color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
                             }
                         }
+
+                        // Laptop battery indicator (hidden with 0px cost on desktops)
+                        Row {
+                            visible: SystemMonitorService.hasData && SystemMonitorService.batteryPresent
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: SystemMonitorService.batteryIconName
+                                size: 13
+                                color: SystemMonitorService.batteryCharging
+                                    ? Theme.success
+                                    : (SystemMonitorService.batteryCritical
+                                        ? Theme.danger
+                                        : (SystemMonitorService.batteryLow ? Theme.warning : Theme.accent))
+                            }
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                tabular: true
+                                font.weight: Font.Medium
+                                text: SystemMonitorService.batteryPercent + "%"
+                                color: SystemMonitorService.batteryCritical
+                                    ? Theme.danger
+                                    : (monitorBlock.isOpen ? Theme.accent : Theme.textPrimary)
+                            }
+                        }
                     }
 
                     MouseArea {

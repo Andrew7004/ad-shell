@@ -15,6 +15,7 @@ import select
 import signal
 import sys
 import time
+from pathlib import Path
 
 
 CPU_HWMON_NAMES = ("k10temp", "coretemp", "zenpower", "cpu_thermal", "x86_pkg_temp", "acpitz")
@@ -184,6 +185,126 @@ def read_proc_snapshot() -> dict[int, tuple[str, int, int]]:
     return snap
 
 
+def _read_sysfs_str(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="ignore").strip()
+    except OSError:
+        return ""
+
+
+def _read_sysfs_int(path: Path) -> int | None:
+    raw = _read_sysfs_str(path)
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def discover_battery_paths(power_supply_root: str = "/sys/class/power_supply") -> list[Path]:
+    """Discover system laptop batteries strictly (ignores wireless mouse/keyboard/headset HID batteries)."""
+    root = Path(power_supply_root)
+    if not root.is_dir():
+        return []
+    bats: list[Path] = []
+    try:
+        for entry in sorted(root.iterdir(), key=lambda p: p.name):
+            if not entry.is_dir():
+                continue
+            if _read_sysfs_str(entry / "type").lower() != "battery":
+                continue
+            scope = _read_sysfs_str(entry / "scope").lower()
+            if scope == "device":
+                continue
+            present_val = _read_sysfs_str(entry / "present")
+            if present_val == "0":
+                continue
+            bats.append(entry)
+    except OSError:
+        pass
+    return bats
+
+
+def read_battery(bat_paths: list[Path]) -> dict:
+    """Read aggregated laptop battery telemetry (0 syscalls on desktops when bat_paths is empty)."""
+    if not bat_paths:
+        return {"present": False}
+
+    total_energy_now = 0.0
+    total_energy_full = 0.0
+    total_power_w = 0.0
+    fallback_caps: list[int] = []
+    statuses: list[str] = []
+
+    for bp in bat_paths:
+        if _read_sysfs_str(bp / "present") == "0":
+            continue
+        st = _read_sysfs_str(bp / "status").lower()
+        if st:
+            statuses.append(st)
+
+        cap = _read_sysfs_int(bp / "capacity")
+        if cap is not None:
+            fallback_caps.append(max(0, min(100, cap)))
+
+        e_now = _read_sysfs_int(bp / "energy_now")
+        e_full = _read_sysfs_int(bp / "energy_full")
+        p_now = _read_sysfs_int(bp / "power_now")
+
+        if e_now is not None and e_full is not None and e_full > 0:
+            total_energy_now += max(0, e_now) / 1_000_000.0
+            total_energy_full += e_full / 1_000_000.0
+            if p_now is not None and p_now > 0:
+                total_power_w += abs(p_now) / 1_000_000.0
+        else:
+            c_now = _read_sysfs_int(bp / "charge_now")
+            c_full = _read_sysfs_int(bp / "charge_full")
+            i_now = _read_sysfs_int(bp / "current_now")
+            v_now = _read_sysfs_int(bp / "voltage_now") or _read_sysfs_int(bp / "voltage_min_design")
+            if c_now is not None and c_full is not None and c_full > 0 and v_now is not None and v_now > 0:
+                volts = v_now / 1_000_000.0
+                total_energy_now += (max(0, c_now) / 1_000_000.0) * volts
+                total_energy_full += (c_full / 1_000_000.0) * volts
+                if i_now is not None and i_now != 0:
+                    total_power_w += (abs(i_now) / 1_000_000.0) * volts
+
+    if total_energy_full > 0.0:
+        pct = max(0, min(100, int(round((total_energy_now * 100.0) / total_energy_full))))
+    elif fallback_caps:
+        pct = max(0, min(100, int(round(sum(fallback_caps) / len(fallback_caps)))))
+    else:
+        return {"present": False}
+
+    if any(s == "charging" for s in statuses):
+        norm_status = "charging"
+    elif any(s == "discharging" for s in statuses):
+        norm_status = "discharging"
+    elif any(s == "full" for s in statuses) or pct >= 100:
+        norm_status = "full"
+    elif any(s == "not charging" for s in statuses):
+        norm_status = "plugged"
+    else:
+        norm_status = "unknown"
+
+    minutes_left = -1
+    if total_power_w >= 0.5 and total_energy_full > 0.0:
+        if norm_status == "discharging" and total_energy_now > 0.0:
+            hrs = total_energy_now / total_power_w
+            minutes_left = max(1, min(2880, int(round(hrs * 60.0))))
+        elif norm_status == "charging" and total_energy_full > total_energy_now:
+            hrs = (total_energy_full - total_energy_now) / total_power_w
+            minutes_left = max(1, min(2880, int(round(hrs * 60.0))))
+
+    return {
+        "present": True,
+        "percent": pct,
+        "status": norm_status,
+        "watts": round(total_power_w, 1) if total_power_w >= 0.1 else 0.0,
+        "minutesLeft": minutes_left,
+    }
+
+
 def main() -> int:
     stop_flag = False
 
@@ -202,6 +323,7 @@ def main() -> int:
         pass
 
     cpu_temp_path, gpu_temp_path = discover_thermal_paths()
+    bat_paths = discover_battery_paths()
     threads = os.cpu_count() or 1
     mode = "compact"  # "compact" (2.5s, bar-only) | "detail" (1.5s, + top 3 procs)
     stdin_buf = b""
@@ -227,6 +349,7 @@ def main() -> int:
         ram_used, ram_total, ram_pct = read_memory()
         cpu_temp = read_temp_c(cpu_temp_path)
         gpu_temp = read_temp_c(gpu_temp_path)
+        battery = read_battery(bat_paths)
 
         cur_net = read_net_totals()
         best_iface = ""
@@ -295,6 +418,7 @@ def main() -> int:
                 "netIface": best_iface,
                 "netDownBps": int(round(best_rx)),
                 "netUpBps": int(round(best_tx)),
+                "battery": battery,
                 "topProcs": top_procs,
             })
         except BrokenPipeError:

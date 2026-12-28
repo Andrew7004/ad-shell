@@ -443,6 +443,7 @@ Loader {
 
                                             Icon {
                                                 anchors.verticalCenter: parent.verticalCenter
+                                                anchors.verticalCenterOffset: -1
                                                 name: "thermometer"
                                                 size: 12
                                                 color: popWin.peakTemp >= 75 ? popWin.peakTempColor : Theme.accent
@@ -461,6 +462,7 @@ Loader {
                                             visible: popWin.peakTemp >= 0
                                             anchors.right: parent.right
                                             anchors.verticalCenter: parent.verticalCenter
+                                            anchors.verticalCenterOffset: -1
                                             width: 14
                                             height: 14
 
@@ -550,6 +552,7 @@ Loader {
 
                                             Icon {
                                                 anchors.verticalCenter: parent.verticalCenter
+                                                anchors.verticalCenterOffset: -1
                                                 name: "thermometer"
                                                 size: 11
                                                 color: Theme.textMuted
@@ -720,6 +723,107 @@ Loader {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    // Card 2b: Laptop Battery telemetry (automatically hidden on desktops)
+                    BentoCard {
+                        id: batteryCard
+                        visible: SystemMonitorService.batteryPresent
+                        pad: 9
+                        spacing: 6
+
+                        readonly property color batAccent: SystemMonitorService.batteryCharging
+                            ? Theme.success
+                            : (SystemMonitorService.batteryCritical
+                                ? Theme.danger
+                                : (SystemMonitorService.batteryLow ? Theme.warning : Theme.accent))
+                        readonly property string batStatusLabel: {
+                            if (SystemMonitorService.batteryStatus === "charging") return Strings.monitorBatteryCharging;
+                            if (SystemMonitorService.batteryStatus === "discharging") return Strings.monitorBatteryDischarging;
+                            if (SystemMonitorService.batteryStatus === "full") return Strings.monitorBatteryFull;
+                            if (SystemMonitorService.batteryStatus === "plugged") return Strings.monitorBatteryPlugged;
+                            return "";
+                        }
+                        readonly property string batTimeStr: SystemMonitorService.formatBatteryTime(SystemMonitorService.batteryMinutesLeft)
+
+                        Item {
+                            width: parent.width
+                            height: 14
+
+                            Row {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 5
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: SystemMonitorService.batteryIconName
+                                    size: 13
+                                    color: batteryCard.batAccent
+                                }
+
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "micro"
+                                    font.weight: Font.DemiBold
+                                    text: Strings.monitorBattery.toUpperCase()
+                                    color: Theme.textMuted
+                                }
+                            }
+
+                            UiText {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "micro"
+                                tabular: true
+                                text: {
+                                    const st = batteryCard.batStatusLabel;
+                                    const tm = batteryCard.batTimeStr;
+                                    if (st.length > 0 && tm.length > 0) return st + " · " + tm;
+                                    return st;
+                                }
+                                color: Theme.textSecondary
+                            }
+                        }
+
+                        Item {
+                            width: parent.width
+                            height: 22
+
+                            UiText {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "title"
+                                tabular: true
+                                font.weight: Font.DemiBold
+                                text: SystemMonitorService.batteryPercent + "%"
+                                color: SystemMonitorService.batteryCritical ? Theme.danger : Theme.textPrimary
+                            }
+
+                            UiText {
+                                visible: SystemMonitorService.batteryWatts > 0.1
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "micro"
+                                tabular: true
+                                text: SystemMonitorService.batteryWatts.toFixed(1) + " W"
+                                color: Theme.textMuted
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 4
+                            radius: 2
+                            color: Theme.surfaceTrack
+
+                            Rectangle {
+                                width: Math.round(parent.width * Math.max(0, Math.min(1, SystemMonitorService.batteryPercent / 100.0)))
+                                height: parent.height
+                                radius: 2
+                                color: batteryCard.batAccent
                             }
                         }
                     }

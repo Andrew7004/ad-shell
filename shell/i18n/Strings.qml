@@ -524,6 +524,11 @@ QtObject {
     readonly property string monitorUpload: tr("Upload", "Subida")
     readonly property string monitorTopProcesses: tr("Active processes", "Procesos activos")
     readonly property string monitorThreads: tr("threads", "hilos")
+    readonly property string monitorBattery: tr("Battery", "Batería")
+    readonly property string monitorBatteryCharging: tr("Charging", "Cargando")
+    readonly property string monitorBatteryDischarging: tr("On battery", "En batería")
+    readonly property string monitorBatteryFull: tr("Full", "Completa")
+    readonly property string monitorBatteryPlugged: tr("Plugged in", "Conectada")
 
     function formatShortDate(date) {
         if (!date || isNaN(date.getTime())) {

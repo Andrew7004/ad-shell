@@ -19,7 +19,22 @@ QtObject {
     property string netIface: ""
     property int netDownBps: 0
     property int netUpBps: 0
+    property bool batteryPresent: false
+    property int batteryPercent: 0
+    property string batteryStatus: "unknown"
+    property real batteryWatts: 0.0
+    property int batteryMinutesLeft: -1
     property var topProcs: []
+
+    readonly property bool batteryCharging: batteryStatus === "charging"
+    readonly property bool batteryLow: batteryPresent && !batteryCharging && batteryPercent <= 20
+    readonly property bool batteryCritical: batteryPresent && !batteryCharging && batteryPercent <= 10
+    readonly property string batteryIconName: {
+        if (batteryCharging) return "battery-charging";
+        if (batteryPercent <= 20) return "battery-low";
+        if (batteryPercent <= 65) return "battery-medium";
+        return "battery-full";
+    }
 
     // Rolling sparkline history (last 18 samples)
     property var cpuHistory: []
@@ -44,12 +59,35 @@ QtObject {
 
     onIsPopoverOpenChanged: _syncMode()
 
+    property int _restartAttempts: 0
+
+    property Timer restartTimer: Timer {
+        id: restartTimer
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            if (root.shouldRun && !monitorProc.running) {
+                monitorProc.running = true;
+            }
+        }
+    }
+
     property Process monitorProc: Process {
         command: [root.toolPath]
         running: root.shouldRun
         stdinEnabled: true
 
-        onStarted: root._syncMode()
+        onStarted: {
+            root._restartAttempts = 0;
+            root._syncMode();
+        }
+
+        onExited: function(exitCode) {
+            if (root.shouldRun && exitCode !== 0 && root._restartAttempts < 3) {
+                root._restartAttempts += 1;
+                restartTimer.restart();
+            }
+        }
 
         stdout: SplitParser {
             onRead: function(line) {
@@ -70,6 +108,19 @@ QtObject {
                     root.netIface = String(d.netIface || "");
                     root.netDownBps = Math.max(0, Number(d.netDownBps) || 0);
                     root.netUpBps = Math.max(0, Number(d.netUpBps) || 0);
+                    if (d.battery && typeof d.battery === "object" && d.battery.present) {
+                        root.batteryPresent = true;
+                        root.batteryPercent = Math.max(0, Math.min(100, Number(d.battery.percent) || 0));
+                        root.batteryStatus = String(d.battery.status || "unknown");
+                        root.batteryWatts = Math.max(0, Number(d.battery.watts) || 0);
+                        root.batteryMinutesLeft = (typeof d.battery.minutesLeft === "number") ? d.battery.minutesLeft : -1;
+                    } else {
+                        root.batteryPresent = false;
+                        root.batteryPercent = 0;
+                        root.batteryStatus = "unknown";
+                        root.batteryWatts = 0.0;
+                        root.batteryMinutesLeft = -1;
+                    }
                     if (Array.isArray(d.topProcs) && d.topProcs.length > 0) {
                         root.topProcs = d.topProcs;
                     }
@@ -113,5 +164,18 @@ QtObject {
             return (v / 1024.0).toFixed(1) + " GiB";
         }
         return Math.round(v) + " MiB";
+    }
+
+    function formatBatteryTime(mins) {
+        const m = Math.floor(Number(mins) || 0);
+        if (m <= 0) {
+            return "";
+        }
+        const h = Math.floor(m / 60);
+        const rem = m % 60;
+        if (h > 0) {
+            return h + "h " + (rem < 10 ? ("0" + rem) : String(rem)) + "m";
+        }
+        return rem + "m";
     }
 }
