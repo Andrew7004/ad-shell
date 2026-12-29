@@ -415,14 +415,14 @@ QtObject {
     readonly property color borderStrong: isDark ? "#3A3A3A" : "#C4C4C4"
 
     // Semantic text tokens
-    readonly property color textPrimary: isDark ? "#F2F2F2" : "#161616"
+    // Light mode: soft gray-black instead of near-black, so text does not stand out too much
+    readonly property color textPrimary: isDark ? "#F2F2F2" : "#3D3D3D"
     readonly property color textSecondary: isDark ? "#A0A0A0" : "#595959"
     readonly property color textMuted: isDark ? "#6E6E6E" : "#858585"
-    readonly property color textOnActive: isDark ? "#F2F2F2" : "#161616"
+    readonly property color textOnActive: isDark ? "#F2F2F2" : "#3D3D3D"
     readonly property color textOnActiveMuted: isDark ? "#A0A0A0" : "#595959"
-    // Top bar text in light mode: soft gray-black instead of near-black, so it does not stand out
-    readonly property color barTextPrimary: isDark ? textPrimary : "#3D3D3D"
-    readonly property color barTextOnActive: isDark ? textOnActive : "#3D3D3D"
+    readonly property color barTextPrimary: textPrimary
+    readonly property color barTextOnActive: textOnActive
 
     // Controlled semantic signage roles (error / warning)
     readonly property color danger: isDark ? "#F06565" : "#C92A2A"
