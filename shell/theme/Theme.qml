@@ -351,9 +351,10 @@ QtObject {
     readonly property color windowControlFg: textSecondary
     // TopBar rail. With a custom wallpaper the rail and its modules take a faint shade of the
     // wallpaper's tone. Frosted (default): translucent over the compositor blur (kj-bar layer rule),
-    // like a frosted-glass taskbar; otherwise near-opaque.
+    // like a frosted-glass taskbar; otherwise near-opaque. Dark mode keeps more opacity: a dark tint
+    // over a light wallpaper otherwise washes out to a pale grey.
     property bool barFrosted: true
-    readonly property real _barRailAlpha: barFrosted ? (isDark ? 0.42 : 0.4) : 0.96
+    readonly property real _barRailAlpha: barFrosted ? (isDark ? 0.74 : 0.4) : 0.96
     readonly property color barRailBg: _useBarTint
         ? _tone(0.28, 0.085, 0.38, 0.905, _barRailAlpha)
         : (isDark
@@ -376,7 +377,7 @@ QtObject {
     readonly property color toneBarSurfaceActive: _useBarTint ? toneInsetBg : surfaceActive
     readonly property color toneBarSecondary: _useBarTint ? toneInsetBg : surfaceSecondary
     readonly property color barModuleBg: barFrosted
-        ? Qt.rgba(railModuleBg.r, railModuleBg.g, railModuleBg.b, isDark ? 0.32 : 0.38)
+        ? Qt.rgba(railModuleBg.r, railModuleBg.g, railModuleBg.b, isDark ? 0.62 : 0.38)
         : railModuleBg
 
     // Level 2 — Elevated Bento cards & modules (tonal separation, no heavy nested borders)
