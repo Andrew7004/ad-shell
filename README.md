@@ -1,15 +1,98 @@
-# kj-shell
+<div align="center">
+
+# ad-shell
+
+**A personal fork of [kj-shell](https://github.com/sebitaandrut/kj-shell): a minimalist Wayland desktop built with Umbriel and Quickshell, tuned for daily use on Ubuntu.**
+
+<img src="docs/screenshots/hero.jpg" alt="ad-shell desktop with the app launcher open over a soft coral wallpaper" width="100%">
+
+<sub>Frosted top bar, wallpaper-toned launcher and Inter as the interface font. Light mode.</sub>
+
+</div>
+
+---
 
 > **AI Disclaimer:** This project was created and refined with the assistance of AI tools. Review the scripts and configuration files before running them on your system.
 
-Minimalist **Ceramic Coral** Wayland desktop shell built with **Umbriel** and **Quickshell** (Qt6/QML), backed by stdlib-only Python helpers (`scripts/kj-*`). Engineered for **0.00% idle CPU**, lazy memory mounting, and strict session security across **Arch Linux** and **Ubuntu / Debian**.
+kj-shell is a **Ceramic Coral** desktop shell: a three-island top bar, launcher, file manager, control center and settings written in Qt6/QML, with stdlib-only Python helpers (`scripts/kj-*`), engineered for **0.00% idle CPU** on **Arch Linux** and **Ubuntu / Debian**.
 
-## Highlights
-- **TopBar & Window Management:** 3-island bar with quick window hover-close, Tray menus, and smooth Ceramic Coral transitions.
-- **System Monitor & Media:** Live CPU/Temp/RAM/Net capsule with sparkline popover, plus MPRIS Now Playing pill and LockScreen controls.
-- **File Manager & Built-in Gallery:** Live folder sync, recursive search (`Ctrl+F`), USB & read-only `.iso` mounting, archive extraction, and native image/video viewer.
-- **Power & Personalization:** Idle display off, auto-lock, and suspend; scheduled Light/Dark theme; animation speed slider, typography controls, and per-app audio mixer.
-- **Lightweight & Hardened:** 0.00% idle CPU, lazy-mounted windows/popovers, fail-closed PAM lock screen, and strict session/filesystem hardening.
+**ad-shell** keeps all of that and adds a frosted-glass look that follows your wallpaper, a much more capable Files app, window grouping in the bar, phone integration and many fixes found in everyday use. Inside the system it is still called `kj-shell` (same commands, folders and session name), so everything in the original documentation still applies.
+
+## What's new in this fork
+
+### Frosted glass that follows your wallpaper
+
+The bar, menus, launcher, Files and Settings are translucent with a blurred backdrop, like the Windows taskbar. The accent color and the tint of every surface are taken from the wallpaper's dominant hue, and text uses a soft gray-black instead of pure black. **Inter** is the default interface font and is installed by `install.sh`.
+
+<p align="center">
+  <img src="docs/screenshots/bar-light.png" alt="Top bar in light mode" width="100%"><br>
+  <img src="docs/screenshots/bar-dark.png" alt="Top bar in dark mode" width="100%">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/dark.jpg" alt="Files window in dark mode"></td>
+    <td width="50%"><img src="docs/screenshots/settings.jpg" alt="Settings, Typography tab"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Dark mode keeps the bar readable over light wallpapers</sub></td>
+    <td align="center"><sub>Settings: fonts and sizes, shared with GTK and Qt apps</sub></td>
+  </tr>
+</table>
+
+### A Files app for every day
+
+<img src="docs/screenshots/files.jpg" alt="Files window showing image thumbnails in grid view" width="100%">
+
+- **Several windows at once:** `Super+E`, the bar button, the launcher or `Ctrl+N` open a new window when Files is already open. Copy and paste work across windows.
+- **Newest first:** every folder opens sorted by date, most recent on top. Change the order in a folder (name, date, size, type) and it is remembered for that folder.
+- **Right-click menu** opens right at the pointer, with "New folder" and "Open in new window".
+- **Network places, bookmarks, archives and "show in folder"** from other apps, and Files is the default folder handler and file chooser.
+
+### Windows grouped by app
+
+<img align="right" src="docs/screenshots/window-groups.png" alt="Three Files windows grouped in one bar pill, with the list dropped down" width="300">
+
+Several windows of the same app share one pill in the bar, with a count badge. Hover it and the list of windows drops down like a blind; click a row to focus that window, or click the pill to cycle through them. It works for every app.
+
+<br clear="right">
+
+### Screen capture per monitor
+
+<img align="right" src="docs/screenshots/capture.png" alt="Capture popover with the monitor picker" width="300">
+
+Choose which screen a capture takes (the laptop panel, an external monitor or all of them), and area or window selection lands on the right output on multi-monitor setups.
+
+<br clear="right">
+
+### Files from your phone
+
+<img src="docs/screenshots/phone.png" alt="Notification: file received from the phone through KDE Connect" width="340">
+
+Files sent with **KDE Connect** land in `~/Descargas/Celular` (or `~/Downloads/Phone`), and a notification opens them in Files with one click.
+
+### And more
+
+- Pick any picture as wallpaper from Settings or the Files right-click menu.
+- Microphone controls in Sound settings, and a bar indicator while it is in use.
+- Power profile selector on the battery card.
+- Cursor color that follows the theme, kept in sync with GTK and Umbriel.
+- Tray icons: left click opens the item's menu, middle click activates it.
+- A polkit agent whose password dialog stays in front.
+- Fixes: Wi-Fi connect, snap app icons, notifications that never expired, bar menus opening under the right button, smoother menu animations.
+
+The full list is in the [commit history](https://github.com/Andrew7004/ad-shell/commits/main).
+
+## Get it
+
+```bash
+git clone https://github.com/Andrew7004/ad-shell.git
+cd ad-shell
+./install.sh --dry-run   # see what will be installed, nothing is changed
+./install.sh
+```
+
+Then choose **kj-shell (Umbriel)** on the login screen. The options below are the same as in the original project.
 
 ## Requirements
 - **Arch Linux:** `pacman` and `sudo` (official repositories; optional `paru`/`yay` for AUR `gpu-screen-recorder`).
