@@ -139,15 +139,21 @@ Item {
                 }
             }
 
-            function openContextMenu(itemData, sceneX, sceneY) {
+            // x/y are in the coordinates of the menu's own parent (the window body, below the title bar)
+            function openContextMenu(itemData, x, y) {
+                // Empty space in the trash has nothing to offer
+                if (!itemData && FilesService.isTrash) {
+                    closeContextMenu();
+                    return;
+                }
                 ctxItem = itemData;
                 if (itemData && itemData.path && !FilesService.isSelected(itemData.path)) {
                     FilesService.selectSingle(itemData.path);
                 }
+                const host = ctxMenu.parent;
                 const menuW = 196;
-                const menuH = (itemData && itemData.isArchive ? 292 : 244) + (itemData && itemData.isImage ? 28 : 0);
-                ctxX = Math.max(8, Math.min(shellCard.width - menuW - 8, sceneX));
-                ctxY = Math.max(8, Math.min(shellCard.height - menuH - 8, sceneY));
+                ctxX = Math.max(8, Math.min(host.width - menuW - 8, x));
+                ctxY = y;  // vertical placement is resolved by ctxMenu.y with the real menu height
                 ctxOpen = true;
             }
 
@@ -1636,7 +1642,7 @@ Item {
                                         const hitItem = (idx >= 0 && idx < FilesService.filteredItems.length)
                                             ? FilesService.filteredItems[idx]
                                             : null;
-                                        const pt = mapToItem(shellCard, mouse.x, mouse.y);
+                                        const pt = mapToItem(ctxMenu.parent, mouse.x, mouse.y);
                                         win.openContextMenu(hitItem, pt.x, pt.y);
                                     }
 
@@ -1857,7 +1863,7 @@ Item {
                         width: win.sortMenuWidth
                         height: sortCol.implicitHeight + 10
                         radius: Theme.bentoCardRadius
-                        color: Theme.toneCardBg
+                        color: Theme.toneMenuBg
                         border.width: Theme.borderWidth
                         border.color: Theme.borderFrosted
                         z: 45
@@ -1932,11 +1938,16 @@ Item {
                         id: ctxMenu
                         visible: win.ctxOpen
                         x: win.ctxX
-                        y: win.ctxY
+                        // Below the pointer when it fits, otherwise above it (bottom edge at the pointer)
+                        y: {
+                            const room = parent.height - 8;
+                            const top = (win.ctxY + height <= room) ? win.ctxY : win.ctxY - height;
+                            return Math.max(8, Math.min(room - height, top));
+                        }
                         width: 196
                         height: ctxCol.implicitHeight + 10
                         radius: Theme.bentoCardRadius
-                        color: Theme.toneCardBg
+                        color: Theme.toneMenuBg
                         border.width: Theme.borderWidth
                         border.color: Theme.borderFrosted
                         z: 45
@@ -1948,6 +1959,19 @@ Item {
                             anchors.top: parent.top
                             anchors.margins: 5
                             spacing: 2
+
+                            // New folder (right-click on empty space)
+                            Rectangle {
+                                visible: !win.ctxItem && !FilesService.isTrash
+                                width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
+                                StateOverlay { hovered: cmNewDir.containsMouse; pressed: cmNewDir.pressed }
+                                Row {
+                                    anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "folder-plus"; size: 14; color: Theme.textSecondary }
+                                    UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesNewFolderTitle; color: Theme.textPrimary }
+                                }
+                                MouseArea { id: cmNewDir; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.openMkdirDialog() }
+                            }
 
                             // Open
                             Rectangle {
@@ -2175,7 +2199,7 @@ Item {
                             width: 360
                             height: modalCol.implicitHeight + 24
                             radius: Theme.bentoCardRadius
-                            color: Theme.toneCardBg
+                            color: Theme.toneMenuBg
                             border.width: Theme.borderWidth
                             border.color: Theme.borderFrosted
 
@@ -2268,7 +2292,7 @@ Item {
                             width: 360
                             height: pwCol.implicitHeight + 24
                             radius: Theme.bentoCardRadius
-                            color: Theme.toneCardBg
+                            color: Theme.toneMenuBg
                             border.width: Theme.borderWidth
                             border.color: Theme.borderFrosted
 
@@ -2336,7 +2360,7 @@ Item {
                             width: 380
                             height: exCol.implicitHeight + 24
                             radius: Theme.bentoCardRadius
-                            color: Theme.toneCardBg
+                            color: Theme.toneMenuBg
                             border.width: Theme.borderWidth
                             border.color: Theme.warningBorder
 

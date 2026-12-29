@@ -362,6 +362,9 @@ QtObject {
     // Same faint tone for the Files window: bezel and cards
     readonly property color toneWindowBg: windowBezelBg
     readonly property color toneCardBg: railModuleBg
+    // Menus and dialogs floating inside a window: nothing is blurred behind them there,
+    // so they stay (nearly) opaque even with the frosted effect on
+    readonly property color toneMenuBg: Qt.rgba(railModuleBg.r, railModuleBg.g, railModuleBg.b, 0.98)
     // Translucent panels (app launcher) on the same tone
     readonly property color toneFrostedBg: surfaceFrosted
     // Inset controls on toned surfaces (path bar, search, title pill, active row): same hue, darker
