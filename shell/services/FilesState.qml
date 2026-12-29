@@ -153,8 +153,9 @@ QtObject {
     property string _searchForQuery: ""
     readonly property bool isSearchActive: (root.filterQuery || "").trim().length > 0
     property bool showHidden: false
-    property string sortBy: "name" // "name" | "size" | "mtime" | "type"
-    property bool sortDesc: false
+    // Default: newest first. Each folder remembers its own order (FilesService.folderSorts)
+    property string sortBy: "mtime" // "name" | "size" | "mtime" | "type"
+    property bool sortDesc: true
     // Zoom levels: 0 = List, 1 = Grid S, 2 = Grid M, 3 = Grid L, 4 = Grid XL
     property int zoomLevel: 0
     readonly property string viewMode: zoomLevel === 0 ? "list" : "grid"
@@ -919,6 +920,12 @@ QtObject {
         if (listProc.running) {
             listProc.running = false;
         }
+        // Opening a folder brings back the order chosen there last time (or the default)
+        if (!silent) {
+            const pref = FilesService.sortFor(targetDir);
+            root.sortBy = pref.sortBy;
+            root.sortDesc = pref.sortDesc;
+        }
         const args = [root.toolPath, "list", "--sort", root.sortBy];
         if (root.showHidden) {
             args.push("--hidden");
@@ -1005,8 +1012,10 @@ QtObject {
             root.sortDesc = !root.sortDesc;
         } else {
             root.sortBy = key;
-            root.sortDesc = false;
+            // Dates start newest first; names, sizes and types start A-Z / small first
+            root.sortDesc = key === "mtime";
         }
+        FilesService.rememberSort(root.currentPath, root.sortBy, root.sortDesc);
         refresh();
     }
 
