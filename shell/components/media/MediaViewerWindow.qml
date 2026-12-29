@@ -124,12 +124,18 @@ Item {
                 } else {
                     animOpacity = 0.0;
                     animY = -6;
-                    enterAnim.restart();
+                    enterGate.arm();
                 }
                 keyHandler.forceActiveFocus();
             }
 
+            EnterGate {
+                id: enterGate
+                onReady: enterAnim.restart()
+            }
+
             function playExit() {
+                enterGate.stop();
                 enterAnim.stop();
                 if (videoLoader.item && videoLoader.item.stopPlayback) {
                     videoLoader.item.stopPlayback();

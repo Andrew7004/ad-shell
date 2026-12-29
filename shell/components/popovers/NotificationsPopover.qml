@@ -42,11 +42,17 @@ Loader {
                 exitAnim.stop();
                 popCol.opacity = Theme.motionEnabled ? 0.0 : 1.0;
                 popShell.contentAnimY = Theme.motionEnabled ? -4 : 0;
-                enterAnim.restart();
+                enterGate.arm();
                 keyTrap.forceActiveFocus();
             }
 
+            EnterGate {
+                id: enterGate
+                onReady: enterAnim.restart()
+            }
+
             function playExit() {
+                enterGate.stop();
                 enterAnim.stop();
                 exitAnim.restart();
             }

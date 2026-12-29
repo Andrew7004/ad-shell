@@ -32,9 +32,15 @@ Loader {
         PanelWindow {
             function playEnter() {
                 exitAnim.stop();
-                enterAnim.restart();
+                enterGate.arm();
+            }
+
+            EnterGate {
+                id: enterGate
+                onReady: enterAnim.restart()
             }
             function playExit() {
+                enterGate.stop();
                 enterAnim.stop();
                 exitAnim.restart();
             }

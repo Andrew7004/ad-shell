@@ -49,11 +49,17 @@ Loader {
                 exitAnim.stop();
                 bentoCol.opacity = Theme.motionEnabled ? 0.0 : 1.0;
                 popoverCard.contentAnimY = Theme.motionEnabled ? -4 : 0;
-                enterAnim.restart();
+                enterGate.arm();
                 keyHandler.forceActiveFocus();
             }
 
+            EnterGate {
+                id: enterGate
+                onReady: enterAnim.restart()
+            }
+
             function playExit() {
+                enterGate.stop();
                 enterAnim.stop();
                 exitAnim.restart();
             }

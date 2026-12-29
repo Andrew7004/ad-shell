@@ -151,11 +151,17 @@ Item {
 
             function playEnter() {
                 exitAnim.stop();
-                enterAnim.restart();
+                enterGate.arm();
                 keyHandler.forceActiveFocus();
             }
 
+            EnterGate {
+                id: enterGate
+                onReady: enterAnim.restart()
+            }
+
             function playExit() {
+                enterGate.stop();
                 SettingsService.recordingKeybind = false;
                 enterAnim.stop();
                 exitAnim.restart();
