@@ -625,14 +625,58 @@ QtObject {
         }
     }
 
+    // File to highlight once its folder is listed ("show in folder" from other apps)
+    property string pendingRevealPath: ""
+
+    function revealItem(filePath) {
+        const p = String(filePath || "").trim();
+        const cut = p.lastIndexOf("/");
+        if (cut <= 0) {
+            openWindow(p);
+            return;
+        }
+        root.pendingRevealPath = p;
+        openWindow(p.substring(0, cut));
+    }
+
     function openWindow(targetPath) {
         const dest = (targetPath && String(targetPath).trim().length > 0)
             ? String(targetPath).trim()
             : (root.currentPath.length > 0 ? root.currentPath : root.homePath);
+        const wasOpen = root.open;
         root.open = true;
         loadPlaces();
         navigate(dest, false);
+        if (wasOpen) {
+            // Already open (maybe behind other windows): bring it to the front
+            raiseListProc.running = false;
+            raiseListProc.running = true;
+        }
     }
+
+    property Process raiseListProc: Process {
+        command: ["umbriel", "windows", "--json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const list = JSON.parse(this.text || "[]");
+                    for (let i = 0; i < list.length; ++i) {
+                        const w = list[i];
+                        if (w && w.app_id === "org.quickshell" && w.title === Strings.filesTitle
+                                && /^[0-9a-f]+$/.test(String(w.id || ""))) {
+                            root.raiseFocusProc.running = false;
+                            root.raiseFocusProc.command = ["umbriel", "msg", "window-focus", String(w.id)];
+                            root.raiseFocusProc.running = true;
+                            return;
+                        }
+                    }
+                } catch (err) {
+                    // Raising is best effort
+                }
+            }
+        }
+    }
+    property Process raiseFocusProc: Process {}
 
     function closeWindow() {
         // Closing the window while picking cancels the request
@@ -651,6 +695,7 @@ QtObject {
         root.pendingPasswordDest = "";
         root.filterQuery = "";
         root.selectedPaths = [];
+        root.pendingRevealPath = "";
     }
 
     function toggleWindow(targetPath) {
@@ -724,6 +769,17 @@ QtObject {
                             root.selectedPaths = [];
                             root.focusIndex = -1;
                             root.anchorIndex = -1;
+                        }
+                        if (root.pendingRevealPath.length > 0 && !wasSilent) {
+                            for (let k = 0; k < nextItems.length; ++k) {
+                                if (nextItems[k] && nextItems[k].path === root.pendingRevealPath) {
+                                    root.selectedPaths = [root.pendingRevealPath];
+                                    root.focusIndex = k;
+                                    root.anchorIndex = k;
+                                    break;
+                                }
+                            }
+                            root.pendingRevealPath = "";
                         }
                     } else if (d.error && !wasSilent) {
                         root.showFeedback(d.error, "error");

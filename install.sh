@@ -407,6 +407,15 @@ if [[ -f "$REPO_DIR/portal/kjshell.portal" ]]; then
     fi
 fi
 
+# kj-shell Files answers "show in folder" (org.freedesktop.FileManager1) from browsers and
+# other apps; the user service file takes precedence over Nautilus' or Luciole's system one
+if [[ -f "$REPO_DIR/portal/org.freedesktop.FileManager1.service" ]]; then
+    log "Registering kj-shell Files for \"show in folder\"..."
+    fm1_service="${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.freedesktop.FileManager1.service"
+    run_cmd install -Dm644 "$REPO_DIR/portal/org.freedesktop.FileManager1.service" "$fm1_service"
+    run_cmd sed -i "s#@KJ_SCRIPTS@#$XDG_CFG/kj-shell/scripts#" "$fm1_service"
+fi
+
 # Register kj-shell Files as the default folder handler (inode/directory)
 if [[ -f "$REPO_DIR/applications/kj-files.desktop" ]]; then
     log "Registering kj-shell Files as the default file manager..."
@@ -416,6 +425,8 @@ if [[ -f "$REPO_DIR/applications/kj-files.desktop" ]]; then
     run_cmd sed -i "s#@KJ_SCRIPTS@#$XDG_CFG/kj-shell/scripts#" "$files_desktop"
     if command -v xdg-mime >/dev/null 2>&1; then
         run_cmd xdg-mime default kj-files.desktop inode/directory
+        # Archives open in Files, selected and ready to extract
+        run_cmd xdg-mime default kj-files.desktop application/zip application/x-tar application/x-compressed-tar application/x-bzip-compressed-tar application/x-xz-compressed-tar application/x-zstd-compressed-tar application/x-7z-compressed application/vnd.rar application/x-rar application/x-rar-compressed application/gzip
     fi
 fi
 

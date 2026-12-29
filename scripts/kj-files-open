@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Open folders (paths or file:// URIs) in the kj-shell Files window.
 
-Registered as the inode/directory handler by kj-files.desktop, so "open folder" from
-other apps lands in kj-shell Files. A file argument opens its containing folder.
+Registered as the inode/directory and archive handler by kj-files.desktop, so "open folder"
+from other apps lands in kj-shell Files. A file argument (e.g. a downloaded zip) opens its
+containing folder with that file selected, ready to extract.
 """
 import os
 import subprocess
@@ -23,7 +24,10 @@ def main() -> int:
     for raw in targets:
         path = os.path.abspath(os.path.expanduser(raw))
         if os.path.isfile(path):
-            path = os.path.dirname(path)
+            res = subprocess.run(["qs", "ipc", "-c", "kj-shell", "call", "files", "reveal", path],
+                                 check=False, stdin=subprocess.DEVNULL)
+            rc = rc or res.returncode
+            continue
         if not os.path.isdir(path):
             print(f"kj-files-open: not a folder: {raw}", file=sys.stderr)
             rc = 1

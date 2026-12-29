@@ -178,6 +178,15 @@ ShellRoot {
             FilesService.openWindow(path || "");
         }
 
+        // Open the folder holding a file with that file selected (kj-file-manager1 ShowItems)
+        function reveal(path: string): void {
+            if (LockService.locked) {
+                return;
+            }
+            ControlCenterService.hide();
+            FilesService.revealItem(path || "");
+        }
+
         // Called by kj-portal-filechooser for xdg-desktop-portal FileChooser requests
         function pick(request: string): void {
             ControlCenterService.hide();
