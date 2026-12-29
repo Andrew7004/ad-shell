@@ -291,8 +291,10 @@ blur_optimized = false
 match.namespace = "^kj-backdrop$"
 blur = false
 
+# Frosted menus start their fade at 42% opacity over ~72% surfaces (about 30% alpha):
+# blur must already apply there, or it pops in halfway through the animation
 [[layer_rule]]
 match.namespace = "^kj-(launcher|popover|osd|notifications|auth|switcher)$"
 blur = true
-blur_ignore_alpha = 0.4
+blur_ignore_alpha = 0.2
 blur_optimized = false
