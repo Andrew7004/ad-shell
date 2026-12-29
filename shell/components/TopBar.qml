@@ -1963,16 +1963,16 @@ PanelWindow {
                                             ControlCenterService.hide();
                                             return;
                                         }
-                                        if ((mouse.button === Qt.RightButton || item.onlyMenu) && item.hasMenu) {
+                                        // Left click opens the menu when there is one (as Ubuntu's AppIndicator support does):
+                                        // Ayatana indicators (update-notifier) have no Activate, and apps such as
+                                        // ZapFast only show their window from the menu
+                                        if ((mouse.button !== Qt.MiddleButton || item.onlyMenu) && item.hasMenu) {
                                             const pos = trayButton.mapToItem(null, trayButton.width / 2, trayButton.height);
                                             ControlCenterService.openTrayMenu(item, pos.x, barWindow.screen);
                                         } else {
                                             ControlCenterService.hide();
-                                            if (mouse.button === Qt.MiddleButton) {
-                                                item.secondaryActivate();
-                                            } else {
-                                                item.activate();
-                                            }
+                                            // Middle click (or a click on an item without a menu) activates the app
+                                            item.activate();
                                         }
                                     }
                                 }
@@ -2274,12 +2274,12 @@ PanelWindow {
                                             if (!item) {
                                                 return;
                                             }
-                                            if ((mouse.button === Qt.RightButton || item.onlyMenu) && item.hasMenu) {
+                                            // Left click opens the menu when there is one (see the bar's tray above)
+                                            if ((mouse.button !== Qt.MiddleButton || item.onlyMenu) && item.hasMenu) {
                                                 const anchorX = barWindow.width - Theme.barSideMargin - 118;
                                                 ControlCenterService.openTrayMenu(item, anchorX, barWindow.screen);
-                                            } else if (mouse.button === Qt.MiddleButton) {
-                                                item.secondaryActivate();
                                             } else {
+                                                // Middle click (or a click on an item without a menu) activates the app
                                                 item.activate();
                                             }
                                         }
