@@ -241,7 +241,9 @@ outer_border_width = 0
 corner_radius = 14
 title_bar = "off"
 shadow = false
-blur = false
+blur = true
+blur_ignore_alpha = 0.2
+blur_optimized = false
 focus_on_activate = true
 
 [[window_rule]]
@@ -255,7 +257,9 @@ outer_border_width = 0
 corner_radius = 14
 title_bar = "off"
 shadow = false
-blur = false
+blur = true
+blur_ignore_alpha = 0.2
+blur_optimized = false
 focus_on_activate = true
 
 [[window_rule]]

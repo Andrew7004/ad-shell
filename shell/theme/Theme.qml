@@ -321,20 +321,29 @@ QtObject {
     }
 
     readonly property color canvasBg: isDark ? "#141414" : "#F7F7F7"
+    // Frosted effect ("barFrosted", on by default): shell windows, menus and the launcher get
+    // translucent backgrounds over the compositor blur (kj-* layer rules, org.quickshell window rule)
+    readonly property real _frostWindowAlpha: barFrosted ? 0.72 : 1
+    readonly property real _frostCardAlpha: barFrosted ? 0.62 : 1
+    readonly property real _frostPanelAlpha: barFrosted ? 0.72 : (isDark ? 0.88 : 0.86)
+    readonly property real _frostLauncherAlpha: barFrosted ? 0.74 : 0.92
+
     readonly property color surfaceFrosted: _useBarTint
-        ? _tone(0.2, 0.11, 0.45, 0.975, 0.92)
+        ? _tone(0.2, 0.11, 0.45, 0.975, _frostLauncherAlpha)
         : (isDark
-            ? Qt.rgba(26 / 255, 26 / 255, 26 / 255, 0.92)
-            : Qt.rgba(247 / 255, 247 / 255, 247 / 255, 0.92))
+            ? Qt.rgba(26 / 255, 26 / 255, 26 / 255, _frostLauncherAlpha)
+            : Qt.rgba(247 / 255, 247 / 255, 247 / 255, _frostLauncherAlpha))
 
     // Level 1 — Translucent outer shell for popovers & Alt+Tab (soft compositor blur)
     readonly property color railBg: _useBarTint
-        ? _tone(0.28, 0.085, 0.38, 0.905, isDark ? 0.88 : 0.86)
+        ? _tone(0.28, 0.085, 0.38, 0.905, _frostPanelAlpha)
         : (isDark
-            ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.88)
-            : Qt.rgba(232 / 255, 232 / 255, 232 / 255, 0.86))
+            ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, _frostPanelAlpha)
+            : Qt.rgba(232 / 255, 232 / 255, 232 / 255, _frostPanelAlpha))
     // 100% opaque ceramic window chrome (zero background text bleed in SettingsWindow / FilesWindow)
-    readonly property color windowBezelBg: _useBarTint ? _tone(0.28, 0.085, 0.38, 0.905, 1) : surfaceBase
+    readonly property color windowBezelBg: _useBarTint
+        ? _tone(0.28, 0.085, 0.38, 0.905, _frostWindowAlpha)
+        : Qt.rgba(surfaceBase.r, surfaceBase.g, surfaceBase.b, _frostWindowAlpha)
     readonly property color windowBezelBorder: isDark
         ? Qt.rgba(1.0, 1.0, 1.0, 0.09)
         : Qt.rgba(0.0, 0.0, 0.0, 0.12)
@@ -368,7 +377,9 @@ QtObject {
         : railModuleBg
 
     // Level 2 — Elevated Bento cards & modules (tonal separation, no heavy nested borders)
-    readonly property color railModuleBg: _useBarTint ? _tone(0.2, 0.11, 0.45, 0.975, 1) : (isDark ? "#1A1A1A" : "#FFFFFF")
+    readonly property color railModuleBg: _useBarTint
+        ? _tone(0.2, 0.11, 0.45, 0.975, _frostCardAlpha)
+        : (isDark ? Qt.rgba(26 / 255, 26 / 255, 26 / 255, _frostCardAlpha) : Qt.rgba(1, 1, 1, _frostCardAlpha))
     readonly property color railModuleBorder: borderHairline
     readonly property color borderHairline: isDark
         ? Qt.rgba(1.0, 1.0, 1.0, 0.065)
