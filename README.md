@@ -2,7 +2,7 @@
 
 # ad-shell
 
-A personal fork of [kj-shell](https://github.com/sebitaandrut/kj-shell): a minimalist Wayland desktop<br>built with Umbriel and Quickshell, tuned for daily use on Ubuntu.
+A personal fork of [kj-shell](https://github.com/sebitaandrut/kj-shell): a minimalist Wayland desktop<br>built with Umbriel and Quickshell, tuned for daily use on Ubuntu.<br>**Its colors follow your wallpaper.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.webp">
@@ -21,9 +21,20 @@ kj-shell is a **Ceramic Coral** desktop shell: a three-island top bar, launcher,
 
 ## What's new in this fork
 
-### Frosted glass that follows your wallpaper
+### 🎨 Colors that follow your wallpaper
 
-The bar, menus, launcher, Files and Settings are translucent over a blurred backdrop. The accent color and the tint of every surface come from the wallpaper's dominant hue, text uses a soft gray-black instead of pure black, and **Inter** is the default interface font.
+**Change the wallpaper and the whole desktop changes color with it.** ad-shell reads the wallpaper's dominant hue and builds the color scheme from it: the accent color, the tint of the top bar, menus, launcher, Files and Settings, in light and dark mode. No theme to pick, nothing to configure.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tone-dark.webp">
+  <img src="docs/screenshots/tone-light.webp" alt="The same shell over a blue, a green and a violet wallpaper, each tinted to match" width="100%">
+</picture>
+
+<p align="center"><sub>The same desktop over three wallpapers. Both options are on by default and can be turned off in Settings › Appearance. The bundled wallpapers keep the coral accent.</sub></p>
+
+### Frosted glass
+
+The bar, menus, launcher, Files and Settings are translucent over a blurred backdrop, text uses a soft gray-black instead of pure black, and **Inter** is the default interface font.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bar-dark.webp">
