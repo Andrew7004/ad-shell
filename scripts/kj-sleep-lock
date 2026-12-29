@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Lock kj-shell before the system sleeps, whatever started the sleep.
+
+The shell only locked before a suspend it started itself (idle timer, power
+menu). A suspend from closing the lid, the power key or `systemctl suspend`
+left the desktop visible on wake. This helper:
+  * holds a logind "delay" sleep inhibitor;
+  * on PrepareForSleep(true) prints "sleep" so the shell locks, waits for the
+    shell to answer "ready" on stdin (or a short timeout), then releases the
+    inhibitor so the system can sleep with the lock screen already drawn;
+  * on PrepareForSleep(false) prints "wake" and takes the inhibitor again.
+
+Event-driven (logind D-Bus signal), run by LockService as a persistent
+process. Needs python3-gi.
+"""
+import os
+import sys
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+LOGIN1 = "org.freedesktop.login1"
+LOGIN1_PATH = "/org/freedesktop/login1"
+MANAGER_IFACE = "org.freedesktop.login1.Manager"
+# logind caps the delay at InhibitDelayMaxSec (5 s by default); stay well below it
+READY_TIMEOUT_MS = 2500
+
+
+class SleepLock:
+    def __init__(self, bus: Gio.DBusConnection, loop: GLib.MainLoop) -> None:
+        self.bus = bus
+        self.loop = loop
+        self.fd = -1
+        self.timeout_id = 0
+
+    def take_inhibitor(self) -> None:
+        if self.fd >= 0:
+            return
+        try:
+            reply, fds = self.bus.call_with_unix_fd_list_sync(
+                LOGIN1, LOGIN1_PATH, MANAGER_IFACE, "Inhibit",
+                GLib.Variant("(ssss)", ("sleep", "kj-shell", "Lock the screen before sleep", "delay")),
+                GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, -1, None, None)
+        except GLib.Error as exc:
+            print(f"kj-sleep-lock: cannot take the sleep inhibitor: {exc.message}", file=sys.stderr)
+            return
+        self.fd = fds.get(reply.unpack()[0])
+
+    def release_inhibitor(self) -> None:
+        if self.timeout_id:
+            GLib.source_remove(self.timeout_id)
+            self.timeout_id = 0
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+
+    def on_signal(self, _bus, _sender, _path, _iface, _signal, params) -> None:
+        going_to_sleep = bool(params.unpack()[0])
+        if going_to_sleep:
+            emit("sleep")
+            if self.fd >= 0 and not self.timeout_id:
+                self.timeout_id = GLib.timeout_add(READY_TIMEOUT_MS, self.on_timeout)
+        else:
+            self.release_inhibitor()
+            self.take_inhibitor()
+            emit("wake")
+
+    def on_timeout(self) -> bool:
+        self.timeout_id = 0
+        self.release_inhibitor()
+        return GLib.SOURCE_REMOVE
+
+    def on_stdin(self, channel, condition) -> bool:
+        if condition & (GLib.IO_HUP | GLib.IO_ERR):
+            self.loop.quit()
+            return GLib.SOURCE_REMOVE
+        line = channel.readline()
+        if not line:
+            self.loop.quit()
+            return GLib.SOURCE_REMOVE
+        if line.strip() == "ready":
+            self.release_inhibitor()
+        return GLib.SOURCE_CONTINUE
+
+
+def emit(word: str) -> None:
+    sys.stdout.write(word + "\n")
+    sys.stdout.flush()
+
+
+def main() -> int:
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    except GLib.Error as exc:
+        print(f"kj-sleep-lock: no system bus: {exc.message}", file=sys.stderr)
+        return 1
+    loop = GLib.MainLoop()
+    helper = SleepLock(bus, loop)
+    helper.take_inhibitor()
+    bus.signal_subscribe(LOGIN1, MANAGER_IFACE, "PrepareForSleep", LOGIN1_PATH, None,
+                         Gio.DBusSignalFlags.NONE, helper.on_signal)
+    channel = GLib.IOChannel.unix_new(sys.stdin.fileno())
+    GLib.io_add_watch(channel, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, helper.on_stdin)
+    try:
+        loop.run()
+    except KeyboardInterrupt:
+        pass
+    helper.release_inhibitor()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -91,6 +91,71 @@ QtObject {
         }
     }
 
+    // Lock before ANY system sleep (lid, power key, systemctl suspend), not only the shell's own:
+    // kj-sleep-lock holds a logind delay inhibitor, says "sleep" on PrepareForSleep and waits
+    // for "ready" so the lock screen is drawn before the machine freezes.
+    readonly property string _sleepLockTool: {
+        const base = (Quickshell.env("KJ_SCRIPTS_DIR") || "").trim()
+            || ((Quickshell.env("XDG_CONFIG_HOME") || ((Quickshell.env("HOME") || "") + "/.config")) + "/kj-shell/scripts");
+        return base + "/kj-sleep-lock";
+    }
+    property int _sleepLockRestarts: 0
+
+    // Gives WlSessionLock time to commit its opaque frame before answering "ready"
+    property Timer sleepReadyTimer: Timer {
+        interval: 350
+        repeat: false
+        onTriggered: root._answerSleepReady()
+    }
+
+    property Timer sleepLockRestartTimer: Timer {
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (!sleepLockProc.running) {
+                sleepLockProc.running = true;
+            }
+        }
+    }
+
+    property Process sleepLockProc: Process {
+        command: ["python3", "-I", root._sleepLockTool]
+        running: true
+        stdinEnabled: true
+
+        onStarted: root._sleepLockRestarts = 0
+
+        onExited: function(exitCode) {
+            if (root._sleepLockRestarts < 3) {
+                root._sleepLockRestarts += 1;
+                root.sleepLockRestartTimer.restart();
+            }
+        }
+
+        stdout: SplitParser {
+            onRead: function(line) {
+                if ((line || "").trim() === "sleep") {
+                    root._prepareForSleep();
+                }
+            }
+        }
+    }
+
+    function _prepareForSleep() {
+        if (locked || !SettingsService.powerLockBeforeSuspend) {
+            _answerSleepReady();
+            return;
+        }
+        lock();
+        sleepReadyTimer.restart();
+    }
+
+    function _answerSleepReady() {
+        if (sleepLockProc.running) {
+            sleepLockProc.write("ready\n");
+        }
+    }
+
     function lock() {
         unlockFinishTimer.stop();
         if (pam.active) {
