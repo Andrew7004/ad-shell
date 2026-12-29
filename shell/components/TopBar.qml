@@ -1795,7 +1795,7 @@ PanelWindow {
             Rectangle {
                 id: monitorBlock
                 readonly property bool isOpen: ControlCenterService.activePopover === "monitor"
-                readonly property bool showInline: SettingsService.showBarMetrics
+                readonly property bool showInline: SettingsService.showBarMetrics && SettingsService.anyBarMetric
                 readonly property int activeTemp: SystemMonitorService.cpuTemp >= 0
                     ? SystemMonitorService.cpuTemp
                     : SystemMonitorService.gpuTemp
@@ -1868,6 +1868,7 @@ PanelWindow {
 
                         // CPU
                         Row {
+                            visible: SettingsService.barMetricCpu
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
 
@@ -1891,7 +1892,7 @@ PanelWindow {
 
                         // Temperature (CPU / GPU)
                         Row {
-                            visible: monitorBlock.activeTemp >= 0
+                            visible: SettingsService.barMetricTemp && monitorBlock.activeTemp >= 0
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
 
@@ -1914,6 +1915,7 @@ PanelWindow {
 
                         // RAM
                         Row {
+                            visible: SettingsService.barMetricRam
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
 
@@ -1938,7 +1940,7 @@ PanelWindow {
 
                         // Network download speed
                         Row {
-                            visible: SystemMonitorService.hasData && SystemMonitorService.netIface.length > 0
+                            visible: SettingsService.barMetricNet && SystemMonitorService.hasData && SystemMonitorService.netIface.length > 0
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 3
 
@@ -1963,7 +1965,7 @@ PanelWindow {
 
                         // Laptop battery indicator (hidden with 0px cost on desktops)
                         Row {
-                            visible: SystemMonitorService.hasData && SystemMonitorService.batteryPresent
+                            visible: SettingsService.barMetricBattery && SystemMonitorService.hasData && SystemMonitorService.batteryPresent
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 4
 

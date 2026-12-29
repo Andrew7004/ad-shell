@@ -42,7 +42,7 @@ QtObject {
     property bool hasData: false
 
     readonly property bool isPopoverOpen: ControlCenterService.activePopover === "monitor"
-    readonly property bool shouldRun: !LockService.locked && (SettingsService.showBarMetrics || isPopoverOpen)
+    readonly property bool shouldRun: !LockService.locked && ((SettingsService.showBarMetrics && SettingsService.anyBarMetric) || isPopoverOpen)
 
     readonly property string toolPath: {
         const base = (Quickshell.env("KJ_SCRIPTS_DIR") || "").trim()

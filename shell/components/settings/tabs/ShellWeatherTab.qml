@@ -332,6 +332,89 @@ Column {
             }
         }
 
+        // Which metrics the bar shows: multi-select pills, each one on or off
+        SettingsRow {
+            objectName: "shell-metrics-items"
+            visible: SettingsService.showBarMetrics
+            showDivider: true
+            title: Strings.monitorBarItemsLabel
+            description: Strings.monitorBarItemsDesc
+
+            Rectangle {
+                id: metricPicker
+                readonly property var items: [
+                    { key: "cpu", label: Strings.monitorCpu, icon: "cpu", on: SettingsService.barMetricCpu },
+                    { key: "temp", label: Strings.monitorTemperature, icon: "thermometer", on: SettingsService.barMetricTemp },
+                    { key: "ram", label: Strings.monitorRam, icon: "memory-stick", on: SettingsService.barMetricRam },
+                    { key: "net", label: Strings.monitorNetSpeed, icon: "download", on: SettingsService.barMetricNet },
+                    { key: "battery", label: Strings.monitorBattery, icon: "battery-full", on: SettingsService.barMetricBattery }
+                ]
+                implicitWidth: metricRow.implicitWidth + 4
+                implicitHeight: 26
+                radius: Theme.radiusControl
+                color: Theme.surfaceTrack
+
+                Row {
+                    id: metricRow
+                    anchors.centerIn: parent
+                    spacing: 2
+
+                    Repeater {
+                        model: metricPicker.items
+
+                        Rectangle {
+                            id: metricPill
+                            required property var modelData
+                            height: 22
+                            width: metricPillRow.implicitWidth + 16
+                            radius: 6
+                            color: modelData.on ? Theme.surfaceActive : "transparent"
+                            border.width: modelData.on ? Theme.borderWidth : 0
+                            border.color: Theme.borderActive
+
+                            Behavior on color {
+                                ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                            }
+
+                            StateOverlay {
+                                hovered: metricMouse.containsMouse
+                                pressed: metricMouse.pressed
+                                activeSurface: metricPill.modelData.on
+                            }
+
+                            Row {
+                                id: metricPillRow
+                                anchors.centerIn: parent
+                                spacing: 5
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: metricPill.modelData.icon
+                                    size: 13
+                                    color: metricPill.modelData.on ? Theme.textOnActive : Theme.textMuted
+                                }
+
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "micro"
+                                    text: metricPill.modelData.label
+                                    color: metricPill.modelData.on ? Theme.textOnActive : Theme.textMuted
+                                }
+                            }
+
+                            MouseArea {
+                                id: metricMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: SettingsService.setBarMetric(metricPill.modelData.key, !metricPill.modelData.on)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // SystemTray visible limit (3 | 4 | 5)
         SettingsRow {
             objectName: "shell-tray"

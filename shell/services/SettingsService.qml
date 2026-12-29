@@ -118,6 +118,13 @@ QtObject {
     property bool clock24h: true
     property bool showActiveWindow: true
     property bool showBarMetrics: true
+    // Which live metrics the bar shows (each one can be hidden on its own)
+    property bool barMetricCpu: true
+    property bool barMetricTemp: true
+    property bool barMetricRam: true
+    property bool barMetricNet: true
+    property bool barMetricBattery: true
+    readonly property bool anyBarMetric: barMetricCpu || barMetricTemp || barMetricRam || barMetricNet || barMetricBattery
     property int trayVisibleLimit: 3 // 3 | 4 | 5
     property int toastDurationSec: 5 // 3 | 5 | 8
 
@@ -486,6 +493,19 @@ QtObject {
         scheduleSave();
     }
 
+    function setBarMetric(key, enabled) {
+        const on = Boolean(enabled);
+        switch (key) {
+        case "cpu": barMetricCpu = on; break;
+        case "temp": barMetricTemp = on; break;
+        case "ram": barMetricRam = on; break;
+        case "net": barMetricNet = on; break;
+        case "battery": barMetricBattery = on; break;
+        default: return;
+        }
+        scheduleSave();
+    }
+
     function setTrayVisibleLimit(limit) {
         trayVisibleLimit = (limit === 4 || limit === 5) ? limit : 3;
         scheduleSave();
@@ -704,6 +724,11 @@ QtObject {
             clock24h: root.clock24h,
             showActiveWindow: root.showActiveWindow,
             showBarMetrics: root.showBarMetrics,
+            barMetricCpu: root.barMetricCpu,
+            barMetricTemp: root.barMetricTemp,
+            barMetricRam: root.barMetricRam,
+            barMetricNet: root.barMetricNet,
+            barMetricBattery: root.barMetricBattery,
             trayVisibleLimit: root.trayVisibleLimit,
             toastDurationSec: root.toastDurationSec,
             uiFont: root.uiFont,
@@ -948,6 +973,11 @@ QtObject {
             if (typeof d.showBarMetrics === "boolean") {
                 showBarMetrics = d.showBarMetrics;
             }
+            if (typeof d.barMetricCpu === "boolean") barMetricCpu = d.barMetricCpu;
+            if (typeof d.barMetricTemp === "boolean") barMetricTemp = d.barMetricTemp;
+            if (typeof d.barMetricRam === "boolean") barMetricRam = d.barMetricRam;
+            if (typeof d.barMetricNet === "boolean") barMetricNet = d.barMetricNet;
+            if (typeof d.barMetricBattery === "boolean") barMetricBattery = d.barMetricBattery;
             if (d.trayVisibleLimit === 3 || d.trayVisibleLimit === 4 || d.trayVisibleLimit === 5) {
                 trayVisibleLimit = d.trayVisibleLimit;
             }
