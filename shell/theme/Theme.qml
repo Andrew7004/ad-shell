@@ -369,18 +369,21 @@ QtObject {
     // Translucent panels (app launcher) on the same tone
     readonly property color toneFrostedBg: surfaceFrosted
     // Inset controls on toned surfaces (path bar, search, title pill, active row): same hue, darker
-    // Dark + frosted: title pills, fields and selected rows sit on a surface that already has the
-    // bar islands' tone (the window glass, or a bar island). A full tone on top would double it
-    // and read darker than the date capsule, so they add only a trace of it and rely on their
-    // hairline border: they show the same tone as the bar islands.
-    readonly property color _frostInsetDark: Qt.rgba(barRailBg.r, barRailBg.g, barRailBg.b, 0.1)
+    // Dark + frosted: title pills, fields and selected rows on the window glass. 66% of the bar
+    // rail tone over the lighter window glass shows the same colour as the date capsule
+    // (measured on screen against it).
+    readonly property color _frostInsetDark: Qt.rgba(barRailBg.r, barRailBg.g, barRailBg.b, 0.66)
     readonly property color toneInsetBg: (isDark && barFrosted) ? _frostInsetDark : surfaceSecondary
     readonly property color toneTitlePillBg: windowTitlePillBg
     readonly property color toneActiveBg: _useBarTint ? toneInsetBg : surfaceActive
     // Top bar pills (active workspace, focused window, open menus) on the toned bar
-    readonly property color toneBarActiveBg: _useBarTint ? toneInsetBg : barActiveBg
-    readonly property color toneBarSurfaceActive: _useBarTint ? toneInsetBg : surfaceActive
-    readonly property color toneBarSecondary: _useBarTint ? toneInsetBg : surfaceSecondary
+    // Pills inside a bar island already sit on the rail tone: in dark frosted mode they add only
+    // a trace of it, so they show the island's (and the date capsule's) colour
+    readonly property color _frostBarPillDark: Qt.rgba(barRailBg.r, barRailBg.g, barRailBg.b, 0.1)
+    readonly property bool _barPillsSeeThrough: isDark && barFrosted
+    readonly property color toneBarActiveBg: _barPillsSeeThrough ? _frostBarPillDark : (_useBarTint ? toneInsetBg : barActiveBg)
+    readonly property color toneBarSurfaceActive: _barPillsSeeThrough ? _frostBarPillDark : (_useBarTint ? toneInsetBg : surfaceActive)
+    readonly property color toneBarSecondary: _barPillsSeeThrough ? _frostBarPillDark : (_useBarTint ? toneInsetBg : surfaceSecondary)
     readonly property color barModuleBg: barFrosted
         ? Qt.rgba(railModuleBg.r, railModuleBg.g, railModuleBg.b, isDark ? 0.62 : 0.38)
         : railModuleBg
