@@ -43,52 +43,99 @@ QtObject {
 
     property ColorQuantizer wallpaperQuantizer: ColorQuantizer {
         source: root._wallpaperAccentActive ? root.wallpaper : ""
-        depth: 4            // 16 equal-population buckets
+        depth: 7            // 128 equal-population buckets: small bright areas get their own
         rescaleSize: 128
     }
 
-    // Hue (0..1) of the dominant chromatic color, or -1 when the wallpaper is near grayscale
-    readonly property real wallpaperHue: {
+    readonly property var _wallpaperPick: {
         if (!_wallpaperAccentActive) {
-            return -1;
+            return null;
         }
         const list = wallpaperQuantizer.colors || [];
-        const bins = [];
-        for (let i = 0; i < 12; ++i) {
-            bins.push({ weight: 0, best: null });
+        const n = 24;           // 15° hue bins, smoothed over neighbours (circular)
+        const score = [];
+        const count = [];
+        const best = [];
+        for (let i = 0; i < n; ++i) {
+            score.push(0);
+            count.push(0);
+            best.push(null);
         }
         let total = 0;
         for (let i = 0; i < list.length; ++i) {
             const c = list[i];
-            const s = c.hslSaturation;
+            const sat = c.hslSaturation;
             const l = c.hslLightness;
-            if (c.hslHue < 0 || s < 0.18 || l < 0.1 || l > 0.92) {
+            if (c.hslHue < 0 || sat < 0.1) {
                 continue;
             }
-            // Every bucket holds about the same number of pixels: weight by how colorful it is
-            const w = s * (1 - Math.abs(l - 0.5));
-            const b = bins[Math.min(11, Math.floor(c.hslHue * 12))];
-            b.weight += w;
-            if (!b.best || s > b.best.hslSaturation) {
-                b.best = c;
+            const b = Math.min(n - 1, Math.floor(c.hslHue * n));
+            count[b] += 1;  // area: every bucket holds about the same number of pixels
+            if (sat < 0.15 || l < 0.1 || l > 0.95) {
+                continue;
             }
+            // How visible the color is: dark shades count little, mid tones count fully
+            const lf = l < 0.5 ? (l - 0.1) / 0.4 : (l <= 0.85 ? 1 : (0.95 - l) / 0.1);
+            const w = sat * lf;
+            score[b] += w;
             total += w;
+            if (l >= 0.2 && (!best[b] || w > best[b].w)) {
+                best[b] = { c: c, w: w };
+            }
         }
         if (list.length === 0 || total < 0.6) {
-            return -1;
+            return null;
         }
-        let top = bins[0];
-        for (let i = 1; i < 12; ++i) {
-            if (bins[i].weight > top.weight) {
-                top = bins[i];
+        const win = function(arr, i) {
+            return arr[(i + n - 1) % n] + arr[i] + arr[(i + 1) % n];
+        };
+        const dist = function(a, b) {
+            const d = Math.abs(a - b) % n;
+            return Math.min(d, n - d);
+        };
+        // The background: the hue covering the most area
+        let bg = 0;
+        for (let i = 1; i < n; ++i) {
+            if (win(count, i) > win(count, bg)) {
+                bg = i;
             }
         }
-        return top.best ? top.best.hslHue : -1;
+        let top = 0;
+        for (let i = 1; i < n; ++i) {
+            if (win(score, i) > win(score, top)) {
+                top = i;
+            }
+        }
+        // An accent is a hue that stands out from the background: when a clearly different
+        // hue is almost as visible as the background's, it wins (pink shapes on dark teal)
+        if (dist(top, bg) <= 2) {
+            let alt = -1;
+            for (let i = 0; i < n; ++i) {
+                if (dist(i, bg) >= 4 && (alt < 0 || win(score, i) > win(score, alt))) {
+                    alt = i;
+                }
+            }
+            if (alt >= 0 && win(score, alt) >= 0.5 * win(score, top)) {
+                top = alt;
+            }
+        }
+        let pick = null;
+        for (const i of [(top + n - 1) % n, top, (top + 1) % n]) {
+            if (best[i] && (!pick || best[i].w > pick.w)) {
+                pick = best[i];
+            }
+        }
+        return pick ? { hue: pick.c.hslHue, sat: pick.c.hslSaturation } : null;
     }
+    // Hue (0..1) of the accent color, or -1 when the wallpaper is near grayscale
+    readonly property real wallpaperHue: _wallpaperPick ? _wallpaperPick.hue : -1
     readonly property bool _useWallpaperAccent: wallpaperHue >= 0
 
     // Same visual weight as Coral: fixed saturation, lightness per mode
-    readonly property color _wallpaperAccent: Qt.hsla(Math.max(0, wallpaperHue), 0.72, isDark ? 0.6 : 0.5, 1)
+    // Keep some of the wallpaper's own saturation so muted colors (dusty pink) stay muted
+    readonly property real _wallpaperAccentSat: _wallpaperPick
+        ? Math.max(0.5, Math.min(0.8, _wallpaperPick.sat * 1.4)) : 0.72
+    readonly property color _wallpaperAccent: Qt.hsla(Math.max(0, wallpaperHue), _wallpaperAccentSat, isDark ? 0.6 : 0.5, 1)
 
     readonly property string configDir: (Quickshell.env("HOME") || "") + "/.config/kj-shell"
     readonly property string themeFilePath: configDir + "/theme"
