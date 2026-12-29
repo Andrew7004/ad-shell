@@ -897,10 +897,9 @@ QtObject {
                 cursorSize = d.cursorSize;
             }
             syncUmbrielCursor();
-            if (cursorHasVariants) {
-                // The light/dark variant may differ from the one GTK last got (theme changed while off)
-                syncGtk(Theme.isDark);
-            }
+            // Re-apply to gsettings/GTK too: the saved pack (or its light/dark variant) may differ
+            // from what they last got, e.g. after editing settings.json or a theme change while off
+            syncGtk(Theme.isDark);
             if (typeof d.weatherCity === "string" && d.weatherCity.trim().length > 0
                 && typeof d.weatherLat === "number" && typeof d.weatherLon === "number") {
                 weatherCity = d.weatherCity.trim();
