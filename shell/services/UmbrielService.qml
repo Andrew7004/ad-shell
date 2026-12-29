@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../i18n"
 
 QtObject {
     id: root
@@ -275,9 +276,10 @@ QtObject {
         if (lower === "org.quickshell" || lower === "quickshell" || lower === "kj-shell") {
             const titleClean = (winTitle || "").trim();
             const titleLow = titleClean.toLowerCase();
-            if (titleLow === "archivos" || titleLow === "files") {
+            if (titleLow === "archivos" || titleLow === "files"
+                || titleLow.indexOf("archivos ·") === 0 || titleLow.indexOf("files ·") === 0) {
                 return {
-                    appName: titleClean || Strings.filesTitle,
+                    appName: Strings.filesTitle,
                     iconPath: "",
                     svgIcon: "folder"
                 };

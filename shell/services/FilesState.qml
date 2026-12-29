@@ -665,7 +665,9 @@ QtObject {
                     const list = JSON.parse(this.text || "[]");
                     for (let i = 0; i < list.length; ++i) {
                         const w = list[i];
-                        if (w && w.app_id === "org.quickshell" && w.title === Strings.filesTitle
+                        const t = String((w && w.title) || "");
+                        if (w && w.app_id === "org.quickshell"
+                                && (t === Strings.filesTitle || t.indexOf(Strings.filesTitle + " · ") === 0)
                                 && /^[0-9a-f]+$/.test(String(w.id || ""))) {
                             root.raiseFocusProc.running = false;
                             root.raiseFocusProc.command = ["umbriel", "msg", "window-focus", String(w.id)];

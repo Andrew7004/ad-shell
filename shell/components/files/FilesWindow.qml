@@ -105,7 +105,22 @@ Item {
                 return out;
             }
 
-            title: Strings.filesTitle
+            // "Archivos · Descargas": the folder tells Files windows apart in the bar's grouped list
+            readonly property string folderName: {
+                if (filesRoot.fs.isTrash) {
+                    return Strings.filesTrash;
+                }
+                const p = filesRoot.fs.currentPath || "";
+                if (p.length === 0) {
+                    return "";
+                }
+                if (p === "/") {
+                    return "/";
+                }
+                const parts = p.split("/").filter(function(seg) { return seg.length > 0; });
+                return parts.length > 0 ? parts[parts.length - 1] : "";
+            }
+            title: folderName.length > 0 ? (Strings.filesTitle + " · " + folderName) : Strings.filesTitle
             implicitWidth: 920
             implicitHeight: 600
             minimumSize: Qt.size(720, 460)
