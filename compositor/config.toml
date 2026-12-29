@@ -78,6 +78,8 @@ files = ["effects/kj-lift/effect.toml"]
 
 [animation.windows_out]
 effect = "kj-lift"
+curve = "easeout"
+duration_ms = 340
 
 [animation.windows_minimize]
 enabled = true
