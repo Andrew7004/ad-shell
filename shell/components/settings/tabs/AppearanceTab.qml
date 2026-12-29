@@ -645,6 +645,19 @@ Column {
                 }
             }
         }
+
+        // Accent color taken from the wallpaper's dominant hue
+        SettingsRow {
+            objectName: "app-wallpaper-accent"
+            showDivider: true
+            title: Strings.settingsAccentFromWallpaperLabel
+            description: Strings.settingsAccentFromWallpaperDesc
+
+            KjSwitch {
+                checked: SettingsService.accentFromWallpaper
+                onToggled: function(val) { SettingsService.setAccentFromWallpaper(val); }
+            }
+        }
     }
 
     // ========================================================================

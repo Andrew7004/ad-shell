@@ -34,6 +34,7 @@ QtObject {
 
     // Wallpaper: absolute path of the user's image ("" = bundled light/dark default)
     property string wallpaperPath: ""
+    property bool accentFromWallpaper: true
     property var wallpaperCandidates: [] // [{ name, path }] images in the XDG Pictures folder, newest first
     readonly property int wallpaperCandidateLimit: 23
     // XDG Pictures folder from ~/.config/user-dirs.dirs (falls back to ~/Pictures)
@@ -662,7 +663,8 @@ QtObject {
             autoThemeEnabled: root.autoThemeEnabled,
             autoThemeLightHour: root.autoThemeLightHour,
             autoThemeDarkHour: root.autoThemeDarkHour,
-            wallpaperPath: root.wallpaperPath
+            wallpaperPath: root.wallpaperPath,
+            accentFromWallpaper: root.accentFromWallpaper
         }, null, 2) + "\n";
     }
 
@@ -674,6 +676,12 @@ QtObject {
             return true;
         }
         return path.startsWith("/") && path.indexOf("\n") < 0 && /\.(png|jpe?g|webp|bmp)$/i.test(path);
+    }
+
+    function setAccentFromWallpaper(enabled) {
+        accentFromWallpaper = Boolean(enabled);
+        Theme.accentFromWallpaper = accentFromWallpaper;
+        scheduleSave();
     }
 
     function setWallpaper(path) {
@@ -799,6 +807,10 @@ QtObject {
             if (typeof d.wallpaperPath === "string" && root._isWallpaperPathValid(d.wallpaperPath)) {
                 wallpaperPath = d.wallpaperPath;
                 Theme.setCustomWallpaper(wallpaperPath);
+            }
+            if (typeof d.accentFromWallpaper === "boolean") {
+                accentFromWallpaper = d.accentFromWallpaper;
+                Theme.accentFromWallpaper = accentFromWallpaper;
             }
             if (typeof d.animationSpeed === "number" && d.animationSpeed >= 0.0 && d.animationSpeed <= 2.0) {
                 animationSpeed = Math.round(d.animationSpeed * 100) / 100;

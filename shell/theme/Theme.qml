@@ -32,6 +32,64 @@ QtObject {
         customWallpaper = path || "";
     }
 
+    // ========================================================================
+    // Wallpaper accent: tint the accent with the wallpaper's dominant color.
+    // Only for a custom wallpaper; the bundled defaults keep Coral.
+    // ColorQuantizer works off the GUI thread and only when the source changes.
+    // ========================================================================
+    property bool accentFromWallpaper: true
+    readonly property bool _wallpaperAccentActive: accentFromWallpaper
+        && customWallpaper.length > 0 && !customWallpaperBroken
+
+    property ColorQuantizer wallpaperQuantizer: ColorQuantizer {
+        source: root._wallpaperAccentActive ? root.wallpaper : ""
+        depth: 4            // 16 equal-population buckets
+        rescaleSize: 128
+    }
+
+    // Hue (0..1) of the dominant chromatic color, or -1 when the wallpaper is near grayscale
+    readonly property real wallpaperHue: {
+        if (!_wallpaperAccentActive) {
+            return -1;
+        }
+        const list = wallpaperQuantizer.colors || [];
+        const bins = [];
+        for (let i = 0; i < 12; ++i) {
+            bins.push({ weight: 0, best: null });
+        }
+        let total = 0;
+        for (let i = 0; i < list.length; ++i) {
+            const c = list[i];
+            const s = c.hslSaturation;
+            const l = c.hslLightness;
+            if (c.hslHue < 0 || s < 0.18 || l < 0.1 || l > 0.92) {
+                continue;
+            }
+            // Every bucket holds about the same number of pixels: weight by how colorful it is
+            const w = s * (1 - Math.abs(l - 0.5));
+            const b = bins[Math.min(11, Math.floor(c.hslHue * 12))];
+            b.weight += w;
+            if (!b.best || s > b.best.hslSaturation) {
+                b.best = c;
+            }
+            total += w;
+        }
+        if (list.length === 0 || total < 0.6) {
+            return -1;
+        }
+        let top = bins[0];
+        for (let i = 1; i < 12; ++i) {
+            if (bins[i].weight > top.weight) {
+                top = bins[i];
+            }
+        }
+        return top.best ? top.best.hslHue : -1;
+    }
+    readonly property bool _useWallpaperAccent: wallpaperHue >= 0
+
+    // Same visual weight as Coral: fixed saturation, lightness per mode
+    readonly property color _wallpaperAccent: Qt.hsla(Math.max(0, wallpaperHue), 0.72, isDark ? 0.6 : 0.5, 1)
+
     readonly property string configDir: (Quickshell.env("HOME") || "") + "/.config/kj-shell"
     readonly property string themeFilePath: configDir + "/theme"
     readonly property string sharedThemeFilePath: "/var/cache/kj-shell/theme"
@@ -134,15 +192,16 @@ QtObject {
     readonly property color gray800: "#141414"
 
     // Surgical Industrial Coral accent (switches, sliders, progress bars, 3px sidebar marker, recording)
-    readonly property color accent: isDark ? "#E55347" : "#DC4538"
-    readonly property color accentHover: isDark ? "#EE675C" : "#C9392C"
-    readonly property color accentSubtle: isDark
-        ? Qt.rgba(229 / 255, 83 / 255, 71 / 255, 0.16)
-        : Qt.rgba(220 / 255, 69 / 255, 56 / 255, 0.11)
-    readonly property color accentBorder: isDark
-        ? Qt.rgba(229 / 255, 83 / 255, 71 / 255, 0.34)
-        : Qt.rgba(220 / 255, 69 / 255, 56 / 255, 0.28)
-    readonly property color textOnAccent: "#FFFFFF"
+    // (or the wallpaper's dominant hue, see _wallpaperAccent)
+    readonly property color accent: _useWallpaperAccent ? _wallpaperAccent : (isDark ? "#E55347" : "#DC4538")
+    readonly property color accentHover: _useWallpaperAccent
+        ? (isDark ? Qt.lighter(_wallpaperAccent, 1.12) : Qt.darker(_wallpaperAccent, 1.1))
+        : (isDark ? "#EE675C" : "#C9392C")
+    readonly property color accentSubtle: Qt.rgba(accent.r, accent.g, accent.b, isDark ? 0.16 : 0.11)
+    readonly property color accentBorder: Qt.rgba(accent.r, accent.g, accent.b, isDark ? 0.34 : 0.28)
+    // White on the accent unless the accent is light (yellow/green/cyan hues)
+    readonly property color textOnAccent: (0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b) > 0.5
+        ? "#141414" : "#FFFFFF"
 
     // Neutral Ceramic surfaces (opaque windows; soft-blur translucent popovers)
     readonly property color surfaceBase: isDark ? "#141414" : "#E8E8E8"

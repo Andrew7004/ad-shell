@@ -170,6 +170,8 @@ QtObject {
     readonly property string settingsWallpaperHint: tr("Images from your Pictures folder. You can also right-click any image in Files.", "Imágenes de tu carpeta Imágenes. También podés usar cualquier imagen con clic derecho en Archivos.")
     readonly property string settingsWallpaperEmpty: tr("No images in your Pictures folder yet", "Todavía no hay imágenes en tu carpeta Imágenes")
     readonly property string settingsWallpaperOpenFolder: tr("Open folder", "Abrir carpeta")
+    readonly property string settingsAccentFromWallpaperLabel: tr("Accent from wallpaper", "Color del fondo de pantalla")
+    readonly property string settingsAccentFromWallpaperDesc: tr("Use the wallpaper's main color instead of coral. The default wallpapers keep coral.", "Usar el color principal del fondo en lugar del coral. Los fondos predeterminados mantienen el coral.")
     readonly property string settingsTabSystem: tr("System", "Sistema")
     readonly property string settingsTabAppearance: tr("Appearance", "Apariencia")
     readonly property string settingsTabTypography: tr("Typography", "Tipografía")
