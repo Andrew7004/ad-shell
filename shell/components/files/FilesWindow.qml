@@ -10,8 +10,21 @@ import "../ui"
 Item {
     id: filesRoot
 
-    readonly property bool isOpen: FilesService.open
+    // State this window shows: the primary FilesService, or its own FilesState for an extra window
+    property var fs: FilesService
+    // 0 = the primary window; otherwise the extra window's id in FilesService.extraWindows
+    property int wid: 0
+
+    readonly property bool isOpen: filesRoot.fs.open
     property bool closing: false
+
+    // An extra window is dropped once it has closed and its exit animation finished
+    readonly property bool _finished: wid > 0 && !isOpen && !closing
+    on_FinishedChanged: {
+        if (_finished) {
+            FilesService._removeWindow(wid);
+        }
+    }
 
     Loader {
         id: filesLoader
@@ -67,8 +80,8 @@ Item {
 
             readonly property bool hasInlineOverlay: ctxOpen || sortMenuOpen
                 || modalKind.length > 0
-                || FilesService.pendingExecPath.length > 0
-                || FilesService.pendingPasswordArchive.length > 0
+                || filesRoot.fs.pendingExecPath.length > 0
+                || filesRoot.fs.pendingPasswordArchive.length > 0
 
             readonly property bool modalNameInvalid: {
                 if (modalKind !== "mkdir" && modalKind !== "rename") return false;
@@ -77,8 +90,8 @@ Item {
             }
 
             readonly property var breadcrumbs: {
-                const p = FilesService.currentPath || "/";
-                if (FilesService.isTrash) {
+                const p = filesRoot.fs.currentPath || "/";
+                if (filesRoot.fs.isTrash) {
                     return [{ label: Strings.filesTrash, path: p }];
                 }
                 if (p === "/") return [{ label: "/", path: "/" }];
@@ -100,8 +113,8 @@ Item {
             visible: true
 
             onVisibleChanged: {
-                if (!visible && FilesService.open) {
-                    FilesService.closeWindow();
+                if (!visible && filesRoot.fs.open) {
+                    filesRoot.fs.closeWindow();
                 }
             }
 
@@ -134,7 +147,7 @@ Item {
             }
 
             Component.onCompleted: {
-                if (FilesService.open) {
+                if (filesRoot.fs.open) {
                     playEnter();
                 }
             }
@@ -142,13 +155,13 @@ Item {
             // x/y are in the coordinates of the menu's own parent (the window body, below the title bar)
             function openContextMenu(itemData, x, y) {
                 // Empty space in the trash has nothing to offer
-                if (!itemData && FilesService.isTrash) {
+                if (!itemData && filesRoot.fs.isTrash) {
                     closeContextMenu();
                     return;
                 }
                 ctxItem = itemData;
-                if (itemData && itemData.path && !FilesService.isSelected(itemData.path)) {
-                    FilesService.selectSingle(itemData.path);
+                if (itemData && itemData.path && !filesRoot.fs.isSelected(itemData.path)) {
+                    filesRoot.fs.selectSingle(itemData.path);
                 }
                 const host = ctxMenu.parent;
                 const menuW = 196;
@@ -176,7 +189,7 @@ Item {
                 closeContextMenu();
                 modalKind = "mkdir";
                 modalInput = "";
-                modalTargetPath = FilesService.currentPath;
+                modalTargetPath = filesRoot.fs.currentPath;
                 Qt.callLater(function() { modalField.forceActiveFocus(); });
             }
 
@@ -196,7 +209,7 @@ Item {
                 if (!archivePath) return;
                 closeContextMenu();
                 modalKind = "extractTo";
-                modalInput = FilesService.currentPath;
+                modalInput = filesRoot.fs.currentPath;
                 modalTargetPath = archivePath;
                 Qt.callLater(function() {
                     modalField.forceActiveFocus();
@@ -207,17 +220,17 @@ Item {
             function submitModal() {
                 if (modalKind === "mkdir") {
                     if (modalNameInvalid) return;
-                    FilesService.createFolder(modalInput);
+                    filesRoot.fs.createFolder(modalInput);
                 } else if (modalKind === "rename") {
                     if (modalNameInvalid) return;
-                    FilesService.renamePath(modalTargetPath, modalInput);
+                    filesRoot.fs.renamePath(modalTargetPath, modalInput);
                 } else if (modalKind === "extractTo") {
                     if (modalInput.trim().length === 0) return;
-                    FilesService.extractArchive(modalTargetPath, modalInput.trim(), "");
+                    filesRoot.fs.extractArchive(modalTargetPath, modalInput.trim(), "");
                 } else if (modalKind === "emptyTrash") {
-                    FilesService.emptyTrash();
+                    filesRoot.fs.emptyTrash();
                 } else if (modalKind === "deletePerm") {
-                    FilesService.deletePermanentPaths(FilesService.selectedPaths.slice());
+                    filesRoot.fs.deletePermanentPaths(filesRoot.fs.selectedPaths.slice());
                 }
                 modalKind = "";
                 modalInput = "";
@@ -240,15 +253,15 @@ Item {
                     keyHandler.forceActiveFocus();
                     return true;
                 }
-                if (FilesService.pendingExecPath.length > 0) {
-                    FilesService.pendingExecPath = "";
-                    FilesService.pendingExecName = "";
+                if (filesRoot.fs.pendingExecPath.length > 0) {
+                    filesRoot.fs.pendingExecPath = "";
+                    filesRoot.fs.pendingExecName = "";
                     keyHandler.forceActiveFocus();
                     return true;
                 }
-                if (FilesService.pendingPasswordArchive.length > 0) {
-                    FilesService.pendingPasswordArchive = "";
-                    FilesService.pendingPasswordDest = "";
+                if (filesRoot.fs.pendingPasswordArchive.length > 0) {
+                    filesRoot.fs.pendingPasswordArchive = "";
+                    filesRoot.fs.pendingPasswordDest = "";
                     modalPassword = "";
                     keyHandler.forceActiveFocus();
                     return true;
@@ -267,10 +280,10 @@ Item {
                     marqueeMouse.dragging = false;
                     return true;
                 }
-                if (FilesService.selectedPaths.length > 0) {
-                    FilesService.selectedPaths = [];
-                    FilesService.focusIndex = -1;
-                    FilesService.anchorIndex = -1;
+                if (filesRoot.fs.selectedPaths.length > 0) {
+                    filesRoot.fs.selectedPaths = [];
+                    filesRoot.fs.focusIndex = -1;
+                    filesRoot.fs.anchorIndex = -1;
                     keyHandler.forceActiveFocus();
                     return true;
                 }
@@ -288,7 +301,7 @@ Item {
                 NumberAnimation { target: win; property: "animOpacity"; to: 0.0; duration: Theme.animPopoverOut; easing.type: Easing.InCubic }
                 NumberAnimation { target: win; property: "animScale"; to: 0.97; duration: Theme.animPopoverOut; easing.type: Easing.InCubic }
                 onFinished: {
-                    if (!FilesService.open) {
+                    if (!filesRoot.fs.open) {
                         filesRoot.closing = false;
                     }
                 }
@@ -319,9 +332,9 @@ Item {
                     const typing = filterInput.activeFocus || pathInput.activeFocus;
 
                     function stepSelection(delta) {
-                        const idx = FilesService.moveSelection(delta, shift);
+                        const idx = filesRoot.fs.moveSelection(delta, shift);
                         if (idx >= 0) {
-                            if (FilesService.viewMode === "grid") {
+                            if (filesRoot.fs.viewMode === "grid") {
                                 fileGridView.positionViewAtIndex(idx, GridView.Contain);
                             } else {
                                 fileListView.positionViewAtIndex(idx, ListView.Contain);
@@ -329,8 +342,15 @@ Item {
                         }
                     }
 
+                    // Ctrl+N: another Files window at the current folder (not while picking for an app)
+                    if (ctrl && !shift && event.key === Qt.Key_N && !filesRoot.fs.pickerActive) {
+                        FilesService.newWindow(filesRoot.fs.currentPath);
+                        event.accepted = true;
+                        return;
+                    }
+
                     if (ctrl && event.key === Qt.Key_L) {
-                        win.pathDraft = FilesService.currentPath;
+                        win.pathDraft = filesRoot.fs.currentPath;
                         win.editingPath = true;
                         Qt.callLater(function() {
                             pathInput.forceActiveFocus();
@@ -342,23 +362,23 @@ Item {
                         filterInput.selectAll();
                         event.accepted = true;
                     } else if (ctrl && event.key === Qt.Key_H) {
-                        FilesService.toggleHidden();
+                        filesRoot.fs.toggleHidden();
                         event.accepted = true;
                     } else if (ctrl && event.key === Qt.Key_C && !typing) {
-                        FilesService.copySelected();
+                        filesRoot.fs.copySelected();
                         event.accepted = true;
                     } else if (ctrl && event.key === Qt.Key_X && !typing) {
-                        FilesService.cutSelected();
+                        filesRoot.fs.cutSelected();
                         event.accepted = true;
                     } else if (ctrl && event.key === Qt.Key_V && !typing) {
-                        FilesService.paste();
+                        filesRoot.fs.paste();
                         event.accepted = true;
                     } else if (ctrl && event.key === Qt.Key_A && !typing) {
-                        FilesService.selectAll();
+                        filesRoot.fs.selectAll();
                         event.accepted = true;
-                    } else if (event.key === Qt.Key_F2 && FilesService.selectedPaths.length === 1) {
-                        const p = FilesService.selectedPaths[0];
-                        const list = FilesService.filteredItems;
+                    } else if (event.key === Qt.Key_F2 && filesRoot.fs.selectedPaths.length === 1) {
+                        const p = filesRoot.fs.selectedPaths[0];
+                        const list = filesRoot.fs.filteredItems;
                         for (let i = 0; i < list.length; ++i) {
                             if (list[i] && list[i].path === p) {
                                 win.openRenameDialog(list[i]);
@@ -366,31 +386,31 @@ Item {
                             }
                         }
                         event.accepted = true;
-                    } else if (event.key === Qt.Key_Delete && FilesService.selectedPaths.length > 0 && !typing) {
+                    } else if (event.key === Qt.Key_Delete && filesRoot.fs.selectedPaths.length > 0 && !typing) {
                         if (shift) {
                             win.closeContextMenu();
                             win.modalKind = "deletePerm";
-                        } else if (!FilesService.isTrash) {
-                            FilesService.trashPaths(FilesService.selectedPaths);
+                        } else if (!filesRoot.fs.isTrash) {
+                            filesRoot.fs.trashPaths(filesRoot.fs.selectedPaths);
                         }
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Backspace && !typing) {
-                        FilesService.goUp();
+                        filesRoot.fs.goUp();
                         event.accepted = true;
                     } else if (alt && event.key === Qt.Key_Left) {
-                        FilesService.goBack();
+                        filesRoot.fs.goBack();
                         event.accepted = true;
                     } else if (alt && event.key === Qt.Key_Right) {
-                        FilesService.goForward();
+                        filesRoot.fs.goForward();
                         event.accepted = true;
                     } else if (!ctrl && !alt && !typing && event.key === Qt.Key_Down) {
-                        const step = FilesService.viewMode === "grid"
+                        const step = filesRoot.fs.viewMode === "grid"
                             ? Math.max(1, Math.floor(fileGridView.width / fileGridView.cellWidth))
                             : 1;
                         stepSelection(step);
                         event.accepted = true;
                     } else if (!ctrl && !alt && !typing && event.key === Qt.Key_Up) {
-                        const step = FilesService.viewMode === "grid"
+                        const step = filesRoot.fs.viewMode === "grid"
                             ? Math.max(1, Math.floor(fileGridView.width / fileGridView.cellWidth))
                             : 1;
                         stepSelection(-step);
@@ -402,24 +422,24 @@ Item {
                         stepSelection(-1);
                         event.accepted = true;
                     } else if (!ctrl && !alt && !typing && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                        const idx = FilesService.focusIndex;
-                        if (idx >= 0 && idx < FilesService.filteredItems.length) {
-                            const item = FilesService.filteredItems[idx];
+                        const idx = filesRoot.fs.focusIndex;
+                        if (idx >= 0 && idx < filesRoot.fs.filteredItems.length) {
+                            const item = filesRoot.fs.filteredItems[idx];
                             if (item.isArchive) {
-                                FilesService.extractArchive(item.path, FilesService.currentPath, "");
+                                filesRoot.fs.extractArchive(item.path, filesRoot.fs.currentPath, "");
                             } else {
-                                FilesService.openItem(item);
+                                filesRoot.fs.openItem(item);
                             }
                             event.accepted = true;
                         }
                     } else if (ctrl && (event.key === Qt.Key_Plus || event.key === Qt.Key_Equal)) {
-                        FilesService.zoomIn();
+                        filesRoot.fs.zoomIn();
                         event.accepted = true;
                     } else if (ctrl && event.key === Qt.Key_Minus) {
-                        FilesService.zoomOut();
+                        filesRoot.fs.zoomOut();
                         event.accepted = true;
                     } else if (ctrl && event.key === Qt.Key_0) {
-                        FilesService.resetZoom();
+                        filesRoot.fs.resetZoom();
                         event.accepted = true;
                     }
                 }
@@ -439,7 +459,7 @@ Item {
                     transformOrigin: Item.Center
                     onMinimizeRequested: Quickshell.execDetached(["umbriel", "msg", "window-minimize"])
                     onMaximizeRequested: Quickshell.execDetached(["umbriel", "msg", "window-toggle-maximize"])
-                    onCloseRequested: FilesService.closeWindow()
+                    onCloseRequested: filesRoot.fs.closeWindow()
 
                     // Direct Ceramic Bento two-pane body on windowBezelBg (zero corner clipping or duplicate borders)
                     Row {
@@ -490,7 +510,7 @@ Item {
                                             Rectangle {
                                                 id: placeRow
                                                 required property var modelData
-                                                readonly property bool active: Boolean(modelData && modelData.path && FilesService.currentPath === modelData.path)
+                                                readonly property bool active: Boolean(modelData && modelData.path && filesRoot.fs.currentPath === modelData.path)
 
                                                 width: sideCol.width
                                                 height: 30
@@ -560,9 +580,9 @@ Item {
                                                     onClicked: {
                                                         win.closeContextMenu();
                                                         if (placeRow.modelData && placeRow.modelData.path) {
-                                                            FilesService.navigate(placeRow.modelData.path, true);
+                                                            filesRoot.fs.navigate(placeRow.modelData.path, true);
                                                         } else if (placeRow.modelData && placeRow.modelData.uri) {
-                                                            FilesService.openNetworkPlace(placeRow.modelData);
+                                                            filesRoot.fs.openNetworkPlace(placeRow.modelData);
                                                         }
                                                     }
                                                 }
@@ -570,20 +590,20 @@ Item {
                                     }
 
                                     Repeater {
-                                        model: FilesService.places
+                                        model: filesRoot.fs.places
                                         delegate: placeRowComp
                                     }
 
                                     // Network section: network mounts and remote bookmarks (gvfs)
                                     Rectangle {
-                                        visible: FilesService.network.length > 0
+                                        visible: filesRoot.fs.network.length > 0
                                         width: parent.width
                                         height: 1
                                         color: Theme.borderHairline
                                     }
 
                                     UiText {
-                                        visible: FilesService.network.length > 0
+                                        visible: filesRoot.fs.network.length > 0
                                         leftPadding: 8
                                         topPadding: 6
                                         bottomPadding: 4
@@ -594,20 +614,20 @@ Item {
                                     }
 
                                     Repeater {
-                                        model: FilesService.network
+                                        model: filesRoot.fs.network
                                         delegate: placeRowComp
                                     }
 
                                     // Bookmarks section (GTK bookmarks to local folders)
                                     Rectangle {
-                                        visible: FilesService.bookmarks.length > 0
+                                        visible: filesRoot.fs.bookmarks.length > 0
                                         width: parent.width
                                         height: 1
                                         color: Theme.borderHairline
                                     }
 
                                     UiText {
-                                        visible: FilesService.bookmarks.length > 0
+                                        visible: filesRoot.fs.bookmarks.length > 0
                                         leftPadding: 8
                                         topPadding: 6
                                         bottomPadding: 4
@@ -618,20 +638,20 @@ Item {
                                     }
 
                                     Repeater {
-                                        model: FilesService.bookmarks
+                                        model: filesRoot.fs.bookmarks
                                         delegate: placeRowComp
                                     }
 
                                     // Conditional Devices section
                                     Rectangle {
-                                        visible: FilesService.devices.length > 0
+                                        visible: filesRoot.fs.devices.length > 0
                                         width: parent.width
                                         height: 1
                                         color: Theme.borderHairline
                                     }
 
                                     UiText {
-                                        visible: FilesService.devices.length > 0
+                                        visible: filesRoot.fs.devices.length > 0
                                         leftPadding: 8
                                         topPadding: 6
                                         bottomPadding: 4
@@ -642,14 +662,14 @@ Item {
                                     }
 
                                     Repeater {
-                                        model: FilesService.devices
+                                        model: filesRoot.fs.devices
 
                                         delegate: Rectangle {
                                             id: devRow
                                             required property var modelData
                                             readonly property bool mounted: Boolean(modelData && modelData.mounted)
-                                            readonly property bool active: Boolean(modelData && modelData.path && FilesService.currentPath === modelData.path)
-                                            readonly property bool isBusy: Boolean(modelData && FilesService.busyDevice === modelData.devPath)
+                                            readonly property bool active: Boolean(modelData && modelData.path && filesRoot.fs.currentPath === modelData.path)
+                                            readonly property bool isBusy: Boolean(modelData && filesRoot.fs.busyDevice === modelData.devPath)
                                             readonly property bool canEject: Boolean(modelData && (modelData.mounted || modelData.removable))
 
                                             width: sideCol.width
@@ -741,7 +761,7 @@ Item {
                                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                                     onClicked: {
                                                         win.closeContextMenu();
-                                                        FilesService.ejectDevice(devRow.modelData);
+                                                        filesRoot.fs.ejectDevice(devRow.modelData);
                                                     }
                                                 }
                                             }
@@ -755,7 +775,7 @@ Item {
                                                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                                 onClicked: {
                                                     win.closeContextMenu();
-                                                    FilesService.openDevice(devRow.modelData);
+                                                    filesRoot.fs.openDevice(devRow.modelData);
                                                 }
                                             }
                                         }
@@ -777,15 +797,15 @@ Item {
                                 Rectangle {
                                     anchors.fill: parent
                                     radius: Theme.bentoRowRadius
-                                    opacity: FilesService.feedbackVisible ? 1.0 : 0.0
+                                    opacity: filesRoot.fs.feedbackVisible ? 1.0 : 0.0
                                     visible: opacity > 0.01
-                                    color: FilesService.feedbackKind === "error"
+                                    color: filesRoot.fs.feedbackKind === "error"
                                         ? Theme.dangerSubtle
-                                        : (FilesService.feedbackKind === "success" ? Theme.successSubtle : Theme.surfaceSecondary)
+                                        : (filesRoot.fs.feedbackKind === "success" ? Theme.successSubtle : Theme.surfaceSecondary)
                                     border.width: Theme.borderWidth
-                                    border.color: FilesService.feedbackKind === "error"
+                                    border.color: filesRoot.fs.feedbackKind === "error"
                                         ? Theme.dangerBorder
-                                        : (FilesService.feedbackKind === "success" ? Theme.successBorder : Theme.railModuleBorder)
+                                        : (filesRoot.fs.feedbackKind === "success" ? Theme.successBorder : Theme.railModuleBorder)
 
                                     Behavior on opacity {
                                         NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
@@ -798,10 +818,10 @@ Item {
                                         verticalAlignment: Text.AlignVCenter
                                         role: "micro"
                                         font.weight: Font.Medium
-                                        text: FilesService.feedbackText
-                                        color: FilesService.feedbackKind === "error"
+                                        text: filesRoot.fs.feedbackText
+                                        color: filesRoot.fs.feedbackKind === "error"
                                             ? Theme.danger
-                                            : (FilesService.feedbackKind === "success" ? Theme.success : Theme.textSecondary)
+                                            : (filesRoot.fs.feedbackKind === "success" ? Theme.success : Theme.textSecondary)
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -855,26 +875,26 @@ Item {
                                     // Back
                                     Rectangle {
                                         width: 26; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
-                                        opacity: FilesService.backStack.length > 0 ? 1.0 : 0.35
-                                        StateOverlay { hovered: backM.containsMouse && FilesService.backStack.length > 0; pressed: backM.pressed }
+                                        opacity: filesRoot.fs.backStack.length > 0 ? 1.0 : 0.35
+                                        StateOverlay { hovered: backM.containsMouse && filesRoot.fs.backStack.length > 0; pressed: backM.pressed }
                                         Icon { anchors.centerIn: parent; name: "arrow-left"; size: 14; color: Theme.textPrimary }
-                                        MouseArea { id: backM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: FilesService.goBack() }
+                                        MouseArea { id: backM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: filesRoot.fs.goBack() }
                                     }
                                     // Forward
                                     Rectangle {
                                         width: 26; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
-                                        opacity: FilesService.forwardStack.length > 0 ? 1.0 : 0.35
-                                        StateOverlay { hovered: fwdM.containsMouse && FilesService.forwardStack.length > 0; pressed: fwdM.pressed }
+                                        opacity: filesRoot.fs.forwardStack.length > 0 ? 1.0 : 0.35
+                                        StateOverlay { hovered: fwdM.containsMouse && filesRoot.fs.forwardStack.length > 0; pressed: fwdM.pressed }
                                         Icon { anchors.centerIn: parent; name: "arrow-right"; size: 14; color: Theme.textPrimary }
-                                        MouseArea { id: fwdM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: FilesService.goForward() }
+                                        MouseArea { id: fwdM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: filesRoot.fs.goForward() }
                                     }
                                     // Up
                                     Rectangle {
                                         width: 26; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
-                                        opacity: FilesService.currentPath !== "/" ? 1.0 : 0.35
-                                        StateOverlay { hovered: upM.containsMouse && FilesService.currentPath !== "/"; pressed: upM.pressed }
+                                        opacity: filesRoot.fs.currentPath !== "/" ? 1.0 : 0.35
+                                        StateOverlay { hovered: upM.containsMouse && filesRoot.fs.currentPath !== "/"; pressed: upM.pressed }
                                         Icon { anchors.centerIn: parent; name: "arrow-up"; size: 14; color: Theme.textPrimary }
-                                        MouseArea { id: upM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: FilesService.goUp() }
+                                        MouseArea { id: upM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: filesRoot.fs.goUp() }
                                     }
                                 }
 
@@ -899,7 +919,7 @@ Item {
                                         anchors.fill: parent
                                         cursorShape: Qt.IBeamCursor
                                         onClicked: {
-                                            win.pathDraft = FilesService.currentPath;
+                                            win.pathDraft = filesRoot.fs.currentPath;
                                             win.editingPath = true;
                                             Qt.callLater(function() {
                                                 pathInput.forceActiveFocus();
@@ -955,7 +975,7 @@ Item {
                                                         cursorShape: Qt.PointingHandCursor
                                                         onClicked: {
                                                             keyHandler.forceActiveFocus();
-                                                            FilesService.navigate(modelData.path, true);
+                                                            filesRoot.fs.navigate(modelData.path, true);
                                                         }
                                                     }
                                                 }
@@ -980,7 +1000,7 @@ Item {
                                         onTextChanged: win.pathDraft = text
                                         onAccepted: {
                                             win.editingPath = false;
-                                            FilesService.navigate(text.trim(), true);
+                                            filesRoot.fs.navigate(text.trim(), true);
                                             keyHandler.forceActiveFocus();
                                         }
                                         onActiveFocusChanged: {
@@ -1019,7 +1039,7 @@ Item {
                                             anchors.verticalCenter: parent.verticalCenter
                                             name: "search"
                                             size: 12
-                                            color: FilesService.searching ? Theme.accent : Theme.textMuted
+                                            color: filesRoot.fs.searching ? Theme.accent : Theme.textMuted
                                         }
 
                                         UiText {
@@ -1046,8 +1066,8 @@ Item {
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.fontSizeXs
                                             clip: true
-                                            text: FilesService.filterQuery
-                                            onTextChanged: FilesService.filterQuery = text
+                                            text: filesRoot.fs.filterQuery
+                                            onTextChanged: filesRoot.fs.filterQuery = text
                                             onAccepted: keyHandler.forceActiveFocus()
                                             Keys.onEscapePressed: {
                                                 filterInput.text = "";
@@ -1089,7 +1109,7 @@ Item {
 
                                     // Empty trash button (visible only in Trash)
                                     ActionButton {
-                                        visible: FilesService.isTrash && FilesService.items.length > 0
+                                        visible: filesRoot.fs.isTrash && filesRoot.fs.items.length > 0
                                         anchors.verticalCenter: parent.verticalCenter
                                         size: "small"
                                         text: Strings.filesEmptyTrashBtn
@@ -1113,25 +1133,25 @@ Item {
                                     // Toggle hidden files
                                     Rectangle {
                                         width: 26; height: 26; radius: Theme.bentoRowRadius
-                                        color: FilesService.showHidden ? Theme.accentSubtle : "transparent"
-                                        border.width: FilesService.showHidden ? Theme.borderWidth : 0
+                                        color: filesRoot.fs.showHidden ? Theme.accentSubtle : "transparent"
+                                        border.width: filesRoot.fs.showHidden ? Theme.borderWidth : 0
                                         border.color: Theme.accentBorder
-                                        StateOverlay { hovered: hidM.containsMouse; pressed: hidM.pressed; activeSurface: FilesService.showHidden }
-                                        Icon { anchors.centerIn: parent; name: FilesService.showHidden ? "eye" : "eye-off"; size: 14; color: FilesService.showHidden ? Theme.accent : Theme.textSecondary }
-                                        MouseArea { id: hidM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: FilesService.toggleHidden() }
+                                        StateOverlay { hovered: hidM.containsMouse; pressed: hidM.pressed; activeSurface: filesRoot.fs.showHidden }
+                                        Icon { anchors.centerIn: parent; name: filesRoot.fs.showHidden ? "eye" : "eye-off"; size: 14; color: filesRoot.fs.showHidden ? Theme.accent : Theme.textSecondary }
+                                        MouseArea { id: hidM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: filesRoot.fs.toggleHidden() }
                                     }
 
                                     // Toggle List / Grid
                                     Rectangle {
                                         width: 26; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                         StateOverlay { hovered: viewM.containsMouse; pressed: viewM.pressed }
-                                        Icon { anchors.centerIn: parent; name: FilesService.viewMode === "list" ? "layout-grid" : "layout-list"; size: 14; color: Theme.textSecondary }
-                                        MouseArea { id: viewM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: FilesService.toggleViewMode() }
+                                        Icon { anchors.centerIn: parent; name: filesRoot.fs.viewMode === "list" ? "layout-grid" : "layout-list"; size: 14; color: Theme.textSecondary }
+                                        MouseArea { id: viewM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: filesRoot.fs.toggleViewMode() }
                                     }
 
                                     // New folder
                                     Rectangle {
-                                        visible: !FilesService.isTrash
+                                        visible: !filesRoot.fs.isTrash
                                         width: 26; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                         StateOverlay { hovered: mkM.containsMouse; pressed: mkM.pressed }
                                         Icon { anchors.centerIn: parent; name: "folder-plus"; size: 14; color: Theme.textSecondary }
@@ -1144,7 +1164,7 @@ Item {
                             Rectangle {
                                 id: contentCard
                                 width: parent.width
-                                height: parent.height - 40 - 30 - (FilesService.pickerActive ? 44 : 0)
+                                height: parent.height - 40 - 30 - (filesRoot.fs.pickerActive ? 44 : 0)
                                 radius: 0
                                 color: "transparent"
                                 border.width: 0
@@ -1156,16 +1176,16 @@ Item {
                                     acceptedButtons: Qt.LeftButton
                                     onClicked: {
                                         win.closeContextMenu();
-                                        FilesService.selectedPaths = [];
-                                        FilesService.focusIndex = -1;
-                                        FilesService.anchorIndex = -1;
+                                        filesRoot.fs.selectedPaths = [];
+                                        filesRoot.fs.focusIndex = -1;
+                                        filesRoot.fs.anchorIndex = -1;
                                         keyHandler.forceActiveFocus();
                                     }
                                 }
 
                                 // Sober Empty State
                                 Column {
-                                    visible: !FilesService.loading && FilesService.filteredItems.length === 0
+                                    visible: !filesRoot.fs.loading && filesRoot.fs.filteredItems.length === 0
                                     anchors.centerIn: parent
                                     spacing: 8
 
@@ -1179,9 +1199,9 @@ Item {
                                     UiText {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         role: "body"
-                                        text: FilesService.searching
+                                        text: filesRoot.fs.searching
                                             ? Strings.filesSearching
-                                            : (FilesService.filterQuery.trim().length > 0
+                                            : (filesRoot.fs.filterQuery.trim().length > 0
                                                 ? Strings.filesNoMatches
                                                 : Strings.filesEmptyFolder)
                                         color: Theme.textMuted
@@ -1191,13 +1211,13 @@ Item {
                                 // LIST VIEW MODE
                                 ListView {
                                     id: fileListView
-                                    visible: FilesService.viewMode === "list" && FilesService.filteredItems.length > 0
+                                    visible: filesRoot.fs.viewMode === "list" && filesRoot.fs.filteredItems.length > 0
                                     anchors.fill: parent
                                     anchors.margins: 6
                                     clip: true
                                     spacing: 2
                                     boundsBehavior: Flickable.StopAtBounds
-                                    model: FilesService.filteredItems
+                                    model: filesRoot.fs.filteredItems
 
                                     readonly property bool scrollable: contentHeight > height + 2
 
@@ -1217,7 +1237,7 @@ Item {
                                         id: fRow
                                         required property var modelData
                                         required property int index
-                                        readonly property bool selected: FilesService.selectedPaths.indexOf(modelData.path) !== -1
+                                        readonly property bool selected: filesRoot.fs.selectedPaths.indexOf(modelData.path) !== -1
                                         readonly property bool isSvgFile: Boolean(modelData && modelData.path) && String(modelData.path).toLowerCase().endsWith(".svg")
                                         readonly property bool showThumb: modelData.isImage && modelData.size > 0 && modelData.size <= (isSvgFile ? 2 * 1024 * 1024 : 20 * 1024 * 1024)
 
@@ -1247,7 +1267,7 @@ Item {
                                                 id: rowThumb
                                                 anchors.fill: parent
                                                 visible: fRow.showThumb && status === Image.Ready
-                                                source: fRow.showThumb ? FilesService.pathToFileUrl(fRow.modelData.path) : ""
+                                                source: fRow.showThumb ? filesRoot.fs.pathToFileUrl(fRow.modelData.path) : ""
                                                 sourceSize: Qt.size(Math.round(24 * win.dpr), Math.round(24 * win.dpr))
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true
@@ -1258,7 +1278,7 @@ Item {
                                             Icon {
                                                 anchors.centerIn: parent
                                                 visible: !rowThumb.visible
-                                                name: FilesService.iconForCategory(fRow.modelData.mimeCategory)
+                                                name: filesRoot.fs.iconForCategory(fRow.modelData.mimeCategory)
                                                 size: 16
                                                 color: fRow.selected
                                                     ? Theme.accent
@@ -1325,7 +1345,7 @@ Item {
                                                 horizontalAlignment: Text.AlignRight
                                                 role: "micro"
                                                 tabular: true
-                                                text: fRow.modelData.isDir ? "—" : FilesService.formatSize(fRow.modelData.size)
+                                                text: fRow.modelData.isDir ? "—" : filesRoot.fs.formatSize(fRow.modelData.size)
                                                 color: fRow.selected ? Theme.textOnActiveMuted : Theme.textMuted
                                             }
 
@@ -1335,7 +1355,7 @@ Item {
                                                 horizontalAlignment: Text.AlignRight
                                                 role: "micro"
                                                 tabular: true
-                                                text: FilesService.formatMtime(fRow.modelData.mtime)
+                                                text: filesRoot.fs.formatMtime(fRow.modelData.mtime)
                                                 color: fRow.selected ? Theme.textOnActiveMuted : Theme.textMuted
                                             }
                                         }
@@ -1350,20 +1370,20 @@ Item {
                                                 win.closeContextMenu();
                                                 keyHandler.forceActiveFocus();
                                                 if (mouse.modifiers & Qt.ShiftModifier) {
-                                                    FilesService.selectRangeTo(fRow.index);
+                                                    filesRoot.fs.selectRangeTo(fRow.index);
                                                 } else if (mouse.modifiers & Qt.ControlModifier) {
-                                                    FilesService.toggleSelect(fRow.modelData.path, fRow.index);
+                                                    filesRoot.fs.toggleSelect(fRow.modelData.path, fRow.index);
                                                 } else {
-                                                    FilesService.selectSingle(fRow.modelData.path, fRow.index);
+                                                    filesRoot.fs.selectSingle(fRow.modelData.path, fRow.index);
                                                 }
                                             }
                                             onDoubleClicked: function(mouse) {
                                                 if (mouse.button === Qt.LeftButton) {
                                                     win.closeContextMenu();
                                                     if (fRow.modelData.isArchive) {
-                                                        FilesService.extractArchive(fRow.modelData.path, FilesService.currentPath, "");
+                                                        filesRoot.fs.extractArchive(fRow.modelData.path, filesRoot.fs.currentPath, "");
                                                     } else {
-                                                        FilesService.openItem(fRow.modelData);
+                                                        filesRoot.fs.openItem(fRow.modelData);
                                                     }
                                                 }
                                             }
@@ -1371,20 +1391,20 @@ Item {
                                     }
                                 }
 
-                                // GRID VIEW MODE (scales smoothly with FilesService.zoomLevel 1..4)
+                                // GRID VIEW MODE (scales smoothly with filesRoot.fs.zoomLevel 1..4)
                                 GridView {
                                     id: fileGridView
-                                    visible: FilesService.viewMode === "grid" && FilesService.filteredItems.length > 0
+                                    visible: filesRoot.fs.viewMode === "grid" && filesRoot.fs.filteredItems.length > 0
                                     anchors.fill: parent
                                     anchors.margins: 8
                                     clip: true
-                                    readonly property int zLvl: Math.max(1, FilesService.zoomLevel)
+                                    readonly property int zLvl: Math.max(1, filesRoot.fs.zoomLevel)
                                     readonly property int thumbPx: zLvl === 1 ? 36 : (zLvl === 2 ? 48 : (zLvl === 3 ? 68 : 92))
                                     readonly property int iconPx: zLvl === 1 ? 30 : (zLvl === 2 ? 38 : (zLvl === 3 ? 52 : 64))
                                     cellWidth: zLvl === 1 ? 96 : (zLvl === 2 ? 116 : (zLvl === 3 ? 144 : 176))
                                     cellHeight: zLvl === 1 ? 90 : (zLvl === 2 ? 108 : (zLvl === 3 ? 134 : 164))
                                     boundsBehavior: Flickable.StopAtBounds
-                                    model: FilesService.filteredItems
+                                    model: filesRoot.fs.filteredItems
 
                                     readonly property bool scrollable: contentHeight > height + 2
 
@@ -1404,7 +1424,7 @@ Item {
                                         id: gCell
                                         required property var modelData
                                         required property int index
-                                        readonly property bool selected: FilesService.selectedPaths.indexOf(modelData.path) !== -1
+                                        readonly property bool selected: filesRoot.fs.selectedPaths.indexOf(modelData.path) !== -1
                                         readonly property bool isSvgFile: Boolean(modelData && modelData.path) && String(modelData.path).toLowerCase().endsWith(".svg")
                                         readonly property bool showThumb: modelData.isImage && modelData.size > 0 && modelData.size <= (isSvgFile ? 2 * 1024 * 1024 : 20 * 1024 * 1024)
 
@@ -1472,7 +1492,7 @@ Item {
                                                         id: gThumb
                                                         anchors.fill: parent
                                                         visible: gCell.showThumb && status === Image.Ready
-                                                        source: gCell.showThumb ? FilesService.pathToFileUrl(gCell.modelData.path) : ""
+                                                        source: gCell.showThumb ? filesRoot.fs.pathToFileUrl(gCell.modelData.path) : ""
                                                         sourceSize: Qt.size(Math.round(fileGridView.thumbPx * win.dpr), Math.round(fileGridView.thumbPx * win.dpr))
                                                         fillMode: Image.PreserveAspectCrop
                                                         asynchronous: true
@@ -1483,7 +1503,7 @@ Item {
                                                     Icon {
                                                         anchors.centerIn: parent
                                                         visible: !gThumb.visible
-                                                        name: FilesService.iconForCategory(gCell.modelData.mimeCategory)
+                                                        name: filesRoot.fs.iconForCategory(gCell.modelData.mimeCategory)
                                                         size: fileGridView.iconPx
                                                         color: gCell.selected
                                                             ? Theme.accent
@@ -1512,20 +1532,20 @@ Item {
                                                     win.closeContextMenu();
                                                     keyHandler.forceActiveFocus();
                                                     if (mouse.modifiers & Qt.ShiftModifier) {
-                                                        FilesService.selectRangeTo(gCell.index);
+                                                        filesRoot.fs.selectRangeTo(gCell.index);
                                                     } else if (mouse.modifiers & Qt.ControlModifier) {
-                                                        FilesService.toggleSelect(gCell.modelData.path, gCell.index);
+                                                        filesRoot.fs.toggleSelect(gCell.modelData.path, gCell.index);
                                                     } else {
-                                                        FilesService.selectSingle(gCell.modelData.path, gCell.index);
+                                                        filesRoot.fs.selectSingle(gCell.modelData.path, gCell.index);
                                                     }
                                                 }
                                                 onDoubleClicked: function(mouse) {
                                                     if (mouse.button === Qt.LeftButton) {
                                                         win.closeContextMenu();
                                                         if (gCell.modelData.isArchive) {
-                                                            FilesService.extractArchive(gCell.modelData.path, FilesService.currentPath, "");
+                                                            filesRoot.fs.extractArchive(gCell.modelData.path, filesRoot.fs.currentPath, "");
                                                         } else {
-                                                            FilesService.openItem(gCell.modelData);
+                                                            filesRoot.fs.openItem(gCell.modelData);
                                                         }
                                                     }
                                                 }
@@ -1568,11 +1588,11 @@ Item {
                                         const x2 = Math.max(startX, curX);
                                         const y1 = Math.min(startY, curY);
                                         const y2 = Math.max(startY, curY);
-                                        const items = FilesService.filteredItems;
+                                        const items = filesRoot.fs.filteredItems;
                                         const next = baseSelected.slice();
                                         let lastIdx = -1;
 
-                                        if (FilesService.viewMode === "list") {
+                                        if (filesRoot.fs.viewMode === "list") {
                                             const rx1 = 6;
                                             const rx2 = 6 + fileListView.width - (fileListView.scrollable ? 8 : 0);
                                             for (let i = 0; i < items.length; ++i) {
@@ -1598,9 +1618,9 @@ Item {
                                                 }
                                             }
                                         }
-                                        FilesService.selectedPaths = next;
+                                        filesRoot.fs.selectedPaths = next;
                                         if (lastIdx >= 0) {
-                                            FilesService.focusIndex = lastIdx;
+                                            filesRoot.fs.focusIndex = lastIdx;
                                         }
                                     }
 
@@ -1611,7 +1631,7 @@ Item {
                                         curY = mouse.y;
                                         dragging = false;
                                         baseSelected = (mouse.modifiers & Qt.ControlModifier)
-                                            ? FilesService.selectedPaths.slice()
+                                            ? filesRoot.fs.selectedPaths.slice()
                                             : [];
                                         keyHandler.forceActiveFocus();
                                     }
@@ -1639,8 +1659,8 @@ Item {
                                         } else if (fileGridView.visible) {
                                             idx = fileGridView.indexAt(mouse.x - 8, mouse.y - 8 + fileGridView.contentY);
                                         }
-                                        const hitItem = (idx >= 0 && idx < FilesService.filteredItems.length)
-                                            ? FilesService.filteredItems[idx]
+                                        const hitItem = (idx >= 0 && idx < filesRoot.fs.filteredItems.length)
+                                            ? filesRoot.fs.filteredItems[idx]
                                             : null;
                                         const pt = mapToItem(ctxMenu.parent, mouse.x, mouse.y);
                                         win.openContextMenu(hitItem, pt.x, pt.y);
@@ -1659,9 +1679,9 @@ Item {
                                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                                         onWheel: function(event) {
                                             if (event.angleDelta.y > 0) {
-                                                FilesService.zoomIn();
+                                                filesRoot.fs.zoomIn();
                                             } else if (event.angleDelta.y < 0) {
-                                                FilesService.zoomOut();
+                                                filesRoot.fs.zoomOut();
                                             }
                                             event.accepted = true;
                                         }
@@ -1671,7 +1691,7 @@ Item {
 
                             // Picker bar (portal file chooser): what is being chosen, file name for Save, Cancel / Accept
                             Rectangle {
-                                visible: FilesService.pickerActive
+                                visible: filesRoot.fs.pickerActive
                                 width: parent.width
                                 height: visible ? 44 : 0
                                 color: "transparent"
@@ -1686,7 +1706,7 @@ Item {
 
                                 UiText {
                                     id: pickerHint
-                                    visible: FilesService.pickerMode !== "save"
+                                    visible: filesRoot.fs.pickerMode !== "save"
                                     anchors.left: parent.left
                                     anchors.leftMargin: 10
                                     anchors.right: pickerButtons.left
@@ -1695,14 +1715,14 @@ Item {
                                     role: "body"
                                     elide: Text.ElideRight
                                     color: Theme.textSecondary
-                                    text: FilesService.pickerTitle.length > 0
-                                        ? FilesService.pickerTitle
-                                        : (FilesService.pickerMode === "folder" ? Strings.filesPickFolderHint : Strings.filesPickOpenHint)
+                                    text: filesRoot.fs.pickerTitle.length > 0
+                                        ? filesRoot.fs.pickerTitle
+                                        : (filesRoot.fs.pickerMode === "folder" ? Strings.filesPickFolderHint : Strings.filesPickOpenHint)
                                 }
 
                                 TextField {
                                     id: pickerNameField
-                                    visible: FilesService.pickerMode === "save"
+                                    visible: filesRoot.fs.pickerMode === "save"
                                     anchors.left: parent.left
                                     anchors.leftMargin: 8
                                     anchors.right: pickerButtons.left
@@ -1711,9 +1731,9 @@ Item {
                                     fieldHeight: 28
                                     fontSize: Theme.fontSizeSm
                                     placeholder: Strings.filesPickNamePlaceholder
-                                    text: FilesService.pickerSaveName
-                                    onAccepted: FilesService.acceptPicker(pickerNameField.text)
-                                    onEscaped: FilesService.closeWindow()
+                                    text: filesRoot.fs.pickerSaveName
+                                    onAccepted: filesRoot.fs.acceptPicker(pickerNameField.text)
+                                    onEscaped: filesRoot.fs.closeWindow()
                                 }
 
                                 Row {
@@ -1726,20 +1746,20 @@ Item {
                                     ActionButton {
                                         size: "small"
                                         text: Strings.sessionCancel
-                                        onClicked: FilesService.closeWindow()
+                                        onClicked: filesRoot.fs.closeWindow()
                                     }
 
                                     ActionButton {
                                         size: "small"
                                         variant: "primary"
-                                        text: FilesService.pickerAcceptLabel.length > 0
-                                            ? FilesService.pickerAcceptLabel.replace(/_/g, "")
-                                            : (FilesService.pickerMode === "save" ? Strings.filesPickSave
-                                                : (FilesService.pickerMode === "folder" ? Strings.filesPickSelectFolder : Strings.filesPickOpen))
-                                        enabled: FilesService.pickerMode === "save"
+                                        text: filesRoot.fs.pickerAcceptLabel.length > 0
+                                            ? filesRoot.fs.pickerAcceptLabel.replace(/_/g, "")
+                                            : (filesRoot.fs.pickerMode === "save" ? Strings.filesPickSave
+                                                : (filesRoot.fs.pickerMode === "folder" ? Strings.filesPickSelectFolder : Strings.filesPickOpen))
+                                        enabled: filesRoot.fs.pickerMode === "save"
                                             ? pickerNameField.text.trim().length > 0
-                                            : (FilesService.pickerMode === "folder" || FilesService.selectedPaths.length > 0)
-                                        onClicked: FilesService.acceptPicker(pickerNameField.text)
+                                            : (filesRoot.fs.pickerMode === "folder" || filesRoot.fs.selectedPaths.length > 0)
+                                        onClicked: filesRoot.fs.acceptPicker(pickerNameField.text)
                                     }
                                 }
                             }
@@ -1768,13 +1788,13 @@ Item {
                                     tabular: true
                                     color: Theme.textMuted
                                     text: {
-                                        const total = FilesService.filteredItems.length;
-                                        const sel = FilesService.selectedPaths.length;
+                                        const total = filesRoot.fs.filteredItems.length;
+                                        const sel = filesRoot.fs.selectedPaths.length;
                                         let s = total + " " + (total === 1 ? Strings.filesItemsSingular : Strings.filesItemsPlural);
                                         if (sel > 0) {
                                             s += " · " + sel + " " + (sel === 1 ? Strings.filesSelectedSingular : Strings.filesSelectedPlural);
                                         }
-                                        if (FilesService.truncated) {
+                                        if (filesRoot.fs.truncated) {
                                             s += " · " + Strings.filesTruncatedNotice;
                                         }
                                         return s;
@@ -1783,7 +1803,7 @@ Item {
 
                                 // Active extract/compress progress indicator
                                 Row {
-                                    visible: FilesService.taskBusy
+                                    visible: filesRoot.fs.taskBusy
                                     anchors.right: parent.right
                                     anchors.rightMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
@@ -1793,7 +1813,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         role: "micro"
                                         tabular: true
-                                        text: FilesService.taskLabel + " · " + FilesService.taskProgress + "%"
+                                        text: filesRoot.fs.taskLabel + " · " + filesRoot.fs.taskProgress + "%"
                                         color: Theme.textSecondary
                                     }
 
@@ -1805,7 +1825,7 @@ Item {
                                         color: Theme.surfaceTrack
 
                                         Rectangle {
-                                            width: Math.max(4, parent.width * (FilesService.taskProgress / 100.0))
+                                            width: Math.max(4, parent.width * (filesRoot.fs.taskProgress / 100.0))
                                             height: parent.height
                                             radius: 2.5
                                             color: Theme.accent
@@ -1836,7 +1856,7 @@ Item {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: FilesService.cancelTask()
+                                            onClicked: filesRoot.fs.cancelTask()
                                         }
                                     }
                                 }
@@ -1893,7 +1913,7 @@ Item {
 
                                 delegate: Rectangle {
                                     required property var modelData
-                                    readonly property bool active: FilesService.sortBy === modelData.key
+                                    readonly property bool active: filesRoot.fs.sortBy === modelData.key
                                     width: sortCol.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                     StateOverlay { hovered: sortRowM.containsMouse; pressed: sortRowM.pressed; activeSurface: parent.active }
                                     Row {
@@ -1906,7 +1926,7 @@ Item {
                                         visible: active
                                         anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                                         name: "arrow-up"; size: 12; color: Theme.accent
-                                        rotation: FilesService.sortDesc ? 180 : 0
+                                        rotation: filesRoot.fs.sortDesc ? 180 : 0
                                     }
                                     MouseArea {
                                         id: sortRowM
@@ -1916,7 +1936,7 @@ Item {
                                         // Picking the active key again flips the direction
                                         onClicked: {
                                             win.sortMenuOpen = false;
-                                            FilesService.setSort(modelData.key);
+                                            filesRoot.fs.setSort(modelData.key);
                                         }
                                     }
                                 }
@@ -1962,7 +1982,7 @@ Item {
 
                             // New folder (right-click on empty space)
                             Rectangle {
-                                visible: !win.ctxItem && !FilesService.isTrash
+                                visible: !win.ctxItem && !filesRoot.fs.isTrash
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmNewDir.containsMouse; pressed: cmNewDir.pressed }
                                 Row {
@@ -1983,12 +2003,38 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "external-link"; size: 14; color: Theme.textSecondary }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxOpen; color: Theme.textPrimary }
                                 }
-                                MouseArea { id: cmOpen; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const it = win.ctxItem; win.closeContextMenu(); FilesService.openItem(it); } }
+                                MouseArea { id: cmOpen; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const it = win.ctxItem; win.closeContextMenu(); filesRoot.fs.openItem(it); } }
+                            }
+
+                            // Open a folder in another Files window
+                            Rectangle {
+                                visible: Boolean(win.ctxItem && win.ctxItem.isDir && !filesRoot.fs.isTrash && !filesRoot.fs.pickerActive)
+                                width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
+                                StateOverlay { hovered: cmNewWin.containsMouse; pressed: cmNewWin.pressed }
+                                Row {
+                                    anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "panel-top"; size: 14; color: Theme.textSecondary }
+                                    UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxOpenNewWindow; color: Theme.textPrimary }
+                                }
+                                MouseArea { id: cmNewWin; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const p = win.ctxItem.path; win.closeContextMenu(); FilesService.newWindow(p); } }
+                            }
+
+                            // New window at this folder (right-click on empty space)
+                            Rectangle {
+                                visible: !win.ctxItem && !filesRoot.fs.isTrash && !filesRoot.fs.pickerActive
+                                width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
+                                StateOverlay { hovered: cmNewWinHere.containsMouse; pressed: cmNewWinHere.pressed }
+                                Row {
+                                    anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "panel-top"; size: 14; color: Theme.textSecondary }
+                                    UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesNewWindow; color: Theme.textPrimary }
+                                }
+                                MouseArea { id: cmNewWinHere; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.closeContextMenu(); FilesService.newWindow(filesRoot.fs.currentPath); } }
                             }
 
                             // Set an image as the wallpaper
                             Rectangle {
-                                visible: Boolean(win.ctxItem && win.ctxItem.isImage && !FilesService.isTrash)
+                                visible: Boolean(win.ctxItem && win.ctxItem.isImage && !filesRoot.fs.isTrash)
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmWp.containsMouse; pressed: cmWp.pressed }
                                 Row {
@@ -2018,7 +2064,7 @@ Item {
                                         const it = win.ctxItem;
                                         win.closeContextMenu();
                                         if (it && it.path) {
-                                            FilesService.mountIso(it.path, it.name);
+                                            filesRoot.fs.mountIso(it.path, it.name);
                                         }
                                     }
                                 }
@@ -2034,7 +2080,7 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "package-open"; size: 14; color: Theme.textSecondary }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.weight: Font.DemiBold; text: Strings.filesCtxExtractHere; color: Theme.textPrimary }
                                 }
-                                MouseArea { id: cmExH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const p = win.ctxItem.path; win.closeContextMenu(); FilesService.extractArchive(p, FilesService.currentPath, ""); } }
+                                MouseArea { id: cmExH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const p = win.ctxItem.path; win.closeContextMenu(); filesRoot.fs.extractArchive(p, filesRoot.fs.currentPath, ""); } }
                             }
 
                             // Extract to... (archives only)
@@ -2052,7 +2098,7 @@ Item {
 
                             // Compress to .zip
                             Rectangle {
-                                visible: Boolean(win.ctxItem) && !FilesService.isTrash
+                                visible: Boolean(win.ctxItem) && !filesRoot.fs.isTrash
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmZip.containsMouse; pressed: cmZip.pressed }
                                 Row {
@@ -2060,14 +2106,14 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "file-archive"; size: 14; color: Theme.textSecondary }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxCompressZip; color: Theme.textPrimary }
                                 }
-                                MouseArea { id: cmZip; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const paths = FilesService.selectedPaths.slice(); win.closeContextMenu(); FilesService.compressPaths(paths, ""); } }
+                                MouseArea { id: cmZip; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const paths = filesRoot.fs.selectedPaths.slice(); win.closeContextMenu(); filesRoot.fs.compressPaths(paths, ""); } }
                             }
 
                             Rectangle { visible: Boolean(win.ctxItem); width: parent.width; height: 1; color: Theme.borderHairline }
 
                             // Copy
                             Rectangle {
-                                visible: Boolean(win.ctxItem) && !FilesService.isTrash
+                                visible: Boolean(win.ctxItem) && !filesRoot.fs.isTrash
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmCp.containsMouse; pressed: cmCp.pressed }
                                 Row {
@@ -2075,12 +2121,12 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "copy"; size: 14; color: Theme.textSecondary }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxCopy; color: Theme.textPrimary }
                                 }
-                                MouseArea { id: cmCp; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.closeContextMenu(); FilesService.copySelected(); } }
+                                MouseArea { id: cmCp; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.closeContextMenu(); filesRoot.fs.copySelected(); } }
                             }
 
                             // Cut
                             Rectangle {
-                                visible: Boolean(win.ctxItem) && !FilesService.isTrash
+                                visible: Boolean(win.ctxItem) && !filesRoot.fs.isTrash
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmCut.containsMouse; pressed: cmCut.pressed }
                                 Row {
@@ -2088,12 +2134,12 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "scissors"; size: 14; color: Theme.textSecondary }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxCut; color: Theme.textPrimary }
                                 }
-                                MouseArea { id: cmCut; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.closeContextMenu(); FilesService.cutSelected(); } }
+                                MouseArea { id: cmCut; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.closeContextMenu(); filesRoot.fs.cutSelected(); } }
                             }
 
                             // Paste
                             Rectangle {
-                                visible: FilesService.clipboardPaths.length > 0 && !FilesService.isTrash
+                                visible: filesRoot.fs.clipboardPaths.length > 0 && !filesRoot.fs.isTrash
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmPst.containsMouse; pressed: cmPst.pressed }
                                 Row {
@@ -2101,12 +2147,12 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "clipboard"; size: 14; color: Theme.textSecondary }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxPaste; color: Theme.textPrimary }
                                 }
-                                MouseArea { id: cmPst; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.closeContextMenu(); FilesService.paste(); } }
+                                MouseArea { id: cmPst; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.closeContextMenu(); filesRoot.fs.paste(); } }
                             }
 
                             // Rename
                             Rectangle {
-                                visible: Boolean(win.ctxItem) && !FilesService.isTrash
+                                visible: Boolean(win.ctxItem) && !filesRoot.fs.isTrash
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmRn.containsMouse; pressed: cmRn.pressed }
                                 Row {
@@ -2127,12 +2173,12 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "copy"; size: 14; color: Theme.textSecondary }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxCopyPath; color: Theme.textPrimary }
                                 }
-                                MouseArea { id: cmPath; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const p = win.ctxItem.path; win.closeContextMenu(); FilesService.copyPathToClipboard(p); } }
+                                MouseArea { id: cmPath; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const p = win.ctxItem.path; win.closeContextMenu(); filesRoot.fs.copyPathToClipboard(p); } }
                             }
 
                             // Restore (Trash only)
                             Rectangle {
-                                visible: Boolean(win.ctxItem) && FilesService.isTrash
+                                visible: Boolean(win.ctxItem) && filesRoot.fs.isTrash
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmRes.containsMouse; pressed: cmRes.pressed }
                                 Row {
@@ -2140,14 +2186,14 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "rotate-ccw"; size: 14; color: Theme.success }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxRestore; color: Theme.success }
                                 }
-                                MouseArea { id: cmRes; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const paths = FilesService.selectedPaths.slice(); win.closeContextMenu(); FilesService.restoreTrashPaths(paths); } }
+                                MouseArea { id: cmRes; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const paths = filesRoot.fs.selectedPaths.slice(); win.closeContextMenu(); filesRoot.fs.restoreTrashPaths(paths); } }
                             }
 
-                            Rectangle { visible: Boolean(win.ctxItem) && !FilesService.isTrash; width: parent.width; height: 1; color: Theme.borderHairline }
+                            Rectangle { visible: Boolean(win.ctxItem) && !filesRoot.fs.isTrash; width: parent.width; height: 1; color: Theme.borderHairline }
 
                             // Move to Trash
                             Rectangle {
-                                visible: Boolean(win.ctxItem) && !FilesService.isTrash
+                                visible: Boolean(win.ctxItem) && !filesRoot.fs.isTrash
                                 width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
                                 StateOverlay { hovered: cmTr.containsMouse; pressed: cmTr.pressed; tintColor: Theme.danger }
                                 Row {
@@ -2155,7 +2201,7 @@ Item {
                                     Icon { anchors.verticalCenter: parent.verticalCenter; name: "trash-2"; size: 14; color: Theme.danger }
                                     UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; font.weight: Font.Medium; text: Strings.filesCtxTrash; color: Theme.danger }
                                 }
-                                MouseArea { id: cmTr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const paths = FilesService.selectedPaths.slice(); win.closeContextMenu(); FilesService.trashPaths(paths); } }
+                                MouseArea { id: cmTr; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const paths = filesRoot.fs.selectedPaths.slice(); win.closeContextMenu(); filesRoot.fs.trashPaths(paths); } }
                             }
 
                             // Permanent Delete (Shift + Delete)
@@ -2178,8 +2224,8 @@ Item {
                     // ========================================================
                     Rectangle {
                         visible: win.modalKind.length > 0
-                            || FilesService.pendingExecPath.length > 0
-                            || FilesService.pendingPasswordArchive.length > 0
+                            || filesRoot.fs.pendingExecPath.length > 0
+                            || filesRoot.fs.pendingPasswordArchive.length > 0
                         anchors.fill: parent
                         radius: Theme.bentoCardRadius
                         color: Theme.captureVeil
@@ -2280,7 +2326,7 @@ Item {
 
                         // Encrypted archive password prompt (sent via stdin, never argv)
                         Rectangle {
-                            visible: FilesService.pendingPasswordArchive.length > 0
+                            visible: filesRoot.fs.pendingPasswordArchive.length > 0
                             onVisibleChanged: {
                                 if (visible) {
                                     Qt.callLater(function() {
@@ -2319,13 +2365,13 @@ Item {
                                     text: win.modalPassword
                                     onTextChanged: win.modalPassword = text
                                     onAccepted: {
-                                        const arch = FilesService.pendingPasswordArchive;
-                                        const dest = FilesService.pendingPasswordDest;
+                                        const arch = filesRoot.fs.pendingPasswordArchive;
+                                        const dest = filesRoot.fs.pendingPasswordDest;
                                         const pw = win.modalPassword;
-                                        FilesService.pendingPasswordArchive = "";
-                                        FilesService.pendingPasswordDest = "";
+                                        filesRoot.fs.pendingPasswordArchive = "";
+                                        filesRoot.fs.pendingPasswordDest = "";
                                         win.modalPassword = "";
-                                        FilesService.extractArchive(arch, dest, pw);
+                                        filesRoot.fs.extractArchive(arch, dest, pw);
                                     }
                                     onEscaped: win.cancelOverlays()
                                 }
@@ -2340,13 +2386,13 @@ Item {
                                         enabled: win.modalPassword.length > 0
                                         text: Strings.filesExtractBtn
                                         onClicked: {
-                                            const arch = FilesService.pendingPasswordArchive;
-                                            const dest = FilesService.pendingPasswordDest;
+                                            const arch = filesRoot.fs.pendingPasswordArchive;
+                                            const dest = filesRoot.fs.pendingPasswordDest;
                                             const pw = win.modalPassword;
-                                            FilesService.pendingPasswordArchive = "";
-                                            FilesService.pendingPasswordDest = "";
+                                            filesRoot.fs.pendingPasswordArchive = "";
+                                            filesRoot.fs.pendingPasswordDest = "";
                                             win.modalPassword = "";
-                                            FilesService.extractArchive(arch, dest, pw);
+                                            filesRoot.fs.extractArchive(arch, dest, pw);
                                         }
                                     }
                                 }
@@ -2355,7 +2401,7 @@ Item {
 
                         // Executable file security confirmation
                         Rectangle {
-                            visible: FilesService.pendingExecPath.length > 0
+                            visible: filesRoot.fs.pendingExecPath.length > 0
                             anchors.centerIn: parent
                             width: 380
                             height: exCol.implicitHeight + 24
@@ -2383,7 +2429,7 @@ Item {
                                 UiText {
                                     width: parent.width
                                     role: "caption"
-                                    text: FilesService.pendingExecName + "\n" + Strings.filesExecWarnDesc
+                                    text: filesRoot.fs.pendingExecName + "\n" + Strings.filesExecWarnDesc
                                     color: Theme.textSecondary
                                     wrapMode: Text.WordWrap
                                 }
@@ -2395,7 +2441,7 @@ Item {
                                     ActionButton {
                                         size: "small"
                                         text: Strings.filesExecOpenAnyway
-                                        onClicked: FilesService.openExecutableConfirmed(FilesService.pendingExecPath)
+                                        onClicked: filesRoot.fs.openExecutableConfirmed(filesRoot.fs.pendingExecPath)
                                     }
                                 }
                             }

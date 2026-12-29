@@ -1,3 +1,4 @@
+import QtQml
 import Quickshell
 import Quickshell.Io
 import "services"
@@ -178,6 +179,15 @@ ShellRoot {
             FilesService.openWindow(path || "");
         }
 
+        // Another Files window (the primary one if Files is closed)
+        function newWindow(path: string): void {
+            if (LockService.locked) {
+                return;
+            }
+            ControlCenterService.hide();
+            FilesService.newWindow(path || "");
+        }
+
         // Open the folder holding a file with that file selected (kj-file-manager1 ShowItems)
         function reveal(path: string): void {
             if (LockService.locked) {
@@ -276,6 +286,20 @@ ShellRoot {
     TrayContextMenu {}
     SettingsWindow {}
     FilesWindow {}
+    // Extra Files windows (Ctrl+N / "Open in new window"), each with its own state
+    Instantiator {
+        model: FilesService.extraWindows
+        delegate: FilesWindow {
+            id: extraFiles
+            readonly property string startPath: model.startPath
+            wid: model.wid
+            fs: FilesState {
+                clipboardPaths: FilesService.clipboardPaths
+                clipboardMode: FilesService.clipboardMode
+            }
+            Component.onCompleted: extraFiles.fs.openWindow(extraFiles.startPath)
+        }
+    }
     MediaViewerWindow {}
     CapturePopover {}
     CaptureOverlay {}

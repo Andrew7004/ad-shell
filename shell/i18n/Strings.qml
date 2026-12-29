@@ -97,6 +97,8 @@ QtObject {
     readonly property string filesSortSize: tr("Size", "Tamaño")
     readonly property string filesSortType: tr("Type", "Tipo")
     readonly property string filesCtxOpen: tr("Open", "Abrir")
+    readonly property string filesCtxOpenNewWindow: tr("Open in new window", "Abrir en ventana nueva")
+    readonly property string filesNewWindow: tr("New window", "Ventana nueva")
     readonly property string filesCtxSetWallpaper: tr("Set as wallpaper", "Usar como fondo de pantalla")
     readonly property string filesCtxMountIso: tr("Mount image (.iso)", "Montar imagen (.iso)")
     readonly property string filesCtxExtractHere: tr("Extract here", "Extraer aquí")

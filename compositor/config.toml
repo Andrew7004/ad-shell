@@ -128,7 +128,7 @@ action = "overview-open"
 # Applications and session
 "Mod+Return" = { action = "spawn kitty", repeat = false }
 "Mod+D" = { action = "spawn qs ipc -c kj-shell call launcher toggle", repeat = false }
-"Mod+E" = { action = "spawn qs ipc -c kj-shell call files toggle", repeat = false }
+"Mod+E" = { action = "spawn qs ipc -c kj-shell call files newWindow \"\"", repeat = false }
 "Mod+Shift+S" = { action = "spawn qs ipc -c kj-shell call capture toggle", repeat = false }
 "Mod+Shift+R" = { action = "spawn qs ipc -c kj-shell call recorder toggle", repeat = false }
 "Print" = { action = "spawn qs ipc -c kj-shell call capture toggle", repeat = false }

@@ -1722,7 +1722,7 @@ PanelWindow {
                     // Direct Files button (Super+E)
                     Rectangle {
                         id: filesQuickBtn
-                        readonly property bool isActive: FilesService.open
+                        readonly property bool isActive: FilesService.open || FilesService.extraWindows.count > 0
 
                         anchors.verticalCenter: parent.verticalCenter
                         height: Theme.barControlHeight
@@ -1760,9 +1760,10 @@ PanelWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            // Opens Files, or another window when one is already open
                             onClicked: {
                                 ControlCenterService.hide();
-                                FilesService.toggleWindow("");
+                                FilesService.newWindow("");
                             }
                         }
                     }
