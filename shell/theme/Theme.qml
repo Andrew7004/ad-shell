@@ -347,7 +347,7 @@ QtObject {
     readonly property color windowBezelBorder: isDark
         ? Qt.rgba(1.0, 1.0, 1.0, 0.09)
         : Qt.rgba(0.0, 0.0, 0.0, 0.12)
-    readonly property color windowTitlePillBg: _useBarTint ? surfaceSecondary : (isDark ? "#1A1A1A" : "#FFFFFF")
+    readonly property color windowTitlePillBg: (isDark && barFrosted) ? _frostInsetDark : (_useBarTint ? surfaceSecondary : (isDark ? "#1A1A1A" : "#FFFFFF"))
     readonly property color windowControlFg: textSecondary
     // TopBar rail. With a custom wallpaper the rail and its modules take a faint shade of the
     // wallpaper's tone. Frosted (default): translucent over the compositor blur (kj-bar layer rule),
@@ -369,7 +369,12 @@ QtObject {
     // Translucent panels (app launcher) on the same tone
     readonly property color toneFrostedBg: surfaceFrosted
     // Inset controls on toned surfaces (path bar, search, title pill, active row): same hue, darker
-    readonly property color toneInsetBg: surfaceSecondary
+    // Dark + frosted: title pills, fields and selected rows stay see-through and a step lighter
+    // than the window, instead of opaque near-black bars on the translucent glass
+    readonly property color _frostInsetDark: _useBarTint
+        ? _tone(0.26, 0.17, 0.36, 0.885, 0.46)
+        : Qt.rgba(1, 1, 1, 0.07)
+    readonly property color toneInsetBg: (isDark && barFrosted) ? _frostInsetDark : surfaceSecondary
     readonly property color toneTitlePillBg: windowTitlePillBg
     readonly property color toneActiveBg: _useBarTint ? toneInsetBg : surfaceActive
     // Top bar pills (active workspace, focused window, open menus) on the toned bar
