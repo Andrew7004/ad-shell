@@ -312,56 +312,58 @@ QtObject {
     readonly property color surfaceBase: isDark ? "#141414" : "#E8E8E8"
     readonly property color surfacePrimary: isDark ? "#1A1A1A" : "#F7F7F7"
     readonly property color surfaceCard: isDark ? "#1A1A1A" : "#FFFFFF"
-    readonly property color surfaceTrack: isDark ? "#111111" : "#E2E2E2"
+    readonly property color surfaceTrack: _useBarTint ? _tone(0.3, 0.05, 0.36, 0.86, 1) : (isDark ? "#111111" : "#E2E2E2")
+
+    // Wallpaper tone ("Interface tinted by wallpaper"): the same hue at a given saturation and
+    // lightness, picked per mode (light mode gets more saturation so the tint stays visible)
+    function _tone(satDark, lightDark, satLight, lightLight, alpha) {
+        return Qt.hsla(wallpaperToneHue, isDark ? satDark : satLight, isDark ? lightDark : lightLight, alpha);
+    }
 
     readonly property color canvasBg: isDark ? "#141414" : "#F7F7F7"
-    readonly property color surfaceFrosted: isDark
-        ? Qt.rgba(26 / 255, 26 / 255, 26 / 255, 0.92)
-        : Qt.rgba(247 / 255, 247 / 255, 247 / 255, 0.92)
+    readonly property color surfaceFrosted: _useBarTint
+        ? _tone(0.2, 0.11, 0.45, 0.975, 0.92)
+        : (isDark
+            ? Qt.rgba(26 / 255, 26 / 255, 26 / 255, 0.92)
+            : Qt.rgba(247 / 255, 247 / 255, 247 / 255, 0.92))
 
     // Level 1 — Translucent outer shell for popovers & Alt+Tab (soft compositor blur)
-    readonly property color railBg: isDark
-        ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.88)
-        : Qt.rgba(232 / 255, 232 / 255, 232 / 255, 0.86)
+    readonly property color railBg: _useBarTint
+        ? _tone(0.28, 0.085, 0.38, 0.905, isDark ? 0.88 : 0.86)
+        : (isDark
+            ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.88)
+            : Qt.rgba(232 / 255, 232 / 255, 232 / 255, 0.86))
     // 100% opaque ceramic window chrome (zero background text bleed in SettingsWindow / FilesWindow)
-    readonly property color windowBezelBg: surfaceBase
+    readonly property color windowBezelBg: _useBarTint ? _tone(0.28, 0.085, 0.38, 0.905, 1) : surfaceBase
     readonly property color windowBezelBorder: isDark
         ? Qt.rgba(1.0, 1.0, 1.0, 0.09)
         : Qt.rgba(0.0, 0.0, 0.0, 0.12)
-    readonly property color windowTitlePillBg: isDark ? "#1A1A1A" : "#FFFFFF"
+    readonly property color windowTitlePillBg: _useBarTint ? surfaceSecondary : (isDark ? "#1A1A1A" : "#FFFFFF")
     readonly property color windowControlFg: textSecondary
     // High-opacity neutral ceramic rail for TopBar (no compositor blur -> zero bleed from bright windows below)
     // With a custom wallpaper the rail and its modules take a faint shade of the wallpaper's tone
     readonly property color barRailBg: _useBarTint
-        ? Qt.hsla(wallpaperToneHue, isDark ? 0.28 : 0.30, isDark ? 0.085 : 0.905, 0.96)
+        ? _tone(0.28, 0.085, 0.38, 0.905, 0.96)
         : (isDark
             ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.96)
             : Qt.rgba(232 / 255, 232 / 255, 232 / 255, 0.96))
     // Same faint tone for the Files window: bezel and cards
-    readonly property color toneWindowBg: _useBarTint
-        ? Qt.hsla(wallpaperToneHue, isDark ? 0.28 : 0.30, isDark ? 0.085 : 0.905, 1)
-        : windowBezelBg
-    readonly property color toneCardBg: barModuleBg
+    readonly property color toneWindowBg: windowBezelBg
+    readonly property color toneCardBg: railModuleBg
     // Translucent panels (app launcher) on the same tone
-    readonly property color toneFrostedBg: _useBarTint
-        ? Qt.hsla(wallpaperToneHue, isDark ? 0.2 : 0.45, isDark ? 0.11 : 0.975, 0.92)
-        : surfaceFrosted
+    readonly property color toneFrostedBg: surfaceFrosted
     // Inset controls on toned surfaces (path bar, search, title pill, active row): same hue, darker
-    readonly property color toneInsetBg: _useBarTint
-        ? Qt.hsla(wallpaperToneHue, isDark ? 0.3 : 0.28, isDark ? 0.065 : 0.895, 1)
-        : surfaceSecondary
-    readonly property color toneTitlePillBg: _useBarTint ? toneInsetBg : windowTitlePillBg
+    readonly property color toneInsetBg: surfaceSecondary
+    readonly property color toneTitlePillBg: windowTitlePillBg
     readonly property color toneActiveBg: _useBarTint ? toneInsetBg : surfaceActive
     // Top bar pills (active workspace, focused window, open menus) on the toned bar
     readonly property color toneBarActiveBg: _useBarTint ? toneInsetBg : barActiveBg
     readonly property color toneBarSurfaceActive: _useBarTint ? toneInsetBg : surfaceActive
     readonly property color toneBarSecondary: _useBarTint ? toneInsetBg : surfaceSecondary
-    readonly property color barModuleBg: _useBarTint
-        ? Qt.hsla(wallpaperToneHue, isDark ? 0.2 : 0.45, isDark ? 0.11 : 0.975, 1)
-        : railModuleBg
+    readonly property color barModuleBg: railModuleBg
 
     // Level 2 — Elevated Bento cards & modules (tonal separation, no heavy nested borders)
-    readonly property color railModuleBg: isDark ? "#1A1A1A" : "#FFFFFF"
+    readonly property color railModuleBg: _useBarTint ? _tone(0.2, 0.11, 0.45, 0.975, 1) : (isDark ? "#1A1A1A" : "#FFFFFF")
     readonly property color railModuleBorder: borderHairline
     readonly property color borderHairline: isDark
         ? Qt.rgba(1.0, 1.0, 1.0, 0.065)
@@ -371,7 +373,8 @@ QtObject {
         : Qt.rgba(1.0, 1.0, 1.0, 0.70)
 
     // Level 3 — Subtle inner control surfaces & inputs
-    readonly property color surfaceSecondary: isDark ? "#1F1F1F" : "#EFEFEF"
+    // Toned: same hue, darker than the cards (inset wells)
+    readonly property color surfaceSecondary: _useBarTint ? _tone(0.3, 0.065, 0.36, 0.885, 1) : (isDark ? "#1F1F1F" : "#EFEFEF")
 
     // Level 4 — Physical light-consistent interaction tokens (zero RGB-to-black flash)
     readonly property color stateTint: isDark ? "#FFFFFF" : "#161616"
@@ -381,9 +384,9 @@ QtObject {
     readonly property real stateActivePressOpacity: 0.14
 
     readonly property color captureVeil: Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.55)
-    readonly property color surfaceHover: isDark ? "#2C2C2C" : "#E4E4E4"
+    readonly property color surfaceHover: _useBarTint ? _tone(0.2, 0.15, 0.36, 0.9, 1) : (isDark ? "#2C2C2C" : "#E4E4E4")
     // Ceramic active surface: neutral elevated #252525 in Dark, crisp white #FFFFFF in Light (zero heavy #181818 blocks)
-    readonly property color surfaceActive: isDark ? "#252525" : "#FFFFFF"
+    readonly property color surfaceActive: _useBarTint ? _tone(0.25, 0.16, 0.5, 0.99, 1) : (isDark ? "#252525" : "#FFFFFF")
     readonly property color borderActive: isDark
         ? Qt.rgba(1.0, 1.0, 1.0, 0.13)
         : "#DCDCDC"

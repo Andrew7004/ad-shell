@@ -187,7 +187,7 @@ QtObject {
     readonly property string settingsWallpaperOpenFolder: tr("Open folder", "Abrir carpeta")
     readonly property string settingsAccentFromWallpaperLabel: tr("Accent from wallpaper", "Color del fondo de pantalla")
     readonly property string settingsBarTintLabel: tr("Interface tinted by wallpaper", "Interfaz con el tono del fondo")
-    readonly property string settingsBarTintDesc: tr("Give the top bar, the app menu and the Files window a subtle shade of the wallpaper's tone", "Darle a la barra de arriba, al menú de apps y a la ventana de Archivos un matiz sutil del tono del fondo de pantalla")
+    readonly property string settingsBarTintDesc: tr("Give the bar, menus and shell windows (Files, Settings) a subtle shade of the wallpaper's tone", "Darle a la barra, los menús y las ventanas de la shell (Archivos, Configuración) un matiz sutil del tono del fondo de pantalla")
     readonly property string settingsAccentFromWallpaperDesc: tr("Use the wallpaper's main color instead of coral. The default wallpapers keep coral.", "Usar el color principal del fondo en lugar del coral. Los fondos predeterminados mantienen el coral.")
     readonly property string settingsTabSystem: tr("System", "Sistema")
     readonly property string settingsTabAppearance: tr("Appearance", "Apariencia")
