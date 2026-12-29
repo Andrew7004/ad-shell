@@ -45,6 +45,68 @@ QtObject {
     property real animationSpeed: 1.0     // 1.6 (Slow) .. 1.0 (Normal) .. 0.6 (Fast) .. 0.0 (Instant)
     property string gtkTheme: "Adwaita"
     property string cursorPack: "Adwaita"
+    // Cursor packs shipped as light/dark pairs (e.g. Graphite-light-cursors / Graphite-dark-cursors):
+    // "auto" follows the shell theme, "light"/"dark" pin one variant
+    property string cursorColor: "auto"
+
+    // "Graphite-light-nord-cursors" -> { base: "Graphite", variant: "light", rest: "-nord-cursors" }
+    function _cursorPair(pack) {
+        const m = /^(.+?)-(light|dark)(-.*)?$/i.exec(pack || "");
+        return m ? { base: m[1], variant: m[2].toLowerCase(), rest: m[3] || "" } : null;
+    }
+    readonly property bool cursorHasVariants: {
+        const p = root._cursorPair(cursorPack);
+        if (!p) {
+            return false;
+        }
+        const list = installedCursorThemes || [];
+        // Before the theme scan ran, trust the name; afterwards require both variants
+        return list.length <= 1
+            || (list.indexOf(p.base + "-light" + p.rest) >= 0 && list.indexOf(p.base + "-dark" + p.rest) >= 0);
+    }
+    // The pack actually applied to Umbriel, GTK and gsettings
+    readonly property string effectiveCursorPack: {
+        if (!cursorHasVariants) {
+            return cursorPack;
+        }
+        const p = root._cursorPair(cursorPack);
+        const v = cursorColor === "light" || cursorColor === "dark"
+            ? cursorColor
+            : (Theme.isDark ? "dark" : "light");
+        return p.base + "-" + v + p.rest;
+    }
+    onEffectiveCursorPackChanged: {
+        if (root._loaded) {
+            syncGtk(Theme.isDark);
+            syncUmbrielCursor();
+        }
+    }
+    // Chips for the cursor picker: one entry per light/dark pair
+    readonly property var cursorFamilies: {
+        const list = installedCursorThemes || [];
+        const out = [];
+        const seen = {};
+        for (let i = 0; i < list.length; ++i) {
+            const p = root._cursorPair(list[i]);
+            const hasPair = p && list.indexOf(p.base + "-" + (p.variant === "light" ? "dark" : "light") + p.rest) >= 0;
+            const key = hasPair ? (p.base + p.rest) : list[i];
+            if (seen[key]) {
+                continue;
+            }
+            seen[key] = true;
+            out.push({ key: key, label: key, pack: hasPair ? (p.base + "-light" + p.rest) : list[i] });
+        }
+        return out;
+    }
+    function cursorFamilyKey(pack) {
+        const p = root._cursorPair(pack);
+        return (p && root.cursorHasVariants) ? (p.base + p.rest) : pack;
+    }
+
+    function setCursorColor(color) {
+        cursorColor = (color === "light" || color === "dark") ? color : "auto";
+        scheduleSave();
+    }
     property int cursorSize: 24
     property string weatherCity: Strings.weatherDefaultCity
     property real weatherLat: 0.0
@@ -322,7 +384,7 @@ QtObject {
             themeSyncPath, "sync-desktop",
             "--mode", mode,
             "--gtk-theme", gtkTheme,
-            "--cursor-theme", cursorPack,
+            "--cursor-theme", effectiveCursorPack,
             "--cursor-size", String(cursorSize),
             "--qt-sync", qtSyncEnabled ? "1" : "0",
             "--style", qtStyle,
@@ -630,6 +692,7 @@ QtObject {
             animationSpeed: root.animationSpeed,
             gtkTheme: root.gtkTheme,
             cursorPack: root.cursorPack,
+            cursorColor: root.cursorColor,
             cursorSize: root.cursorSize,
             weatherCity: root.weatherCity,
             weatherLat: root.weatherLat,
@@ -824,6 +887,9 @@ QtObject {
             if (typeof d.gtkTheme === "string" && d.gtkTheme.trim().length > 0) {
                 gtkTheme = d.gtkTheme.trim();
             }
+            if (d.cursorColor === "auto" || d.cursorColor === "light" || d.cursorColor === "dark") {
+                cursorColor = d.cursorColor;
+            }
             if (typeof d.cursorPack === "string" && d.cursorPack.trim().length > 0) {
                 cursorPack = d.cursorPack.trim();
             }
@@ -831,6 +897,10 @@ QtObject {
                 cursorSize = d.cursorSize;
             }
             syncUmbrielCursor();
+            if (cursorHasVariants) {
+                // The light/dark variant may differ from the one GTK last got (theme changed while off)
+                syncGtk(Theme.isDark);
+            }
             if (typeof d.weatherCity === "string" && d.weatherCity.trim().length > 0
                 && typeof d.weatherLat === "number" && typeof d.weatherLon === "number") {
                 weatherCity = d.weatherCity.trim();
@@ -1006,9 +1076,10 @@ QtObject {
     }
 
     function syncUmbrielCursor() {
-        if (cursorPack.length > 0) {
+        // `umbriel config set` takes a TOML value: strings need quotes
+        if (effectiveCursorPack.length > 0 && !/["\\\n]/.test(effectiveCursorPack)) {
             umbrielCursorThemeProc.running = false;
-            umbrielCursorThemeProc.command = ["umbriel", "config", "set", "input.cursor.theme", cursorPack];
+            umbrielCursorThemeProc.command = ["umbriel", "config", "set", "input.cursor.theme", "\"" + effectiveCursorPack + "\""];
             umbrielCursorThemeProc.running = true;
         }
         umbrielCursorSizeProc.running = false;
@@ -1027,9 +1098,9 @@ QtObject {
             gsettingsThemeProc.command = ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtkTheme];
             gsettingsThemeProc.running = true;
         }
-        if (cursorPack.length > 0) {
+        if (effectiveCursorPack.length > 0) {
             gsettingsCursorProc.running = false;
-            gsettingsCursorProc.command = ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", cursorPack];
+            gsettingsCursorProc.command = ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", effectiveCursorPack];
             gsettingsCursorProc.running = true;
         }
         gsettingsCursorSizeProc.running = false;
@@ -1039,7 +1110,7 @@ QtObject {
         gtkIniProc.running = false;
         gtkIniProc.command = [
             helperPath, "update-gtk-ini",
-            gtkTheme, cursorPack, String(cursorSize), isDarkMode ? "1" : "0"
+            gtkTheme, effectiveCursorPack, String(cursorSize), isDarkMode ? "1" : "0"
         ];
         gtkIniProc.running = true;
     }

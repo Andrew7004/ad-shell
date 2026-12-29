@@ -759,11 +759,11 @@ Column {
                 spacing: 4
 
                 Repeater {
-                    model: SettingsService.installedCursorThemes
+                    model: SettingsService.cursorFamilies
 
                     delegate: Rectangle {
-                        required property string modelData
-                        readonly property bool active: SettingsService.cursorPack === modelData
+                        required property var modelData
+                        readonly property bool active: SettingsService.cursorFamilyKey(SettingsService.cursorPack) === modelData.key
                         height: 24
                         implicitWidth: curChipTxt.implicitWidth + 14
                         radius: Theme.bentoRowRadius
@@ -782,7 +782,7 @@ Column {
                             anchors.centerIn: parent
                             role: "caption"
                             font.weight: active ? Font.DemiBold : Font.Medium
-                            text: modelData
+                            text: modelData.label
                             color: active ? Theme.textOnActive : Theme.textPrimary
                         }
 
@@ -791,10 +791,31 @@ Column {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: SettingsService.setCursor(modelData, SettingsService.cursorSize)
+                            onClicked: SettingsService.setCursor(modelData.pack, SettingsService.cursorSize)
                         }
                     }
                 }
+            }
+        }
+
+        // Cursor color for packs with light/dark variants: follow the theme or pin one
+        SettingsRow {
+            objectName: "app-cursor-color"
+            visible: SettingsService.cursorHasVariants
+            showDivider: true
+            title: Strings.settingsCursorColorLabel
+            description: Strings.settingsCursorColorDesc
+
+            SegmentedControl {
+                model: [
+                    { value: "auto", label: Strings.settingsCursorColorAuto },
+                    { value: "light", label: Strings.settingsCursorColorLight },
+                    { value: "dark", label: Strings.settingsCursorColorDark }
+                ]
+                currentValue: SettingsService.cursorColor
+                textRole: "caption"
+                horizontalPad: 7
+                onSelected: function(val) { SettingsService.setCursorColor(val); }
             }
         }
 
@@ -921,7 +942,7 @@ Column {
                         const qtInfo = (SettingsService.qt6ctInstalled && SettingsService.qtSyncEnabled)
                             ? ("Qt " + SettingsService.qtStyle + " (" + (Theme.isDark ? Strings.themeDark : Strings.themeLight) + ")")
                             : Strings.settingsQtInactive;
-                        return SettingsService.cursorPack + " " + SettingsService.cursorSize + " px · " + qtInfo;
+                        return SettingsService.effectiveCursorPack + " " + SettingsService.cursorSize + " px · " + qtInfo;
                     }
                     color: Theme.textMuted
                     elide: Text.ElideRight
