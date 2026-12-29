@@ -25,15 +25,11 @@ PanelWindow {
     readonly property var overflowTrayItems: trayItems.length > trayLimit ? trayItems.slice(trayLimit) : []
 
     readonly property bool networkConnected: NetworkService.connectionType === "ethernet" || NetworkService.connectionType === "wifi"
-    readonly property string networkIconName: {
-        if (NetworkService.connectionType === "ethernet") {
-            return "network";
-        }
-        if (NetworkService.connectionType === "wifi") {
-            return "wifi";
-        }
-        return "wifi-off";
-    }
+    // One "connections" icon (globe) stands for wired, Wi-Fi and Bluetooth; it dims with no network,
+    // and its side dot lights up when there is a network or a Bluetooth device connected
+    readonly property string networkIconName: "globe"
+    readonly property bool connectionsActive: networkConnected
+        || (BluetoothService.powered && BluetoothService.hasConnectedDevice)
 
     onOverflowTrayItemsChanged: {
         if (overflowTrayItems.length === 0) {
@@ -2380,7 +2376,7 @@ PanelWindow {
                         color: Theme.borderHairline
                     }
 
-                    // Status zone: Volume + Network (side green dot) -> ControlCenterPopover
+                    // Status zone: Volume + Connections globe (network, Wi-Fi, Bluetooth; side green dot) -> ControlCenterPopover
                     Rectangle {
                         id: statusPill
                         readonly property bool isHubOpen: ControlCenterService.activePopover === "control"
@@ -2469,8 +2465,8 @@ PanelWindow {
                                     width: 2
                                     height: 10
                                     radius: 1
-                                    color: barWindow.networkConnected ? statusPill.statusDotColor : Theme.textMuted
-                                    opacity: barWindow.networkConnected ? 1.0 : 0.25
+                                    color: barWindow.connectionsActive ? statusPill.statusDotColor : Theme.textMuted
+                                    opacity: barWindow.connectionsActive ? 1.0 : 0.25
                                 }
                             }
 
