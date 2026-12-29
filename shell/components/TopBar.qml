@@ -432,8 +432,9 @@ PanelWindow {
                     height: Theme.barModuleHeight
                     radius: Theme.radiusRailModule
                     color: Theme.toneBarActiveBg
+                    // The focused app's pill is outlined in the accent colour
                     border.width: Theme.borderWidth
-                    border.color: Theme.barActiveBorder
+                    border.color: Theme.accent
                     x: windowStripHost.focusedWinItem ? windowStripHost.focusedWinItem.x : 0
                     width: windowStripHost.focusedWinItem ? windowStripHost.focusedWinItem.width : 0
                     z: 1
