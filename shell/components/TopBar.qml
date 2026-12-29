@@ -2430,7 +2430,7 @@ PanelWindow {
                                 }
                             }
 
-                            // Volume
+                            // Volume (icon only; the level shows in the control center and the OSD)
                             Row {
                                 visible: AudioService.available
                                 anchors.verticalCenter: parent.verticalCenter
@@ -2447,17 +2447,6 @@ PanelWindow {
                                         : (AudioService.muted ? Theme.textMuted : Theme.barTextPrimary)
                                 }
 
-                                UiText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.ceil(implicitWidth)
-                                    role: "title"
-                                    font.weight: Font.Medium
-                                    tabular: true
-                                    text: (AudioService.muted ? 0 : AudioService.volumePercent) + "%"
-                                    color: statusPill.isHubOpen
-                                        ? Theme.barTextOnActive
-                                        : (AudioService.muted ? Theme.textMuted : Theme.barTextPrimary)
-                                }
                             }
 
                             // Network icon (crisp 16px, integer-aligned) + lateral 2x10 ceramic status micro-bar
