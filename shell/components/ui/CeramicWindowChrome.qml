@@ -26,6 +26,62 @@ Rectangle {
     signal maximizeRequested()
     signal closeRequested()
 
+    // Minimize: the window first collapses up into its top edge, toward the bar, and fades;
+    // only then is minimizeRequested emitted. Umbriel 1.1.0 can only shrink a minimizing
+    // window toward the bottom of the screen, and an already invisible window shows none of
+    // that. The window's look comes back once the compositor has hidden it.
+    property real _lift: 0
+    readonly property Item _liftTarget: (targetWindow && targetWindow.contentItem) ? targetWindow.contentItem : null
+
+    function requestMinimize() {
+        if (!Theme.motionEnabled || !_liftTarget || liftAnim.running) {
+            minimizeRequested();
+            return;
+        }
+        liftReset.stop();
+        _liftTarget.transform = [liftScale];
+        liftAnim.restart();
+    }
+
+    on_LiftChanged: {
+        if (_liftTarget) {
+            _liftTarget.opacity = 1.0 - _lift;
+        }
+    }
+
+    Scale {
+        id: liftScale
+        origin.x: root._liftTarget ? root._liftTarget.width / 2 : 0
+        origin.y: 0
+        xScale: 1.0 - 0.6 * root._lift
+        yScale: 1.0 - 0.9 * root._lift
+    }
+
+    NumberAnimation {
+        id: liftAnim
+        target: root
+        property: "_lift"
+        from: 0.0
+        to: 1.0
+        duration: Math.round(230 * Theme.motionScale)
+        easing.type: Easing.InCubic
+        onFinished: {
+            root.minimizeRequested();
+            liftReset.restart();
+        }
+    }
+
+    Timer {
+        id: liftReset
+        interval: 700
+        onTriggered: {
+            root._lift = 0;
+            if (root._liftTarget) {
+                root._liftTarget.transform = [];
+            }
+        }
+    }
+
     radius: frameless ? 0 : 14
     color: Theme.windowBezelBg
     antialiasing: true
@@ -173,7 +229,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.minimizeRequested()
+                    onClicked: root.requestMinimize()
                 }
             }
 
