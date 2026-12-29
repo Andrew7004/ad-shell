@@ -15,7 +15,7 @@ A personal fork of [kj-shell](https://github.com/sebitaandrut/kj-shell): a minim
 
 > **AI Disclaimer:** This project was created and refined with the assistance of AI tools. Review the scripts and configuration files before running them on your system.
 
-kj-shell is a **Ceramic Coral** desktop shell: a three-island top bar, launcher, file manager, control center and settings written in Qt6/QML, with stdlib-only Python helpers (`scripts/kj-*`), engineered for **0.00% idle CPU** on **Arch Linux** and **Ubuntu / Debian**.
+kj-shell is a **Ceramic Coral** desktop shell: a three-island top bar, launcher, file manager, control center and settings written in Qt6/QML, with stdlib-only Python helpers (`scripts/kj-*`), engineered for **0.00% idle CPU** on **Arch Linux**, **Ubuntu / Debian** and, in this fork, **Fedora**.
 
 **ad-shell** keeps all of that and adds a frosted-glass look that follows your wallpaper, a much more capable Files app, window grouping in the bar, phone integration and many fixes found in everyday use. Inside the system it is still called `kj-shell` (same commands, folders and session name), so everything in the original documentation still applies.
 
@@ -99,10 +99,11 @@ Then choose **kj-shell (Umbriel)** on the login screen. The options below are th
 ## Requirements
 - **Arch Linux:** `pacman` and `sudo` (official repositories; optional `paru`/`yay` for AUR `gpu-screen-recorder`).
 - **Ubuntu / Debian:** Ubuntu 25.04+ / 26.04 LTS or Debian Trixie/Sid (Qt 6.8+ and Python 3.11+ recommended) with `apt-get` and `sudo`.
+- **Fedora:** Fedora 44+ (Workstation, KDE Plasma or any spin) with `dnf` and `sudo`.
 
 ## Installation
 
-`install.sh` automatically detects **Arch Linux** (`pacman`) or **Ubuntu / Debian** (`apt-get`) via `/etc/os-release`.
+`install.sh` automatically detects **Arch Linux** (`pacman`), **Ubuntu / Debian** (`apt-get`) or **Fedora** (`dnf`) via `/etc/os-release`.
 
 ```bash
 ./install.sh --dry-run                       # Preview every action without modifying the system
@@ -118,6 +119,14 @@ Then choose **kj-shell (Umbriel)** on the login screen. The options below are th
 - **Umbriel:** Installed from the official Noctalia signed APT repository (`https://pkg.noctalia.dev/deb`). `install.sh` extracts only the GPG keyring via `dpkg-deb --fsys-tarfile` (never runs `dpkg -i` as `root`).
 - **Quickshell:** Installed from official Ubuntu/Debian APT repositories when available. On older Ubuntu releases where it is absent, `install.sh` asks confirmation before adding `ppa:avengemedia/danklinux` and applies strict APT pinning (`/etc/apt/preferences.d/kj-quickshell-ppa.pref`) scoped **exclusively** to `quickshell`.
 - **Optional `.rar` extraction:** On Ubuntu, `unrar` requires the `multiverse` repository; `install.sh` treats it as best-effort and will not abort if unavailable.
+
+### Fedora Notes
+- **Quickshell** comes from Fedora's official repositories (packaged since Fedora 44).
+- **Umbriel** is not in Fedora's official repositories yet. `install.sh` asks before enabling the community Copr [`scottames/noctalia`](https://copr.fedorainfracloud.org/coprs/scottames/noctalia/), which packages Umbriel for Fedora 44+ (x86_64 and aarch64).
+- **FFmpeg:** Fedora's `ffmpeg-free` is used. Video thumbnails and playback of patent-encumbered codecs (H.264/HEVC) need RPM Fusion's `ffmpeg`.
+- **Archives:** `--with-archives` installs `7zip`; `unrar` is only available from RPM Fusion nonfree.
+- **Fedora KDE:** SDDM or Plasma Login stays your login screen; pick **kj-shell (Umbriel)** there. `--replace-dm` switches to greetd (Fedora's `greetd` package ships its SELinux policy). If the greetd login screen ever fails, `Ctrl+Alt+F2` and `sudo systemctl disable greetd.service && sudo systemctl enable sddm.service` bring SDDM back.
+- Fedora support is new and was checked with a dry run of the installer, not yet on a real Fedora machine: reports are welcome.
 
 ### Coexisting with GNOME, KDE Plasma, or Sway
 - `install.sh` registers `/usr/share/wayland-sessions/kj-shell.desktop` (`kj-shell (Umbriel)`) so you can select it directly from **GDM, SDDM, LightDM, or `greetd`**.

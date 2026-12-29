@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Idempotent multi-distro installer for kj-shell (Arch Linux & Ubuntu/Debian: Umbriel + Quickshell + greetd)
+# Idempotent multi-distro installer for kj-shell (Arch Linux, Ubuntu/Debian & Fedora: Umbriel + Quickshell + greetd)
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -153,8 +153,10 @@ if [[ "$DISTRO_ID" == "arch" || "$DISTRO_ID_LIKE" == *"arch"* ]] && command -v p
     DISTRO_FAMILY="arch"
 elif [[ "$DISTRO_ID" == "ubuntu" || "$DISTRO_ID" == "debian" || "$DISTRO_ID_LIKE" == *"debian"* || "$DISTRO_ID_LIKE" == *"ubuntu"* ]] && command -v apt-get >/dev/null 2>&1; then
     DISTRO_FAMILY="debian"
+elif [[ "$DISTRO_ID" == "fedora" || "$DISTRO_ID_LIKE" == *"fedora"* ]] && command -v dnf >/dev/null 2>&1; then
+    DISTRO_FAMILY="fedora"
 else
-    echo "Error: unsupported distribution (${DISTRO_ID:-unknown}). Supported: Arch Linux, Ubuntu, Debian." >&2
+    echo "Error: unsupported distribution (${DISTRO_ID:-unknown}). Supported: Arch Linux, Ubuntu, Debian, Fedora." >&2
     exit 1
 fi
 
@@ -352,12 +354,69 @@ EOF
     fi
 }
 
+install_deps_fedora() {
+    # Fedora 44+ ships Quickshell; Umbriel is not in the official repos yet and comes from
+    # the community Copr scottames/noctalia (asked first). ffmpeg-free is Fedora's FFmpeg build.
+    local DNF_PKGS=(
+        ca-certificates curl python3
+        qt6-qtbase qt6-qtdeclarative qt6-qtwayland qt6-qtsvg qt6-qtimageformats qt6-qtmultimedia
+        ffmpeg-free ibm-plex-sans-fonts ibm-plex-mono-fonts rsms-inter-vf-fonts
+        NetworkManager bluez
+        pipewire wireplumber pipewire-pulseaudio pipewire-alsa
+        xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
+        xdg-user-dirs xdg-utils libnotify udisks2
+        grim slurp wl-clipboard glib2 bsdtar util-linux
+        mate-polkit qt6ct python3-gobject pulseaudio-utils
+    )
+    [[ "$SKIP_GREETD" -eq 0 ]]    && DNF_PKGS+=(greetd)
+    [[ "$WITH_KITTY" -eq 1 ]]     && DNF_PKGS+=(kitty)
+    [[ "$WITH_ARCHIVES" -eq 1 ]]  && DNF_PKGS+=(7zip)
+    [[ "$WITH_RECORDER" -eq 1 ]]  && DNF_PKGS+=(wf-recorder)
+
+    log "Installing/verifying Fedora packages (${#DNF_PKGS[@]})..."
+    run_cmd sudo dnf install -y "${DNF_PKGS[@]}"
+    if [[ "$WITH_ARCHIVES" -eq 1 ]]; then
+        warn "'unrar' is not in Fedora's repositories (it is in RPM Fusion nonfree); .rar files open with 7zip where possible."
+    fi
+
+    # 1a. Quickshell: official Fedora package (Fedora 44 and later)
+    if ! command -v qs >/dev/null 2>&1; then
+        run_cmd sudo dnf install -y quickshell \
+            || warn "Quickshell is not available for this Fedora release (it is packaged from Fedora 44). See https://quickshell.org before starting kj-shell."
+    fi
+
+    # 1b. Umbriel: community Copr, enabled only after confirmation
+    if ! command -v umbriel >/dev/null 2>&1; then
+        if dnf list --available umbriel >/dev/null 2>&1; then
+            run_cmd sudo dnf install -y umbriel
+        elif [[ "$DRY_RUN" -eq 1 ]]; then
+            printf '[dry-run] prompt confirmation to enable Copr scottames/noctalia and install umbriel\n'
+        else
+            log "Umbriel is not in Fedora's official repositories."
+            read -r -p "Enable the community Copr scottames/noctalia to install Umbriel? [y/N]: " copr_ans
+            if [[ "${copr_ans,,}" == "y" || "${copr_ans,,}" == "s" ]]; then
+                # 'dnf copr' comes from dnf5-plugins (Fedora 41+) or dnf-plugins-core (older dnf)
+                if command -v dnf5 >/dev/null 2>&1; then
+                    sudo dnf install -y dnf5-plugins
+                else
+                    sudo dnf install -y dnf-plugins-core
+                fi
+                sudo dnf copr enable -y scottames/noctalia
+                sudo dnf install -y umbriel
+            else
+                echo "Aborted. Install 'umbriel' manually (https://github.com/noctalia-dev/umbriel) and re-run ./install.sh." >&2
+                exit 1
+            fi
+        fi
+    fi
+}
+
 log "Detected distribution: ${DISTRO_ID:-unknown} (family: $DISTRO_FAMILY)"
-if [[ "$DISTRO_FAMILY" == "arch" ]]; then
-    install_deps_arch
-else
-    install_deps_debian
-fi
+case "$DISTRO_FAMILY" in
+    arch)   install_deps_arch ;;
+    debian) install_deps_debian ;;
+    fedora) install_deps_fedora ;;
+esac
 
 # 2. XDG directories and user configuration
 log "Configuring XDG directories in $XDG_CFG..."
@@ -516,21 +575,25 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
         exit 1
     fi
 
-    # Detect other enabled display managers (Arch & Debian/Ubuntu service names)
+    # Detect other enabled display managers (Arch, Debian/Ubuntu & Fedora service names)
     EXISTING_DMS=()
-    for dm in gdm gdm3 sddm lightdm ly lxdm; do
+    for dm in gdm gdm3 sddm plasmalogin lightdm ly lxdm; do
         if systemctl is-enabled "${dm}.service" >/dev/null 2>&1; then
             EXISTING_DMS+=("${dm}.service")
         fi
     done
 
-    # Detect distro greetd user (Arch: 'greeter', Debian/Ubuntu: '_greetd')
+    # Detect distro greetd user (Arch: 'greeter', Debian/Ubuntu: '_greetd', Fedora: 'greetd')
     if id -u greeter >/dev/null 2>&1; then
         GREETD_USER="greeter"
     elif id -u _greetd >/dev/null 2>&1; then
         GREETD_USER="_greetd"
+    elif id -u greetd >/dev/null 2>&1; then
+        GREETD_USER="greetd"
     elif [[ "$DISTRO_FAMILY" == "debian" ]]; then
         GREETD_USER="_greetd"
+    elif [[ "$DISTRO_FAMILY" == "fedora" ]]; then
+        GREETD_USER="greetd"
     else
         GREETD_USER="greeter"
     fi

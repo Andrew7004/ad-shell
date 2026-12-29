@@ -136,7 +136,7 @@ fi
 # 4. Safe Display Manager restoration BEFORE deleting greeter assets (prevents boot lockout)
 if [[ "$KEEP_DM" -eq 0 ]] && systemctl is-enabled greetd.service >/dev/null 2>&1; then
     ALT_DMS=()
-    for dm in gdm gdm3 sddm lightdm ly lxdm; do
+    for dm in gdm gdm3 sddm plasmalogin lightdm ly lxdm; do
         if systemctl list-unit-files "${dm}.service" --no-legend 2>/dev/null | grep -q "^${dm}\.service"; then
             ALT_DMS+=("${dm}.service")
         fi
@@ -197,4 +197,6 @@ if command -v pacman >/dev/null 2>&1; then
     log "Optional: to remove core compositor/shell packages manually, run: sudo pacman -Rs umbriel quickshell"
 elif command -v apt-get >/dev/null 2>&1; then
     log "Optional: to remove core compositor/shell packages manually, run: sudo apt remove umbriel quickshell"
+elif command -v dnf >/dev/null 2>&1; then
+    log "Optional: to remove core compositor/shell packages manually, run: sudo dnf remove umbriel quickshell (and 'sudo dnf copr disable scottames/noctalia')"
 fi

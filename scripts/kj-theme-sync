@@ -211,6 +211,8 @@ def cmd_detect_qt(args: argparse.Namespace) -> None:
     breeze_paths = [Path("/usr/lib/qt6/plugins/styles/breeze6.so"), Path("/usr/lib/qt/plugins/styles/breeze.so")]
     # Debian/Ubuntu install Qt plugins under the multiarch triplet (e.g. /usr/lib/x86_64-linux-gnu/qt6/...)
     breeze_paths += sorted(Path("/usr/lib").glob("*/qt6/plugins/styles/breeze6.so"))
+    # Fedora keeps 64-bit Qt plugins under /usr/lib64
+    breeze_paths.append(Path("/usr/lib64/qt6/plugins/styles/breeze6.so"))
     if any(p.is_file() for p in breeze_paths):
         styles.append("Breeze")
 
