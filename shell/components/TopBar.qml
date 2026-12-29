@@ -903,7 +903,7 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: ControlCenterService.togglePopover("weather")
+                        onClicked: ControlCenterService.togglePopoverAt("weather", clockMouse)
                     }
                 }
 
@@ -1119,7 +1119,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: ControlCenterService.togglePopover("media")
+                                onClicked: ControlCenterService.togglePopoverAt("media", mediaPillMouse)
                             }
                         }
                     }
@@ -1445,7 +1445,7 @@ PanelWindow {
                                 hoverSwingAnim.restart();
                             }
                         }
-                        onClicked: ControlCenterService.togglePopover("notifications")
+                        onClicked: ControlCenterService.togglePopoverAt("notifications", bellMouse)
                     }
                 }
             }
@@ -1695,7 +1695,7 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: ControlCenterService.togglePopover("monitor")
+                        onClicked: ControlCenterService.togglePopoverAt("monitor", monitorMouse)
                     }
                 }
             }
@@ -2015,7 +2015,8 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: ControlCenterService.toggleTrayOverflow(barWindow.screen)
+                                onClicked: ControlCenterService.toggleTrayOverflow(barWindow.screen,
+                                    overflowMouse.mapToItem(null, overflowMouse.width / 2, 0).x)
                             }
                         }
                     }
@@ -2196,13 +2197,18 @@ PanelWindow {
         sourceComponent: Component {
             PanelWindow {
                 screen: barWindow.screen
+                // Centered under the overflow button, kept inside the screen margins
+                readonly property real _maxLeft: Math.max(Theme.barSideMargin, barWindow.width - implicitWidth - Theme.barSideMargin)
                 anchors {
                     top: true
-                    right: true
+                    left: true
                 }
                 margins {
                     top: Theme.popoverTopOffset
-                    right: Theme.barSideMargin
+                    left: ControlCenterService.trayOverflowAnchorX < 0
+                        ? _maxLeft
+                        : Math.round(Math.max(Theme.barSideMargin, Math.min(_maxLeft,
+                            ControlCenterService.trayOverflowAnchorX - implicitWidth / 2)))
                 }
                 implicitWidth: overflowRow.implicitWidth + (Theme.bentoPadding * 2) + 12
                 implicitHeight: 36 + (Theme.bentoPadding * 2)

@@ -82,14 +82,16 @@ Loader {
 
             Component.onCompleted: playEnter()
 
+            // Centered under the bar capsule that opened it (right edge when opened another way)
+            readonly property real _screenW: screen ? screen.width : 1920
             anchors {
                 top: true
-                right: true
+                left: true
             }
 
             margins {
                 top: Theme.popoverTopOffset - 8
-                right: Theme.barSideMargin
+                left: ControlCenterService.popoverLeft(_screenW, implicitWidth, _screenW - implicitWidth - Theme.barSideMargin)
             }
 
             implicitWidth: 344

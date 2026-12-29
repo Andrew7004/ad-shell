@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell
+import "../theme"
 
 QtObject {
     id: root
@@ -12,6 +13,8 @@ QtObject {
     // SystemTray overflow menu & tray context menu state (shared with PopoverBackdrop)
     property bool trayOverflowOpen: false
     property var trayOverflowScreen: null
+    // Center (bar coordinates) of the overflow button, or -1: the menu then sits at the right edge
+    property real trayOverflowAnchorX: -1
     property bool trayMenuOpen: false
     property var trayMenuHandle: null
     property string trayMenuTitle: ""
@@ -32,10 +35,39 @@ QtObject {
 
     readonly property bool open: activePopover.length > 0
 
+    // Horizontal center (bar coordinates) of the button that opened the popover, or -1 when it
+    // was opened without one (IPC, keyboard): popovers then keep their default position
+    property real popoverAnchorX: -1
+    property bool _anchorPending: false
+
+    function togglePopoverAt(name, item) {
+        if (item) {
+            const p = item.mapToItem(null, item.width / 2, 0);
+            popoverAnchorX = p.x;
+            _anchorPending = true;
+        }
+        togglePopover(name, "");
+    }
+
+    // Left edge for a popover of width w on a screen of width screenW: centered under its
+    // button, kept inside the screen margins
+    function popoverLeft(screenW, w, fallback) {
+        if (popoverAnchorX < 0) {
+            return fallback;
+        }
+        const minLeft = Theme.barSideMargin;
+        const maxLeft = Math.max(minLeft, screenW - w - Theme.barSideMargin);
+        return Math.round(Math.max(minLeft, Math.min(maxLeft, popoverAnchorX - w / 2)));
+    }
+
     function showPopover(name, subView) {
         if (name !== "control" && name !== "weather" && name !== "notifications" && name !== "media" && name !== "monitor") {
             return;
         }
+        if (!_anchorPending) {
+            popoverAnchorX = -1;
+        }
+        _anchorPending = false;
         const prevPopover = activePopover;
         const prevSubView = activeSubView;
         const nextSub = (name === "control" && (subView === "wifi" || subView === "bluetooth" || subView === "audio"))
@@ -104,8 +136,9 @@ QtObject {
         closeTrayMenu();
     }
 
-    function toggleTrayOverflow(screenObj) {
+    function toggleTrayOverflow(screenObj, anchorX) {
         const nextOpen = !trayOverflowOpen;
+        trayOverflowAnchorX = (typeof anchorX === "number") ? anchorX : -1;
         hide();
         LauncherService.hide();
         CaptureService.close();
