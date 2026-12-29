@@ -2454,7 +2454,8 @@ PanelWindow {
                                 Icon {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: barWindow.networkIconName
-                                    size: 16
+                                    // The globe's circle fills its box; 13px matches the speaker icon's height
+                                    size: 13
                                     color: statusPill.isHubOpen
                                         ? Theme.barTextOnActive
                                         : (barWindow.networkConnected ? Theme.barTextPrimary : Theme.textMuted)
