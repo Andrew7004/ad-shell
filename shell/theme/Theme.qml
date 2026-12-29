@@ -539,7 +539,7 @@ QtObject {
     readonly property real animBlurOpacityFloor: 0.42
 
     // Formal typography scale (reactive via SettingsService, integer-rounded for crisp 1:1 QHD)
-    property string fontFamily: "IBM Plex Sans"
+    property string fontFamily: "Inter Variable"
     property string monoFontFamily: "JetBrains Mono"
     property real fontScale: 1.0 // Derived from uiFontSize / 12.0 for legacy consumers
     property int uiFontSize: 12       // 9..18 px (body; micro/caption derived proportionally)

@@ -112,7 +112,7 @@ def format_palette_conf(palette: dict) -> str:
 
 
 def format_qt_font(family: str, pt_size: int) -> str:
-    clean = (family or "IBM Plex Sans").replace(",", " ").strip()
+    clean = (family or "Inter Variable").replace(",", " ").strip()
     return f'"{clean},{pt_size},-1,5,400,0,0,0,0,0,0,0,0,0,0,1"'
 
 
@@ -594,7 +594,7 @@ def main() -> None:
     p_qt = sub.add_parser("sync-qt")
     p_qt.add_argument("--mode", choices=("light", "dark"), required=True)
     p_qt.add_argument("--style", default="Fusion")
-    p_qt.add_argument("--ui-font", default="IBM Plex Sans")
+    p_qt.add_argument("--ui-font", default="Inter Variable")
     p_qt.add_argument("--mono-font", default="JetBrains Mono")
     p_qt.add_argument("--font-scale", type=float, default=1.0)
     p_qt.add_argument("--ui-font-pt", type=int, default=0)
@@ -602,7 +602,7 @@ def main() -> None:
     p_qt.add_argument("--icon-theme", default="")
 
     p_gtk = sub.add_parser("sync-gtk-font")
-    p_gtk.add_argument("--ui-font", default="IBM Plex Sans")
+    p_gtk.add_argument("--ui-font", default="Inter Variable")
     p_gtk.add_argument("--font-scale", type=float, default=1.0)
     p_gtk.add_argument("--ui-font-pt", type=int, default=0)
 
@@ -613,7 +613,7 @@ def main() -> None:
     p_desk.add_argument("--cursor-size", type=int, default=24)
     p_desk.add_argument("--qt-sync", type=int, default=1)
     p_desk.add_argument("--style", default="Fusion")
-    p_desk.add_argument("--ui-font", default="IBM Plex Sans")
+    p_desk.add_argument("--ui-font", default="Inter Variable")
     p_desk.add_argument("--mono-font", default="JetBrains Mono")
     p_desk.add_argument("--font-scale", type=float, default=1.0)
     p_desk.add_argument("--ui-font-pt", type=int, default=0)

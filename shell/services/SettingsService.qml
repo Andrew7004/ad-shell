@@ -121,7 +121,7 @@ QtObject {
     property int toastDurationSec: 5 // 3 | 5 | 8
 
     // Phase 2 persisted settings (Typography & Qt5/Qt6 theming)
-    property string uiFont: "IBM Plex Sans"
+    property string uiFont: "Inter Variable"
     property string monoFont: "JetBrains Mono"
     property real fontScale: 1.0
     property int uiFontSize: 12
@@ -161,9 +161,9 @@ QtObject {
     property var installedCursorThemes: ["Adwaita"]
 
     // On-demand font discovery via fc-list (populated only when TypographyTab opens)
-    property var availableUiFonts: ["IBM Plex Sans"]
+    property var availableUiFonts: ["Inter Variable"]
     property var availableMonoFonts: ["JetBrains Mono"]
-    property var recommendedUiFonts: ["IBM Plex Sans"]
+    property var recommendedUiFonts: ["Inter Variable"]
     property var recommendedMonoFonts: ["JetBrains Mono"]
 
     // On-demand Qt environment detection (populated only when AppearanceTab opens)
@@ -670,7 +670,7 @@ QtObject {
     }
 
     function resetTypography() {
-        uiFont = "IBM Plex Sans";
+        uiFont = "Inter Variable";
         monoFont = "JetBrains Mono";
         fontScale = 1.0;
         uiFontSize = 12;
@@ -1225,7 +1225,7 @@ QtObject {
                     root.availableUiFonts = list;
                     root.recommendedUiFonts = root._filterRecommended(
                         list,
-                        ["IBM Plex Sans", "Inter", "Geist", "Plus Jakarta Sans", "Noto Sans"]
+                        ["Inter Variable", "Inter", "IBM Plex Sans", "Geist", "Plus Jakarta Sans", "Noto Sans"]
                     );
                 }
             }

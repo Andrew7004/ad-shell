@@ -163,7 +163,7 @@ install_deps_arch() {
         umbriel quickshell python
         qt6-base qt6-declarative qt6-wayland qt6-svg qt6-imageformats
         qt6-multimedia qt6-multimedia-ffmpeg ffmpeg
-        ttf-ibm-plex
+        ttf-ibm-plex inter-font
         networkmanager bluez bluez-utils
         pipewire wireplumber pipewire-pulse pipewire-alsa
         xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
@@ -204,7 +204,7 @@ install_deps_debian() {
         qml6-module-qtquick qml6-module-qtquick-controls
         qml6-module-qtquick-layouts qml6-module-qtquick-shapes
         qml6-module-qtmultimedia qt6-svg-plugins qt6-image-formats-plugins qt6-wayland
-        ffmpeg fonts-ibm-plex
+        ffmpeg fonts-ibm-plex fonts-inter-variable
         network-manager bluez
         pipewire wireplumber pipewire-pulse pipewire-alsa
         xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
