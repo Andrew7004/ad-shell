@@ -2,15 +2,16 @@
 
 # ad-shell
 
-**A personal fork of [kj-shell](https://github.com/sebitaandrut/kj-shell): a minimalist Wayland desktop built with Umbriel and Quickshell, tuned for daily use on Ubuntu.**
+A personal fork of [kj-shell](https://github.com/sebitaandrut/kj-shell): a minimalist Wayland desktop<br>built with Umbriel and Quickshell, tuned for daily use on Ubuntu.
 
-<img src="docs/screenshots/hero.jpg" alt="ad-shell desktop with the app launcher open over a soft coral wallpaper" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.webp">
+  <img src="docs/screenshots/hero-light.webp" alt="ad-shell desktop: frosted top bar, Files window and the app launcher" width="100%">
+</picture>
 
-<sub>Frosted top bar, wallpaper-toned launcher and Inter as the interface font. Light mode.</sub>
+<sub>Screenshots follow your GitHub theme: light or dark, each on the shell's own default wallpaper.</sub>
 
 </div>
-
----
 
 > **AI Disclaimer:** This project was created and refined with the assistance of AI tools. Review the scripts and configuration files before running them on your system.
 
@@ -22,66 +23,56 @@ kj-shell is a **Ceramic Coral** desktop shell: a three-island top bar, launcher,
 
 ### Frosted glass that follows your wallpaper
 
-The bar, menus, launcher, Files and Settings are translucent with a blurred backdrop, like the Windows taskbar. The accent color and the tint of every surface are taken from the wallpaper's dominant hue, and text uses a soft gray-black instead of pure black. **Inter** is the default interface font and is installed by `install.sh`.
+The bar, menus, launcher, Files and Settings are translucent over a blurred backdrop. The accent color and the tint of every surface come from the wallpaper's dominant hue, text uses a soft gray-black instead of pure black, and **Inter** is the default interface font.
 
-<p align="center">
-  <img src="docs/screenshots/bar-light.png" alt="Top bar in light mode" width="100%"><br>
-  <img src="docs/screenshots/bar-dark.png" alt="Top bar in dark mode" width="100%">
-</p>
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/dark.jpg" alt="Files window in dark mode"></td>
-    <td width="50%"><img src="docs/screenshots/settings.jpg" alt="Settings, Typography tab"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Dark mode keeps the bar readable over light wallpapers</sub></td>
-    <td align="center"><sub>Settings: fonts and sizes, shared with GTK and Qt apps</sub></td>
-  </tr>
-</table>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/bar-dark.webp">
+  <img src="docs/screenshots/bar-light.webp" alt="The top bar: window pill and status island" width="100%">
+</picture>
 
 ### A Files app for every day
 
-<img src="docs/screenshots/files.jpg" alt="Files window showing image thumbnails in grid view" width="100%">
+- **Several windows at once:** `Super+E`, the bar button, the launcher or `Ctrl+N` open a new window when Files is already open, with copy and paste across windows.
+- **Newest first:** folders open sorted by date. Change the order in a folder and it is remembered for that folder.
+- **Right-click menu at the pointer**, with "New folder" and "Open in new window".
+- **Network places, bookmarks and archives**, and Files is the default folder handler and file chooser.
 
-- **Several windows at once:** `Super+E`, the bar button, the launcher or `Ctrl+N` open a new window when Files is already open. Copy and paste work across windows.
-- **Newest first:** every folder opens sorted by date, most recent on top. Change the order in a folder (name, date, size, type) and it is remembered for that folder.
-- **Right-click menu** opens right at the pointer, with "New folder" and "Open in new window".
-- **Network places, bookmarks, archives and "show in folder"** from other apps, and Files is the default folder handler and file chooser.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/files-dark.webp">
+  <img src="docs/screenshots/files-light.webp" alt="Files window in grid view with image thumbnails" width="100%">
+</picture>
 
-### Windows grouped by app
+### Small touches
 
-<img align="right" src="docs/screenshots/window-groups.png" alt="Three Files windows grouped in one bar pill, with the list dropped down" width="300">
+- **Windows grouped by app:** several windows of one app share a pill with a count badge; hover it and the list drops down like a blind.
+- **Capture per monitor:** choose the laptop panel, an external monitor or all of them.
+- **Files from your phone:** files sent with **KDE Connect** land in `~/Descargas/Celular` (or `~/Downloads/Phone`) and a notification opens them in Files.
 
-Several windows of the same app share one pill in the bar, with a count badge. Hover it and the list of windows drops down like a blind; click a row to focus that window, or click the pill to cycle through them. It works for every app.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/touches-dark.webp">
+  <img src="docs/screenshots/touches-light.webp" alt="Grouped windows list, capture monitor picker and a KDE Connect notification" width="100%">
+</picture>
 
-<br clear="right">
+### Settings and launcher
 
-### Screen capture per monitor
+Fonts and sizes shared with GTK and Qt apps, a wallpaper picker, microphone controls, a power profile selector, a cursor color that follows the theme, and a launcher tinted with the wallpaper's tone.
 
-<img align="right" src="docs/screenshots/capture.png" alt="Capture popover with the monitor picker" width="300">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/apps-dark.webp">
+  <img src="docs/screenshots/apps-light.webp" alt="Settings on the Typography tab and the app launcher" width="100%">
+</picture>
 
-Choose which screen a capture takes (the laptop panel, an external monitor or all of them), and area or window selection lands on the right output on multi-monitor setups.
+<details>
+<summary><b>And more</b></summary>
 
-<br clear="right">
-
-### Files from your phone
-
-<img src="docs/screenshots/phone.png" alt="Notification: file received from the phone through KDE Connect" width="340">
-
-Files sent with **KDE Connect** land in `~/Descargas/Celular` (or `~/Downloads/Phone`), and a notification opens them in Files with one click.
-
-### And more
-
-- Pick any picture as wallpaper from Settings or the Files right-click menu.
-- Microphone controls in Sound settings, and a bar indicator while it is in use.
-- Power profile selector on the battery card.
-- Cursor color that follows the theme, kept in sync with GTK and Umbriel.
 - Tray icons: left click opens the item's menu, middle click activates it.
 - A polkit agent whose password dialog stays in front.
+- A bar indicator while the microphone is in use.
 - Fixes: Wi-Fi connect, snap app icons, notifications that never expired, bar menus opening under the right button, smoother menu animations.
 
 The full list is in the [commit history](https://github.com/Andrew7004/ad-shell/commits/main).
+
+</details>
 
 ## Get it
 
