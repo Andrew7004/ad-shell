@@ -9,7 +9,8 @@ show_cheatsheet = false
 autostart = [
     "dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP",
     "qs -c kj-shell",
-    "\"${XDG_CONFIG_HOME:-$HOME/.config}/kj-shell/scripts/kj-polkit-agent\""
+    "\"${XDG_CONFIG_HOME:-$HOME/.config}/kj-shell/scripts/kj-polkit-agent\"",
+    "\"${XDG_CONFIG_HOME:-$HOME/.config}/kj-shell/scripts/kj-phone-share\""
 ]
 
 # Session environment (Qt apps and Quickshell follow the qt6ct palette and icon theme)

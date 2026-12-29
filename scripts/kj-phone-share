@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""KDE Connect companion for kj-shell: files received from a phone.
+
+KDE Connect saves received files silently in Downloads. This helper:
+  * points every paired device's share folder to Downloads/Phone (Downloads/Celular
+    in Spanish), unless the user already chose a folder for that device;
+  * listens for KDE Connect's shareReceived D-Bus signal and shows a notification
+    with the file name; clicking it opens Files with the file selected.
+
+Event-driven (D-Bus signals only), started from the compositor autostart. Does
+nothing when KDE Connect is not installed. Needs python3-gi.
+"""
+import configparser
+import os
+import subprocess
+import sys
+import urllib.parse
+
+KDECONNECT_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                              "kdeconnect")
+SHARE_IFACE = "org.kde.kdeconnect.device.share"
+DEVICE_IFACE = "org.kde.kdeconnect.device"
+KDECONNECT_BUS = "org.kde.kdeconnect"
+NOTIFY_BUS = "org.freedesktop.Notifications"
+NOTIFY_PATH = "/org/freedesktop/Notifications"
+
+
+def spanish() -> bool:
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
+        value = os.environ.get(var, "")
+        if value:
+            return value.lower().startswith("es")
+    return False
+
+
+ES = spanish()
+
+
+def tr(en: str, es: str) -> str:
+    return es if ES else en
+
+
+def downloads_dir() -> str:
+    home = os.path.expanduser("~")
+    dirs_file = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"),
+                             "user-dirs.dirs")
+    try:
+        with open(dirs_file, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("XDG_DOWNLOAD_DIR="):
+                    value = line.split("=", 1)[1].strip().strip('"')
+                    value = value.replace("$HOME", home)
+                    if value and value != home:
+                        return value
+    except OSError:
+        pass
+    return os.path.join(home, "Downloads")
+
+
+INCOMING_DIR = os.path.join(downloads_dir(), tr("Phone", "Celular"))
+
+
+def set_incoming_folder(conn, device_id: str) -> None:
+    """Give the device's share plugin the phone folder, unless one is already set."""
+    if not device_id or "/" in device_id or device_id.startswith("."):
+        return
+    device_dir = os.path.join(KDECONNECT_DIR, device_id)
+    if not os.path.isdir(device_dir):
+        return
+    cfg_dir = os.path.join(device_dir, "kdeconnect_share")
+    cfg_path = os.path.join(cfg_dir, "config")
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str
+    try:
+        parser.read(cfg_path, encoding="utf-8")
+    except configparser.Error:
+        return
+    if parser.has_option("General", "incoming_path"):
+        return
+    os.makedirs(INCOMING_DIR, exist_ok=True)
+    if not parser.has_section("General"):
+        parser.add_section("General")
+    parser.set("General", "incoming_path", INCOMING_DIR)
+    os.makedirs(cfg_dir, exist_ok=True)
+    tmp = cfg_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        parser.write(fh, space_around_delimiters=False)
+    os.replace(tmp, cfg_path)
+    # Same signal KDE Connect's own settings send, so the running daemon rereads it
+    if conn is not None:
+        try:
+            conn.emit_signal(None, "/kdeconnect/%s/kdeconnect_share" % device_id,
+                             "org.kde.kdeconnect.config", "configChanged", None)
+        except Exception:
+            pass
+
+
+def set_all_incoming_folders(conn) -> None:
+    try:
+        entries = os.listdir(KDECONNECT_DIR)
+    except OSError:
+        return
+    for entry in entries:
+        if os.path.isdir(os.path.join(KDECONNECT_DIR, entry)):
+            set_incoming_folder(conn, entry)
+
+
+def url_to_path(url: str) -> str:
+    if url.startswith("file://"):
+        return urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+    return url if url.startswith("/") else ""
+
+
+def reveal(path: str) -> None:
+    subprocess.Popen(["qs", "ipc", "-c", "kj-shell", "call", "files", "reveal", path],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main() -> int:
+    try:
+        from gi.repository import Gio, GLib
+    except ImportError:
+        print("kj-phone-share: python3-gi is required", file=sys.stderr)
+        return 1
+
+    conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    pending = {}  # notification id -> received file path
+
+    set_all_incoming_folders(conn)
+
+    def device_name(device_path: str) -> str:
+        try:
+            reply = conn.call_sync(KDECONNECT_BUS, device_path, "org.freedesktop.DBus.Properties", "Get",
+                                   GLib.Variant("(ss)", (DEVICE_IFACE, "name")),
+                                   GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 2000, None)
+            return str(reply.unpack()[0])
+        except Exception:
+            return ""
+
+    def on_share(_conn, _sender, path, _iface, _signal, params):
+        (url,) = params.unpack()
+        file_path = url_to_path(str(url))
+        device_path = path.rsplit("/", 1)[0]
+        device_id = device_path.rsplit("/", 1)[-1]
+        set_incoming_folder(conn, device_id)  # devices paired after start-up
+        if not file_path:
+            return
+        name = device_name(device_path) or tr("your phone", "tu celular")
+        title = tr("File received from %s", "Archivo recibido de %s") % name
+        body = os.path.basename(file_path)
+        actions = ["default", tr("Show in Files", "Mostrar en Archivos")]
+        hints = {"desktop-entry": GLib.Variant("s", "org.kde.kdeconnect.app")}
+        try:
+            reply = conn.call_sync(NOTIFY_BUS, NOTIFY_PATH, NOTIFY_BUS, "Notify",
+                                   GLib.Variant("(susssasa{sv}i)",
+                                                ("KDE Connect", 0, "kdeconnect", title, body,
+                                                 actions, hints, -1)),
+                                   GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, None)
+            pending[reply.unpack()[0]] = file_path
+        except Exception as exc:
+            print("kj-phone-share: notify failed: %s" % exc, file=sys.stderr)
+
+    def on_action(_conn, _sender, _path, _iface, _signal, params):
+        notif_id, action = params.unpack()
+        file_path = pending.pop(notif_id, None)
+        if file_path and action == "default":
+            reveal(file_path)
+
+    def on_closed(_conn, _sender, _path, _iface, _signal, params):
+        notif_id = params.unpack()[0]
+        # The click arrives just before the close: let ActionInvoked run first
+        GLib.idle_add(lambda: (pending.pop(notif_id, None), False)[1])
+
+    conn.signal_subscribe(None, SHARE_IFACE, "shareReceived", None, None,
+                          Gio.DBusSignalFlags.NONE, on_share)
+    conn.signal_subscribe(NOTIFY_BUS, NOTIFY_BUS, "ActionInvoked", NOTIFY_PATH, None,
+                          Gio.DBusSignalFlags.NONE, on_action)
+    conn.signal_subscribe(NOTIFY_BUS, NOTIFY_BUS, "NotificationClosed", NOTIFY_PATH, None,
+                          Gio.DBusSignalFlags.NONE, on_closed)
+    GLib.MainLoop().run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
