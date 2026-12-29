@@ -369,11 +369,9 @@ QtObject {
     // Translucent panels (app launcher) on the same tone
     readonly property color toneFrostedBg: surfaceFrosted
     // Inset controls on toned surfaces (path bar, search, title pill, active row): same hue, darker
-    // Dark + frosted: title pills, fields and selected rows stay see-through and a step lighter
-    // than the window, instead of opaque near-black bars on the translucent glass
-    readonly property color _frostInsetDark: _useBarTint
-        ? _tone(0.26, 0.17, 0.36, 0.885, 0.46)
-        : Qt.rgba(1, 1, 1, 0.07)
+    // Dark + frosted: title pills, fields and selected rows use the same see-through tone as
+    // the bar's islands (the date capsule), instead of opaque near-black bars on the glass
+    readonly property color _frostInsetDark: barRailBg
     readonly property color toneInsetBg: (isDark && barFrosted) ? _frostInsetDark : surfaceSecondary
     readonly property color toneTitlePillBg: windowTitlePillBg
     readonly property color toneActiveBg: _useBarTint ? toneInsetBg : surfaceActive
