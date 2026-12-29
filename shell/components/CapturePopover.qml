@@ -207,9 +207,12 @@ Loader {
                                 for (let i = 0; i < screenList.length; ++i) {
                                     const s = screenList[i];
                                     const builtin = /^(eDP|LVDS|DSI)/.test(s.name);
+                                    // Qt says "Unknown" when the monitor's EDID was not read yet: use the connector name
+                                    const model = String(s.model || "").trim();
+                                    const known = model.length > 0 && model.toLowerCase() !== "unknown";
                                     out.push({
                                         key: "screen:" + s.name,
-                                        label: builtin ? Strings.captureScreenBuiltin : ((s.model && s.model.length > 0) ? s.model : s.name),
+                                        label: builtin ? Strings.captureScreenBuiltin : (known ? model : s.name),
                                         icon: builtin ? "laptop" : "monitor"
                                     });
                                 }
