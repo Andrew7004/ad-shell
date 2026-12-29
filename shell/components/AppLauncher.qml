@@ -106,6 +106,7 @@ Loader {
 
             SurfaceCard {
                 id: panel
+                color: Theme.toneFrostedBg
                 width: Theme.launcherWidth
                 height: contentColumn.implicitHeight
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -296,7 +297,7 @@ Loader {
                                 width: appList.width - (appList.scrollable ? 8 : 0)
                                 height: 44
                                 radius: Theme.radiusControl
-                                color: Theme.surfaceSecondary
+                                color: Theme.toneInsetBg
                                 border.width: Theme.borderWidth
                                 border.color: Theme.borderHairline
 
