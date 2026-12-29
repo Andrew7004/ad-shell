@@ -420,6 +420,9 @@ QtObject {
     readonly property color textMuted: isDark ? "#6E6E6E" : "#858585"
     readonly property color textOnActive: isDark ? "#F2F2F2" : "#161616"
     readonly property color textOnActiveMuted: isDark ? "#A0A0A0" : "#595959"
+    // Top bar text in light mode: soft gray-black instead of near-black, so it does not stand out
+    readonly property color barTextPrimary: isDark ? textPrimary : "#3D3D3D"
+    readonly property color barTextOnActive: isDark ? textOnActive : "#3D3D3D"
 
     // Controlled semantic signage roles (error / warning)
     readonly property color danger: isDark ? "#F06565" : "#C92A2A"

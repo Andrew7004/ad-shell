@@ -224,8 +224,8 @@ PanelWindow {
                                         tabular: true
                                         text: wsButton.modelData ? (wsButton.modelData.name || String(wsButton.modelData.index)) : ""
                                         color: wsButton.isFocused
-                                            ? Theme.textOnActive
-                                            : (wsButton.isOccupied ? Theme.textPrimary : Theme.textMuted)
+                                            ? Theme.barTextOnActive
+                                            : (wsButton.isOccupied ? Theme.barTextPrimary : Theme.textMuted)
                                         font.weight: wsButton.isFocused ? Font.DemiBold : Font.Medium
                                     }
 
@@ -619,8 +619,8 @@ PanelWindow {
                                             : "layout-grid"
                                         size: 16
                                         color: winPill.isFocused
-                                            ? Theme.textOnActive
-                                            : (winPill.isMinimized ? Theme.textMuted : Theme.textPrimary)
+                                            ? Theme.barTextOnActive
+                                            : (winPill.isMinimized ? Theme.textMuted : Theme.barTextPrimary)
                                     }
                                 }
 
@@ -646,8 +646,8 @@ PanelWindow {
                                         font.weight: Font.DemiBold
                                         text: winPill.appLabel
                                         color: winPill.isFocused
-                                            ? Theme.textOnActive
-                                            : (winPill.isMinimized ? Theme.textMuted : Theme.textPrimary)
+                                            ? Theme.barTextOnActive
+                                            : (winPill.isMinimized ? Theme.textMuted : Theme.barTextPrimary)
                                         elide: Text.ElideRight
 
                                         Behavior on color {
@@ -858,7 +858,7 @@ PanelWindow {
                             tabular: true
                             font.weight: Font.DemiBold
                             text: Strings.formatTime(systemClock.date, SettingsService.clock24h)
-                            color: clockZone.isWeatherOpen ? Theme.textOnActive : Theme.textPrimary
+                            color: clockZone.isWeatherOpen ? Theme.barTextOnActive : Theme.barTextPrimary
                         }
 
                         Row {
@@ -893,7 +893,7 @@ PanelWindow {
                                 font.weight: Font.Medium
                                 tabular: true
                                 text: WeatherService.displayTemperature + "°"
-                                color: clockZone.isWeatherOpen ? Theme.textOnActive : Theme.textPrimary
+                                color: clockZone.isWeatherOpen ? Theme.barTextOnActive : Theme.barTextPrimary
                             }
                         }
                     }
@@ -1066,7 +1066,7 @@ PanelWindow {
                                             font.weight: Font.Medium
                                             renderType: marqueeViewport.shouldScroll ? Text.QtRendering : Theme.fontRenderType
                                             text: MprisService.displayTitle
-                                            color: mediaSlot.isMediaOpen ? Theme.accent : Theme.textPrimary
+                                            color: mediaSlot.isMediaOpen ? Theme.accent : Theme.barTextPrimary
                                         }
 
                                         UiText {
@@ -1075,7 +1075,7 @@ PanelWindow {
                                             font.weight: Font.Medium
                                             renderType: Text.QtRendering
                                             text: MprisService.displayTitle
-                                            color: mediaSlot.isMediaOpen ? Theme.accent : Theme.textPrimary
+                                            color: mediaSlot.isMediaOpen ? Theme.accent : Theme.barTextPrimary
                                         }
                                     }
 
@@ -1347,7 +1347,7 @@ PanelWindow {
                         anchors.horizontalCenterOffset: bellButton.unread > 0 ? -4 : 0
                         name: "bell"
                         size: 16
-                        color: bellButton.isNotifOpen ? Theme.accent : Theme.textPrimary
+                        color: bellButton.isNotifOpen ? Theme.accent : Theme.barTextPrimary
                         transformOrigin: Item.Top
 
                         SequentialAnimation {
@@ -1500,7 +1500,7 @@ PanelWindow {
                     : SystemMonitorService.gpuTemp
                 readonly property color tempColor: activeTemp >= 85
                     ? Theme.danger
-                    : (activeTemp >= 75 ? Theme.warning : (isOpen ? Theme.accent : Theme.textPrimary))
+                    : (activeTemp >= 75 ? Theme.warning : (isOpen ? Theme.accent : Theme.barTextPrimary))
 
                 height: Theme.barModuleHeight
                 implicitWidth: monitorBtn.implicitWidth + 6
@@ -1554,7 +1554,7 @@ PanelWindow {
                         anchors.centerIn: parent
                         name: "activity"
                         size: 14
-                        color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
+                        color: monitorBlock.isOpen ? Theme.accent : Theme.barTextPrimary
                     }
 
                     // Compact live inline metrics (CPU + Temp + RAM + Net) anchored on exact integer pixels
@@ -1584,7 +1584,7 @@ PanelWindow {
                                 tabular: true
                                 font.weight: Font.Medium
                                 text: SystemMonitorService.hasData ? (SystemMonitorService.cpuPct + "%") : "--"
-                                color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
+                                color: monitorBlock.isOpen ? Theme.accent : Theme.barTextPrimary
                             }
                         }
 
@@ -1631,7 +1631,7 @@ PanelWindow {
                                 text: SystemMonitorService.hasData
                                     ? (SystemMonitorService.ramUsedGib.toFixed(1) + "G")
                                     : "--"
-                                color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
+                                color: monitorBlock.isOpen ? Theme.accent : Theme.barTextPrimary
                             }
                         }
 
@@ -1656,7 +1656,7 @@ PanelWindow {
                                 tabular: true
                                 font.weight: Font.Medium
                                 text: SystemMonitorService.formatSpeed(SystemMonitorService.netDownBps, true)
-                                color: monitorBlock.isOpen ? Theme.accent : Theme.textPrimary
+                                color: monitorBlock.isOpen ? Theme.accent : Theme.barTextPrimary
                             }
                         }
 
@@ -1685,7 +1685,7 @@ PanelWindow {
                                 text: SystemMonitorService.batteryPercent + "%"
                                 color: SystemMonitorService.batteryCritical
                                     ? Theme.danger
-                                    : (monitorBlock.isOpen ? Theme.accent : Theme.textPrimary)
+                                    : (monitorBlock.isOpen ? Theme.accent : Theme.barTextPrimary)
                             }
                         }
                     }
@@ -1752,7 +1752,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             name: "folder"
                             size: 15
-                            color: filesQuickBtn.isActive ? Theme.accent : Theme.textPrimary
+                            color: filesQuickBtn.isActive ? Theme.accent : Theme.barTextPrimary
                         }
 
                         MouseArea {
@@ -1800,7 +1800,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             name: "settings"
                             size: 15
-                            color: settingsQuickBtn.isActive ? Theme.accent : Theme.textPrimary
+                            color: settingsQuickBtn.isActive ? Theme.accent : Theme.barTextPrimary
                         }
 
                         MouseArea {
@@ -1852,7 +1852,7 @@ PanelWindow {
                             anchors.centerIn: parent
                             name: "refresh-cw"
                             size: 14
-                            color: (reloadQuickBtn.reloading || reloadQuickMouse.containsMouse) ? Theme.accent : Theme.textPrimary
+                            color: (reloadQuickBtn.reloading || reloadQuickMouse.containsMouse) ? Theme.accent : Theme.barTextPrimary
 
                             RotationAnimation on rotation {
                                 from: 0
@@ -2003,7 +2003,7 @@ PanelWindow {
                                 name: "chevron-right"
                                 size: 14
                                 rotation: ControlCenterService.trayOverflowOpen ? 270 : 90
-                                color: ControlCenterService.trayOverflowOpen ? Theme.textOnActive : Theme.textSecondary
+                                color: ControlCenterService.trayOverflowOpen ? Theme.barTextOnActive : Theme.textSecondary
 
                                 Behavior on rotation {
                                     NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
@@ -2066,8 +2066,8 @@ PanelWindow {
                                     name: AudioService.micMuted ? "mic-off" : "mic"
                                     size: 16
                                     color: statusPill.isHubOpen
-                                        ? Theme.textOnActive
-                                        : (AudioService.micMuted ? Theme.textMuted : Theme.textPrimary)
+                                        ? Theme.barTextOnActive
+                                        : (AudioService.micMuted ? Theme.textMuted : Theme.barTextPrimary)
                                 }
 
                                 Rectangle {
@@ -2092,8 +2092,8 @@ PanelWindow {
                                         : (AudioService.volumePercent < 40 ? "volume-1" : "volume-2")
                                     size: 16
                                     color: statusPill.isHubOpen
-                                        ? Theme.textOnActive
-                                        : (AudioService.muted ? Theme.textMuted : Theme.textPrimary)
+                                        ? Theme.barTextOnActive
+                                        : (AudioService.muted ? Theme.textMuted : Theme.barTextPrimary)
                                 }
 
                                 UiText {
@@ -2104,8 +2104,8 @@ PanelWindow {
                                     tabular: true
                                     text: (AudioService.muted ? 0 : AudioService.volumePercent) + "%"
                                     color: statusPill.isHubOpen
-                                        ? Theme.textOnActive
-                                        : (AudioService.muted ? Theme.textMuted : Theme.textPrimary)
+                                        ? Theme.barTextOnActive
+                                        : (AudioService.muted ? Theme.textMuted : Theme.barTextPrimary)
                                 }
                             }
 
@@ -2120,8 +2120,8 @@ PanelWindow {
                                     name: barWindow.networkIconName
                                     size: 16
                                     color: statusPill.isHubOpen
-                                        ? Theme.textOnActive
-                                        : (barWindow.networkConnected ? Theme.textPrimary : Theme.textMuted)
+                                        ? Theme.barTextOnActive
+                                        : (barWindow.networkConnected ? Theme.barTextPrimary : Theme.textMuted)
                                 }
 
                                 Rectangle {
@@ -2145,8 +2145,8 @@ PanelWindow {
                                     size: 16
                                     opacity: BluetoothService.powered ? 1.0 : 0.45
                                     color: statusPill.isHubOpen
-                                        ? Theme.textOnActive
-                                        : (BluetoothService.powered ? Theme.textPrimary : Theme.textMuted)
+                                        ? Theme.barTextOnActive
+                                        : (BluetoothService.powered ? Theme.barTextPrimary : Theme.textMuted)
                                 }
 
                                 Rectangle {
