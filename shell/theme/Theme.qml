@@ -342,6 +342,12 @@ QtObject {
         ? Qt.hsla(wallpaperToneHue, isDark ? 0.28 : 0.30, isDark ? 0.085 : 0.905, 1)
         : windowBezelBg
     readonly property color toneCardBg: barModuleBg
+    // Inset controls on toned surfaces (path bar, search, title pill, active row): same hue, darker
+    readonly property color toneInsetBg: _useBarTint
+        ? Qt.hsla(wallpaperToneHue, isDark ? 0.3 : 0.28, isDark ? 0.065 : 0.895, 1)
+        : surfaceSecondary
+    readonly property color toneTitlePillBg: _useBarTint ? toneInsetBg : windowTitlePillBg
+    readonly property color toneActiveBg: _useBarTint ? toneInsetBg : surfaceActive
     readonly property color barModuleBg: _useBarTint
         ? Qt.hsla(wallpaperToneHue, isDark ? 0.2 : 0.45, isDark ? 0.11 : 0.975, 1)
         : railModuleBg

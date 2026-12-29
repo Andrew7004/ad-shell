@@ -426,6 +426,8 @@ Item {
                     iconName: "folder"
                     title: Strings.filesTitle
                     color: Theme.toneWindowBg
+                    pillColor: Theme.toneTitlePillBg
+                    buttonColor: Theme.toneInsetBg
                     opacity: win.animOpacity
                     scale: win.animScale
                     transformOrigin: Item.Center
@@ -487,7 +489,7 @@ Item {
                                                 width: sideCol.width
                                                 height: 30
                                                 radius: Theme.bentoRowRadius
-                                                color: active ? Theme.surfaceActive : "transparent"
+                                                color: active ? Theme.toneActiveBg : "transparent"
                                                 border.width: active ? Theme.borderWidth : 0
                                                 border.color: Theme.borderActive
 
@@ -647,7 +649,7 @@ Item {
                                             width: sideCol.width
                                             height: 30
                                             radius: Theme.bentoRowRadius
-                                            color: active ? Theme.surfaceActive : "transparent"
+                                            color: active ? Theme.toneActiveBg : "transparent"
                                             border.width: active ? Theme.borderWidth : 0
                                             border.color: Theme.borderActive
                                             opacity: isBusy ? 0.55 : (mounted ? 1.0 : 0.78)
@@ -880,7 +882,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     height: 26
                                     radius: Theme.bentoRowRadius
-                                    color: Theme.surfaceSecondary
+                                    color: Theme.toneInsetBg
                                     border.width: win.editingPath ? 1.5 : Theme.borderWidth
                                     border.color: win.editingPath ? Theme.accent : Theme.railModuleBorder
                                     clip: true
@@ -995,7 +997,7 @@ Item {
                                         width: (filterInput.activeFocus || filterInput.text.length > 0) ? 204 : 148
                                         height: 26
                                         radius: Theme.bentoRowRadius
-                                        color: Theme.surfaceSecondary
+                                        color: Theme.toneInsetBg
                                         border.width: filterInput.activeFocus ? 1.5 : Theme.borderWidth
                                         border.color: filterInput.activeFocus ? Theme.accent : Theme.railModuleBorder
 
@@ -1407,7 +1409,7 @@ Item {
                                             anchors.fill: parent
                                             anchors.margins: 3
                                             radius: Theme.bentoRowRadius
-                                            color: gCell.selected ? Theme.accentSubtle : Theme.surfaceSecondary
+                                            color: gCell.selected ? Theme.accentSubtle : Theme.toneInsetBg
                                             border.width: gCell.selected ? Theme.borderWidth : 0
                                             border.color: Theme.accentBorder
 
@@ -1809,7 +1811,7 @@ Item {
                                         height: 20
                                         width: cancelTaskTxt.implicitWidth + 10
                                         radius: 4
-                                        color: Theme.surfaceSecondary
+                                        color: Theme.toneInsetBg
                                         border.width: Theme.borderWidth
                                         border.color: Theme.railModuleBorder
 

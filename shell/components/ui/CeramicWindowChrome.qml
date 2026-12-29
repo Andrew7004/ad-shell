@@ -15,6 +15,9 @@ Rectangle {
     property int bezelPadding: 5
     property int chromeSpacing: 5
     property int titleBarHeight: 32
+    // Title pill and its buttons (toned windows such as Files pass Theme.tone* colors)
+    property color pillColor: Theme.windowTitlePillBg
+    property color buttonColor: Theme.surfaceSecondary
 
     default property alias contentData: bodySlot.data
     property alias headerExtra: extraSlot.data
@@ -51,7 +54,7 @@ Rectangle {
         anchors.topMargin: root.bezelPadding
         height: root.titleBarHeight
         radius: 10
-        color: Theme.windowTitlePillBg
+        color: root.pillColor
         border.width: Theme.borderWidth
         border.color: Theme.borderHairline
 
@@ -89,7 +92,7 @@ Rectangle {
                 width: 22
                 height: 22
                 radius: Theme.bentoRowRadius
-                color: Theme.surfaceSecondary
+                color: root.buttonColor
 
                 Icon {
                     anchors.centerIn: parent
@@ -149,7 +152,7 @@ Rectangle {
                 width: 22
                 height: 22
                 radius: Theme.bentoRowRadius
-                color: Theme.surfaceSecondary
+                color: root.buttonColor
 
                 StateOverlay {
                     hovered: minBtnMouse.containsMouse
@@ -181,7 +184,7 @@ Rectangle {
                 width: 22
                 height: 22
                 radius: Theme.bentoRowRadius
-                color: Theme.surfaceSecondary
+                color: root.buttonColor
 
                 StateOverlay {
                     hovered: maxBtnMouse.containsMouse
@@ -210,7 +213,7 @@ Rectangle {
                 width: 22
                 height: 22
                 radius: Theme.bentoRowRadius
-                color: Theme.surfaceSecondary
+                color: root.buttonColor
 
                 StateOverlay {
                     hovered: clsBtnMouse.containsMouse
