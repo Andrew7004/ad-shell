@@ -19,6 +19,120 @@ QtObject {
 
     property var places: []
     property var devices: []
+    property var network: []
+
+    // ========================================================================
+    // Picker mode: Files answers xdg-desktop-portal FileChooser requests
+    // (kj-portal-filechooser asks over IPC and waits on a FIFO for the reply)
+    // ========================================================================
+    property bool pickerActive: false
+    property string pickerMode: "open"     // "open" | "save" | "folder"
+    property bool pickerMultiple: false
+    property string pickerTitle: ""
+    property string pickerAcceptLabel: ""
+    property string pickerSaveName: ""
+    property string _pickerReply: ""
+
+    readonly property string portalHelperPath: root.toolPath.replace(/kj-files-tool$/, "kj-portal-filechooser")
+
+    property Process pickerReplyProc: Process {}
+
+    function startPicker(requestJson) {
+        let req = null;
+        try {
+            req = JSON.parse(requestJson || "{}");
+        } catch (err) {
+            return;
+        }
+        const reply = String(req.reply || "");
+        // Replies only go to FIFOs the portal helper made in our runtime folder
+        if (!/^\/run\/user\/\d+\/kj-shell\/picker-[A-Za-z0-9_-]+$/.test(reply)) {
+            return;
+        }
+        if (root.pickerActive) {
+            root._sendPickerReply([], true);
+        }
+        root.pickerMode = (req.mode === "save" || req.mode === "folder") ? req.mode : "open";
+        root.pickerMultiple = Boolean(req.multiple) && root.pickerMode === "open";
+        root.pickerTitle = String(req.title || "");
+        root.pickerAcceptLabel = String(req.acceptLabel || "");
+        root.pickerSaveName = String(req.currentName || "");
+        root._pickerReply = reply;
+        root.pickerActive = true;
+        root.selectedPaths = [];
+        const dir = String(req.folder || "");
+        if (root.open) {
+            navigate(dir.length > 0 ? dir : root.currentPath, true);
+        } else {
+            openWindow(dir);
+        }
+    }
+
+    function _sendPickerReply(paths, cancelled) {
+        if (!root._pickerReply) {
+            return;
+        }
+        const args = [root.portalHelperPath, "--reply", root._pickerReply];
+        if (cancelled) {
+            args.push("--cancel");
+        } else {
+            for (let i = 0; i < paths.length; ++i) {
+                args.push(paths[i]);
+            }
+        }
+        root._pickerReply = "";
+        root.pickerActive = false;
+        pickerReplyProc.command = args;
+        pickerReplyProc.running = true;
+    }
+
+    // Accept: open -> the selected files; folder -> the selected or current folder;
+    // save -> current folder + name
+    function acceptPicker(saveName) {
+        if (!root.pickerActive) {
+            return;
+        }
+        let out = [];
+        if (root.pickerMode === "save") {
+            const name = String(saveName || "").trim();
+            if (name.length === 0 || name.indexOf("/") >= 0 || name === "." || name === "..") {
+                return;
+            }
+            out = [root.currentPath.replace(/\/+$/, "") + "/" + name];
+        } else {
+            const byPath = {};
+            const list = root.items || [];
+            for (let i = 0; i < list.length; ++i) {
+                byPath[list[i].path] = list[i];
+            }
+            const sel = root.selectedPaths || [];
+            for (let i = 0; i < sel.length; ++i) {
+                const it = byPath[sel[i]];
+                const wantDir = root.pickerMode === "folder";
+                if (it && Boolean(it.isDir) === wantDir) {
+                    out.push(it.path);
+                }
+            }
+            if (root.pickerMode === "folder" && out.length === 0) {
+                out = [root.currentPath];
+            }
+            if (out.length === 0) {
+                return;
+            }
+            if (!root.pickerMultiple) {
+                out = [out[0]];
+            }
+        }
+        root._sendPickerReply(out, false);
+        closeWindow();
+    }
+
+    function cancelPicker() {
+        if (root.pickerActive) {
+            root._sendPickerReply([], true);
+        }
+    }
+    property var bookmarks: []
     property string busyDevice: ""
     property bool _devicesInitialized: false
     property var _knownDevices: ({})
@@ -451,6 +565,21 @@ QtObject {
         mountProc.running = true;
     }
 
+    // Remote bookmark (ftp/sftp/smb...): mount through gvfs, then open its local path
+    function openNetworkPlace(entry) {
+        if (!entry || !entry.uri || mountProc.running) {
+            return;
+        }
+        root.busyDevice = entry.uri;
+        root._mountOpKind = "mount";
+        root._mountOpDev = entry.uri;
+        root._mountOpLabel = entry.label || entry.detail || "";
+        root._mountOpNavigate = true;
+        root.showFeedback(Strings.filesNetworkConnecting, "info");
+        mountProc.command = [root.toolPath, "mount-uri", "--uri", entry.uri];
+        mountProc.running = true;
+    }
+
     function mountIso(isoPath, label) {
         if (!isoPath || mountProc.running) {
             return;
@@ -506,6 +635,8 @@ QtObject {
     }
 
     function closeWindow() {
+        // Closing the window while picking cancels the request
+        cancelPicker();
         if (root.taskBusy) {
             cancelTask();
         }
@@ -542,6 +673,8 @@ QtObject {
                         if (d.home) root.homePath = d.home;
                         if (d.trashPath) root.trashPath = d.trashPath;
                         root.places = Array.isArray(d.places) ? d.places : [];
+                        root.network = Array.isArray(d.network) ? d.network : [];
+                        root.bookmarks = Array.isArray(d.bookmarks) ? d.bookmarks : [];
                         if (Array.isArray(d.devices)) {
                             root._applyDevicesSnapshot(d.devices, true);
                         }
@@ -933,6 +1066,16 @@ QtObject {
         }
         if (item.isDir) {
             navigate(item.path, true);
+            return;
+        }
+        if (root.pickerActive) {
+            // Double-click on a file picks it (open mode) or fills the name (save mode)
+            if (root.pickerMode === "open") {
+                root.selectedPaths = [item.path];
+                acceptPicker("");
+            } else if (root.pickerMode === "save") {
+                root.pickerSaveName = item.name || "";
+            }
             return;
         }
         if (MediaService.isSupportedMediaPath(item.path)) {

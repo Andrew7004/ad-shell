@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[es]=Archivos
+Comment=kj-shell file manager
+Comment[es]=Gestor de archivos de kj-shell
+Icon=system-file-manager
+Exec="@KJ_SCRIPTS@/kj-files-open" %U
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupNotify=false

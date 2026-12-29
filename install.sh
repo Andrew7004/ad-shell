@@ -169,7 +169,7 @@ install_deps_arch() {
         xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
         xdg-user-dirs xdg-utils libnotify udisks2
         grim slurp wl-clipboard glib2 libarchive util-linux
-        mate-polkit qt6ct
+        mate-polkit qt6ct python-gobject libpulse
     )
     [[ "$SKIP_GREETD" -eq 0 ]]    && OFFICIAL_PKGS+=(greetd)
     [[ "$WITH_KITTY" -eq 1 ]]     && OFFICIAL_PKGS+=(kitty)
@@ -210,7 +210,7 @@ install_deps_debian() {
         xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr
         xdg-user-dirs xdg-utils libnotify-bin udisks2
         grim slurp wl-clipboard libglib2.0-bin libarchive-tools util-linux
-        mate-polkit qt6ct
+        mate-polkit qt6ct python3-gi pulseaudio-utils
     )
     [[ "$SKIP_GREETD" -eq 0 ]]    && APT_PKGS+=(greetd)
     [[ "$WITH_KITTY" -eq 1 ]]     && APT_PKGS+=(kitty)
@@ -389,9 +389,33 @@ default=gtk
 org.freedesktop.impl.portal.Settings=gtk
 org.freedesktop.impl.portal.ScreenCast=wlr
 org.freedesktop.impl.portal.Screenshot=wlr
-# Luciole's file chooser when installed (Umbriel's default), GTK otherwise
-org.freedesktop.impl.portal.FileChooser=luciole;gtk
+# kj-shell Files as the file chooser, then Luciole (Umbriel's default), then GTK
+org.freedesktop.impl.portal.FileChooser=kjshell;luciole;gtk
 EOF
+    fi
+fi
+
+# kj-shell Files as the xdg-desktop-portal file chooser (needs python3-gi)
+if [[ -f "$REPO_DIR/portal/kjshell.portal" ]]; then
+    log "Registering the kj-shell file chooser portal..."
+    run_cmd sudo install -Dm644 "$REPO_DIR/portal/kjshell.portal" /usr/share/xdg-desktop-portal/portals/kjshell.portal
+    portal_service="${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.freedesktop.impl.portal.desktop.kjshell.service"
+    run_cmd install -Dm644 "$REPO_DIR/portal/org.freedesktop.impl.portal.desktop.kjshell.service" "$portal_service"
+    run_cmd sed -i "s#@KJ_SCRIPTS@#$XDG_CFG/kj-shell/scripts#" "$portal_service"
+    if [[ -f "$PORTALS_CONF" ]] && grep -q '^org.freedesktop.impl.portal.FileChooser=luciole;gtk$' "$PORTALS_CONF"; then
+        run_cmd sed -i 's/^org.freedesktop.impl.portal.FileChooser=luciole;gtk$/org.freedesktop.impl.portal.FileChooser=kjshell;luciole;gtk/' "$PORTALS_CONF"
+    fi
+fi
+
+# Register kj-shell Files as the default folder handler (inode/directory)
+if [[ -f "$REPO_DIR/applications/kj-files.desktop" ]]; then
+    log "Registering kj-shell Files as the default file manager..."
+    files_desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/kj-files.desktop"
+    run_cmd install -Dm644 "$REPO_DIR/applications/kj-files.desktop" "$files_desktop"
+    # Exec needs an absolute path: fill in the installed scripts folder
+    run_cmd sed -i "s#@KJ_SCRIPTS@#$XDG_CFG/kj-shell/scripts#" "$files_desktop"
+    if command -v xdg-mime >/dev/null 2>&1; then
+        run_cmd xdg-mime default kj-files.desktop inode/directory
     fi
 fi
 

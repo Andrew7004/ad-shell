@@ -177,6 +177,12 @@ ShellRoot {
             ControlCenterService.hide();
             FilesService.openWindow(path || "");
         }
+
+        // Called by kj-portal-filechooser for xdg-desktop-portal FileChooser requests
+        function pick(request: string): void {
+            ControlCenterService.hide();
+            FilesService.startPicker(request);
+        }
     }
 
     IpcHandler {

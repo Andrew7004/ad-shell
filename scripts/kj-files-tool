@@ -356,6 +356,166 @@ def categorize_file(name: str, is_dir: bool) -> tuple[str, str]:
 # ==============================================================================
 # Subcommand: places
 # ==============================================================================
+
+# ----------------------------------------------------------------------------
+# Network places: mounted network filesystems, gvfs mounts and GTK bookmarks
+# ----------------------------------------------------------------------------
+NETWORK_FSTYPES = {
+    "cifs", "smb3", "smbfs", "nfs", "nfs4", "fuse.sshfs", "sshfs",
+    "fuse.rclone", "davfs", "fuse.davfs2", "afpfs", "fuse.afpfs",
+}
+REMOTE_SCHEMES = {"smb", "sftp", "ssh", "ftp", "ftps", "dav", "davs", "nfs", "afp"}
+
+
+def _unescape_mount_field(value: str) -> str:
+    # /proc/mounts escapes space, tab, newline and backslash as octal
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), value)
+
+
+def _network_mounts() -> list:
+    out = []
+    try:
+        lines = Path("/proc/mounts").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    seen = set()
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 3 or parts[2] not in NETWORK_FSTYPES:
+            continue
+        source = _unescape_mount_field(parts[0])
+        mount_point = _unescape_mount_field(parts[1])
+        if mount_point in seen:
+            continue
+        seen.add(mount_point)
+        # //host/share, host:/export or user@host:/path -> host
+        m = re.match(r"^//([^/]+)/", source) or re.match(r"^(?:[^@]+@)?([^:/]+):", source)
+        host = m.group(1) if m else ""
+        name = os.path.basename(mount_point.rstrip("/")) or mount_point
+        out.append({
+            "id": "net:" + mount_point,
+            "label": name,
+            "detail": host,
+            "path": mount_point,
+            "icon": "server",
+            "remote": False,
+        })
+    return out
+
+
+def _gvfs_dir() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "gvfs"
+
+
+def _gtk_bookmarks() -> list:
+    out = []
+    path = Path.home() / ".config" / "gtk-3.0" / "bookmarks"
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        uri, _, label = line.partition(" ")
+        parsed = urllib.parse.urlsplit(uri)
+        if parsed.scheme == "file":
+            local = urllib.parse.unquote(parsed.path)
+            out.append({"uri": uri, "label": label or os.path.basename(local.rstrip("/")) or local,
+                        "path": local, "remote": False})
+        elif parsed.scheme in REMOTE_SCHEMES and parsed.hostname:
+            out.append({"uri": uri, "label": label or parsed.hostname, "path": "",
+                        "remote": True, "host": parsed.hostname, "scheme": parsed.scheme,
+                        "hasUser": bool(parsed.username)})
+    return out
+
+
+def _network_places(places: list) -> tuple:
+    """Return (network, bookmarks) for the sidebar."""
+    network = _network_mounts()
+    place_paths = {os.path.realpath(p["path"]) for p in places}
+    place_labels = {p["label"] for p in places}
+
+    remote_by_host = {}
+    bookmarks = []
+    for b in _gtk_bookmarks():
+        if b["remote"]:
+            key = (b["scheme"], b["host"])
+            # Keep one entry per server, preferring the one that names a user
+            if key not in remote_by_host or (b["hasUser"] and not remote_by_host[key]["hasUser"]):
+                remote_by_host[key] = b
+            continue
+        if not os.path.isdir(b["path"]) or os.path.realpath(b["path"]) in place_paths:
+            continue
+        label = b["label"]
+        if label in place_labels:
+            parent = os.path.basename(os.path.dirname(b["path"].rstrip("/")))
+            label = f"{label} ({parent})" if parent else label
+        bookmarks.append({"id": "bm:" + b["path"], "label": label, "path": b["path"],
+                          "icon": "folder", "remote": False})
+        place_labels.add(label)
+
+    for b in remote_by_host.values():
+        network.append({
+            "id": "uri:" + b["scheme"] + "://" + b["host"],
+            "label": b["label"],
+            "detail": b["host"],
+            "path": "",
+            "uri": b["uri"],
+            "icon": "globe",
+            "remote": True,
+        })
+    return network, bookmarks
+
+
+def cmd_mount_uri(args: argparse.Namespace) -> dict:
+    """Mount a remote bookmark through gvfs and return its local FUSE path.
+
+    Only URIs that are GTK bookmarks are accepted. gio runs without a terminal: a server
+    that needs a password or a certificate decision the keyring cannot answer fails
+    instead of being accepted silently.
+    """
+    uri = (args.uri or "").strip()
+    known = {b["uri"] for b in _gtk_bookmarks() if b["remote"]}
+    if uri not in known:
+        return {"ok": False, "error": "Ubicación de red desconocida."}
+    if not shutil.which("gio"):
+        return {"ok": False, "error": "Instalá gvfs (gio) para conectar ubicaciones de red."}
+    parsed = urllib.parse.urlsplit(uri)
+    root_uri = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "/", "", ""))
+
+    def local_root():
+        try:
+            res = subprocess.run(["gio", "info", "-a", "standard::name", root_uri],
+                                 capture_output=True, text=True, timeout=20.0, check=False,
+                                 stdin=subprocess.DEVNULL, env=dict(os.environ, LC_ALL="C"))
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        m = re.search(r"^local path: (.+)$", res.stdout or "", re.M)
+        return m.group(1).strip() if m else ""
+
+    root = local_root()
+    if not root:
+        try:
+            res = subprocess.run(["gio", "mount", uri], capture_output=True, text=True,
+                                 timeout=30.0, check=False, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": "El servidor no respondió a tiempo."}
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        root = local_root()
+        if not root:
+            msg = (res.stderr or res.stdout or "").strip().splitlines()
+            detail = msg[-1] if msg else "no se pudo conectar"
+            return {"ok": False, "error": "No se pudo conectar: " + detail}
+    target = os.path.join(root, urllib.parse.unquote(parsed.path).strip("/"))
+    if not target.startswith(str(_gvfs_dir()) + "/"):
+        return {"ok": False, "error": "Ruta de red inválida."}
+    target = target.rstrip("/")
+    return {"ok": True, "path": target, "mountPoint": target}
+
+
 def cmd_places() -> dict:
     home = Path.home()
     candidates = [
@@ -369,6 +529,7 @@ def cmd_places() -> dict:
         ("music", "Música", str(home / "Música"), "music"),
         ("music_en", "Música", str(home / "Music"), "music"),
         ("videos", "Videos", str(home / "Videos"), "film"),
+        ("videos_es", "Videos", str(home / "Vídeos"), "film"),
         ("desktop", "Escritorio", str(home / "Escritorio"), "monitor"),
         ("desktop_en", "Escritorio", str(home / "Desktop"), "monitor"),
     ]
@@ -395,7 +556,9 @@ def cmd_places() -> dict:
     })
 
     devices = _list_block_devices()
-    return {"ok": True, "home": str(home), "trashPath": str(t_files), "places": places, "devices": devices}
+    network, bookmarks = _network_places(places)
+    return {"ok": True, "home": str(home), "trashPath": str(t_files), "places": places,
+            "devices": devices, "network": network, "bookmarks": bookmarks}
 
 
 DEV_PATH_RE = re.compile(r"^/dev/[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -2786,6 +2949,9 @@ def main() -> None:
     p_miso = sub.add_parser("mount-iso")
     p_miso.add_argument("--path", required=True)
 
+    p_muri = sub.add_parser("mount-uri")
+    p_muri.add_argument("--uri", required=True)
+
     p_umnt = sub.add_parser("unmount")
     p_umnt.add_argument("--device", required=True)
     p_umnt.add_argument("--eject", action="store_true")
@@ -2868,6 +3034,8 @@ def main() -> None:
         out = cmd_mount_iso(args)
     elif args.cmd == "unmount":
         out = cmd_unmount(args)
+    elif args.cmd == "mount-uri":
+        out = cmd_mount_uri(args)
     elif args.cmd == "list":
         out = cmd_list(args)
     elif args.cmd == "search":

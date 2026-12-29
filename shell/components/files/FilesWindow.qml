@@ -113,12 +113,18 @@ Item {
                 } else {
                     animOpacity = 0.0;
                     animScale = 0.97;
-                    enterAnim.restart();
+                    enterGate.arm();
                 }
                 keyHandler.forceActiveFocus();
             }
 
+            EnterGate {
+                id: enterGate
+                onReady: enterAnim.restart()
+            }
+
             function playExit() {
+                enterGate.stop();
                 enterAnim.stop();
                 if (!Theme.motionEnabled) {
                     filesRoot.closing = false;
@@ -468,87 +474,143 @@ Item {
                                         color: Theme.textMuted
                                     }
 
-                                    Repeater {
-                                        model: FilesService.places
+                                    // One sidebar row for Places, Network and Bookmarks
+                                    Component {
+                                        id: placeRowComp
 
-                                        delegate: Rectangle {
-                                            id: placeRow
-                                            required property var modelData
-                                            readonly property bool active: modelData && FilesService.currentPath === modelData.path
-
-                                            width: sideCol.width
-                                            height: 30
-                                            radius: Theme.bentoRowRadius
-                                            color: active ? Theme.surfaceActive : "transparent"
-                                            border.width: active ? Theme.borderWidth : 0
-                                            border.color: Theme.borderActive
-
-                                            // Surgical 3px Coral active indicator bar
                                             Rectangle {
-                                                visible: placeRow.active
-                                                anchors.left: parent.left
-                                                anchors.leftMargin: 2
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                width: 3
-                                                height: 16
-                                                radius: 1.5
-                                                color: Theme.accent
-                                            }
+                                                id: placeRow
+                                                required property var modelData
+                                                readonly property bool active: Boolean(modelData && modelData.path && FilesService.currentPath === modelData.path)
 
-                                            StateOverlay {
-                                                hovered: placeMouse.containsMouse
-                                                pressed: placeMouse.pressed
-                                                activeSurface: placeRow.active
-                                            }
+                                                width: sideCol.width
+                                                height: 30
+                                                radius: Theme.bentoRowRadius
+                                                color: active ? Theme.surfaceActive : "transparent"
+                                                border.width: active ? Theme.borderWidth : 0
+                                                border.color: Theme.borderActive
 
-                                            Row {
-                                                anchors.left: parent.left
-                                                anchors.leftMargin: 9
-                                                anchors.right: parent.right
-                                                anchors.rightMargin: 8
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                spacing: 8
-                                                transform: Translate {
-                                                    x: (!placeRow.active && placeMouse.containsMouse && Theme.motionEnabled) ? 2 : 0
-                                                    Behavior on x {
-                                                        NumberAnimation {
-                                                            duration: Theme.motionEnabled ? Math.round(110 * Theme.motionScale) : 0
-                                                            easing.type: Easing.OutCubic
+                                                // Surgical 3px Coral active indicator bar
+                                                Rectangle {
+                                                    visible: placeRow.active
+                                                    anchors.left: parent.left
+                                                    anchors.leftMargin: 2
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 3
+                                                    height: 16
+                                                    radius: 1.5
+                                                    color: Theme.accent
+                                                }
+
+                                                StateOverlay {
+                                                    hovered: placeMouse.containsMouse
+                                                    pressed: placeMouse.pressed
+                                                    activeSurface: placeRow.active
+                                                }
+
+                                                Row {
+                                                    anchors.left: parent.left
+                                                    anchors.leftMargin: 9
+                                                    anchors.right: parent.right
+                                                    anchors.rightMargin: 8
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    spacing: 8
+                                                    transform: Translate {
+                                                        x: (!placeRow.active && placeMouse.containsMouse && Theme.motionEnabled) ? 2 : 0
+                                                        Behavior on x {
+                                                            NumberAnimation {
+                                                                duration: Theme.motionEnabled ? Math.round(110 * Theme.motionScale) : 0
+                                                                easing.type: Easing.OutCubic
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Icon {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        name: placeRow.modelData ? placeRow.modelData.icon : "folder"
+                                                        size: 14
+                                                        color: placeRow.active ? Theme.accent : (placeMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
+                                                    }
+
+                                                    UiText {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: parent.width - 22
+                                                        role: "body"
+                                                        font.weight: placeRow.active ? Font.DemiBold : Font.Medium
+                                                        text: placeRow.modelData ? placeRow.modelData.label : ""
+                                                        color: Theme.textPrimary
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: placeMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        win.closeContextMenu();
+                                                        if (placeRow.modelData && placeRow.modelData.path) {
+                                                            FilesService.navigate(placeRow.modelData.path, true);
+                                                        } else if (placeRow.modelData && placeRow.modelData.uri) {
+                                                            FilesService.openNetworkPlace(placeRow.modelData);
                                                         }
                                                     }
                                                 }
-
-                                                Icon {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    name: placeRow.modelData ? placeRow.modelData.icon : "folder"
-                                                    size: 14
-                                                    color: placeRow.active ? Theme.accent : (placeMouse.containsMouse ? Theme.textPrimary : Theme.textSecondary)
-                                                }
-
-                                                UiText {
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    width: parent.width - 22
-                                                    role: "body"
-                                                    font.weight: placeRow.active ? Font.DemiBold : Font.Medium
-                                                    text: placeRow.modelData ? placeRow.modelData.label : ""
-                                                    color: Theme.textPrimary
-                                                    elide: Text.ElideRight
-                                                }
                                             }
+                                    }
 
-                                            MouseArea {
-                                                id: placeMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    win.closeContextMenu();
-                                                    if (placeRow.modelData && placeRow.modelData.path) {
-                                                        FilesService.navigate(placeRow.modelData.path, true);
-                                                    }
-                                                }
-                                            }
-                                        }
+                                    Repeater {
+                                        model: FilesService.places
+                                        delegate: placeRowComp
+                                    }
+
+                                    // Network section: network mounts and remote bookmarks (gvfs)
+                                    Rectangle {
+                                        visible: FilesService.network.length > 0
+                                        width: parent.width
+                                        height: 1
+                                        color: Theme.borderHairline
+                                    }
+
+                                    UiText {
+                                        visible: FilesService.network.length > 0
+                                        leftPadding: 8
+                                        topPadding: 6
+                                        bottomPadding: 4
+                                        role: "micro"
+                                        font.weight: Font.DemiBold
+                                        text: Strings.filesNetwork
+                                        color: Theme.textMuted
+                                    }
+
+                                    Repeater {
+                                        model: FilesService.network
+                                        delegate: placeRowComp
+                                    }
+
+                                    // Bookmarks section (GTK bookmarks to local folders)
+                                    Rectangle {
+                                        visible: FilesService.bookmarks.length > 0
+                                        width: parent.width
+                                        height: 1
+                                        color: Theme.borderHairline
+                                    }
+
+                                    UiText {
+                                        visible: FilesService.bookmarks.length > 0
+                                        leftPadding: 8
+                                        topPadding: 6
+                                        bottomPadding: 4
+                                        role: "micro"
+                                        font.weight: Font.DemiBold
+                                        text: Strings.filesBookmarks
+                                        color: Theme.textMuted
+                                    }
+
+                                    Repeater {
+                                        model: FilesService.bookmarks
+                                        delegate: placeRowComp
                                     }
 
                                     // Conditional Devices section
@@ -1073,7 +1135,7 @@ Item {
                             Rectangle {
                                 id: contentCard
                                 width: parent.width
-                                height: parent.height - 40 - 30
+                                height: parent.height - 40 - 30 - (FilesService.pickerActive ? 44 : 0)
                                 radius: 0
                                 color: "transparent"
                                 border.width: 0
@@ -1594,6 +1656,81 @@ Item {
                                             }
                                             event.accepted = true;
                                         }
+                                    }
+                                }
+                            }
+
+                            // Picker bar (portal file chooser): what is being chosen, file name for Save, Cancel / Accept
+                            Rectangle {
+                                visible: FilesService.pickerActive
+                                width: parent.width
+                                height: visible ? 44 : 0
+                                color: "transparent"
+
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    height: 1
+                                    color: Theme.borderHairline
+                                }
+
+                                UiText {
+                                    id: pickerHint
+                                    visible: FilesService.pickerMode !== "save"
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 10
+                                    anchors.right: pickerButtons.left
+                                    anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "body"
+                                    elide: Text.ElideRight
+                                    color: Theme.textSecondary
+                                    text: FilesService.pickerTitle.length > 0
+                                        ? FilesService.pickerTitle
+                                        : (FilesService.pickerMode === "folder" ? Strings.filesPickFolderHint : Strings.filesPickOpenHint)
+                                }
+
+                                TextField {
+                                    id: pickerNameField
+                                    visible: FilesService.pickerMode === "save"
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 8
+                                    anchors.right: pickerButtons.left
+                                    anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    fieldHeight: 28
+                                    fontSize: Theme.fontSizeSm
+                                    placeholder: Strings.filesPickNamePlaceholder
+                                    text: FilesService.pickerSaveName
+                                    onAccepted: FilesService.acceptPicker(pickerNameField.text)
+                                    onEscaped: FilesService.closeWindow()
+                                }
+
+                                Row {
+                                    id: pickerButtons
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 6
+
+                                    ActionButton {
+                                        size: "small"
+                                        text: Strings.sessionCancel
+                                        onClicked: FilesService.closeWindow()
+                                    }
+
+                                    ActionButton {
+                                        size: "small"
+                                        variant: "primary"
+                                        text: FilesService.pickerAcceptLabel.length > 0
+                                            ? FilesService.pickerAcceptLabel.replace(/_/g, "")
+                                            : (FilesService.pickerMode === "save" ? Strings.filesPickSave
+                                                : (FilesService.pickerMode === "folder" ? Strings.filesPickSelectFolder : Strings.filesPickOpen))
+                                        enabled: FilesService.pickerMode === "save"
+                                            ? pickerNameField.text.trim().length > 0
+                                            : (FilesService.pickerMode === "folder" || FilesService.selectedPaths.length > 0)
+                                        onClicked: FilesService.acceptPicker(pickerNameField.text)
                                     }
                                 }
                             }

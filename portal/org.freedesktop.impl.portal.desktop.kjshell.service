@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.kjshell
+Exec=@KJ_SCRIPTS@/kj-portal-filechooser

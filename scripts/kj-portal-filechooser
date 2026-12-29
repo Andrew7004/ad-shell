@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""xdg-desktop-portal FileChooser backend that uses the kj-shell Files window.
+
+Service mode (no arguments, D-Bus activated): owns
+org.freedesktop.impl.portal.desktop.kjshell and answers OpenFile, SaveFile and
+SaveFiles. Each request makes a private FIFO under $XDG_RUNTIME_DIR/kj-shell,
+asks the shell over IPC (`files pick`) to open Files in picker mode, and waits
+for the reply on that FIFO.
+
+Reply mode (run by the shell): `kj-portal-filechooser --reply FIFO [--cancel] [PATH...]`
+writes the user's choice to the FIFO.
+
+Needs python3-gi (Gio/GLib) for D-Bus; the reply mode uses the standard library only.
+"""
+import json
+import os
+import select
+import subprocess
+import sys
+import threading
+import uuid
+from pathlib import Path
+
+BUS_NAME = "org.freedesktop.impl.portal.desktop.kjshell"
+OBJECT_PATH = "/org/freedesktop/portal/desktop"
+PICK_TIMEOUT_S = 3600  # an unanswered picker gives up after an hour
+RESPONSE_OK, RESPONSE_CANCELLED, RESPONSE_ERROR = 0, 1, 2
+
+INTROSPECTION = """
+<node>
+  <interface name="org.freedesktop.impl.portal.FileChooser">
+    <method name="OpenFile">
+      <arg type="o" name="handle" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/>
+      <arg type="s" name="title" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/>
+      <arg type="a{sv}" name="results" direction="out"/>
+    </method>
+    <method name="SaveFile">
+      <arg type="o" name="handle" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/>
+      <arg type="s" name="title" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/>
+      <arg type="a{sv}" name="results" direction="out"/>
+    </method>
+    <method name="SaveFiles">
+      <arg type="o" name="handle" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/>
+      <arg type="s" name="title" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/>
+      <arg type="a{sv}" name="results" direction="out"/>
+    </method>
+  </interface>
+</node>
+"""
+
+
+def runtime_dir() -> Path:
+    base = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    d = base / "kj-shell"
+    d.mkdir(mode=0o700, exist_ok=True)
+    return d
+
+
+# ----------------------------------------------------------------------------
+# Reply mode
+# ----------------------------------------------------------------------------
+def send_reply(argv: list) -> int:
+    if len(argv) < 2:
+        return 2
+    fifo = Path(argv[1])
+    rest = argv[2:]
+    cancel = "--cancel" in rest
+    paths = [p for p in rest if p != "--cancel"]
+    # Only FIFOs this tool creates in our own runtime folder
+    if fifo.parent != runtime_dir() or not fifo.name.startswith("picker-"):
+        return 2
+    try:
+        fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+    except OSError:
+        return 1
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"cancel": cancel, "paths": paths}) + "\n")
+    return 0
+
+
+# ----------------------------------------------------------------------------
+# Service mode
+# ----------------------------------------------------------------------------
+def _bytes_path(value) -> str:
+    """Decode an 'ay' portal path (NUL terminated) into str."""
+    if value is None:
+        return ""
+    raw = bytes(value).rstrip(b"\x00")
+    return os.fsdecode(raw)
+
+
+def ask_shell(request: dict) -> tuple:
+    """Open Files in picker mode and wait for the user's choice: (response, paths)."""
+    fifo = runtime_dir() / f"picker-{uuid.uuid4().hex}"
+    os.mkfifo(fifo, 0o600)
+    try:
+        # O_RDWR keeps a writer open ourselves, so select() waits for real data
+        fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+        try:
+            request["reply"] = str(fifo)
+            res = subprocess.run(
+                ["qs", "ipc", "-c", "kj-shell", "call", "files", "pick", json.dumps(request)],
+                capture_output=True, text=True, timeout=15, check=False, stdin=subprocess.DEVNULL,
+            )
+            if res.returncode != 0:
+                return RESPONSE_ERROR, []
+            buf = b""
+            while b"\n" not in buf:
+                ready, _, _ = select.select([fd], [], [], PICK_TIMEOUT_S)
+                if not ready:
+                    return RESPONSE_CANCELLED, []
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                buf += chunk
+        finally:
+            os.close(fd)
+    except (OSError, subprocess.TimeoutExpired):
+        return RESPONSE_ERROR, []
+    finally:
+        try:
+            fifo.unlink()
+        except OSError:
+            pass
+    try:
+        reply = json.loads(buf.decode("utf-8").splitlines()[0])
+    except (ValueError, IndexError):
+        return RESPONSE_ERROR, []
+    if reply.get("cancel"):
+        return RESPONSE_CANCELLED, []
+    paths = [p for p in reply.get("paths", []) if isinstance(p, str) and p.startswith("/")]
+    return (RESPONSE_OK, paths) if paths else (RESPONSE_CANCELLED, [])
+
+
+def serve() -> int:
+    import gi
+    gi.require_version("Gio", "2.0")
+    gi.require_version("GLib", "2.0")
+    from gi.repository import Gio, GLib
+
+    node = Gio.DBusNodeInfo.new_for_xml(INTROSPECTION)
+    loop = GLib.MainLoop()
+
+    def handle(method: str, params, invocation) -> None:
+        _handle, _app_id, _parent, title, options = params.unpack()
+        req = {"title": title or "", "acceptLabel": options.get("accept_label", "") or ""}
+        files_to_save = []
+        if method == "OpenFile":
+            req["mode"] = "folder" if options.get("directory") else "open"
+            req["multiple"] = bool(options.get("multiple"))
+            req["folder"] = _bytes_path(options.get("current_folder"))
+        elif method == "SaveFile":
+            req["mode"] = "save"
+            req["currentName"] = options.get("current_name", "") or ""
+            current_file = _bytes_path(options.get("current_file"))
+            req["folder"] = (_bytes_path(options.get("current_folder"))
+                             or (os.path.dirname(current_file) if current_file else ""))
+            if current_file and not req["currentName"]:
+                req["currentName"] = os.path.basename(current_file)
+        else:  # SaveFiles: pick a folder, the app's file names go inside it
+            req["mode"] = "folder"
+            req["folder"] = _bytes_path(options.get("current_folder"))
+            files_to_save = [_bytes_path(f) for f in (options.get("files") or [])]
+
+        def work() -> None:
+            response, paths = ask_shell(req)
+            results = {}
+            if response == RESPONSE_OK:
+                if method == "SaveFiles":
+                    folder = paths[0]
+                    paths = [os.path.join(folder, os.path.basename(n)) for n in files_to_save if n]
+                uris = [Path(p).as_uri() for p in paths]
+                results["uris"] = GLib.Variant("as", uris)
+                if req["mode"] == "folder" and method == "OpenFile":
+                    results["writable"] = GLib.Variant("b", True)
+            GLib.idle_add(invocation.return_value,
+                          GLib.Variant("(ua{sv})", (response, results)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_call(_conn, _sender, _path, _iface, method, params, invocation):
+        handle(method, params, invocation)
+
+    def on_bus(conn, _name):
+        conn.register_object(OBJECT_PATH, node.interfaces[0], on_call, None, None)
+
+    Gio.bus_own_name(Gio.BusType.SESSION, BUS_NAME, Gio.BusNameOwnerFlags.NONE,
+                     on_bus, None, lambda *_: loop.quit())
+    loop.run()
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--reply":
+        return send_reply(sys.argv[1:])
+    return serve()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
