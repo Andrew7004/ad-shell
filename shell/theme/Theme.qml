@@ -340,13 +340,16 @@ QtObject {
         : Qt.rgba(0.0, 0.0, 0.0, 0.12)
     readonly property color windowTitlePillBg: _useBarTint ? surfaceSecondary : (isDark ? "#1A1A1A" : "#FFFFFF")
     readonly property color windowControlFg: textSecondary
-    // High-opacity neutral ceramic rail for TopBar (no compositor blur -> zero bleed from bright windows below)
-    // With a custom wallpaper the rail and its modules take a faint shade of the wallpaper's tone
+    // TopBar rail. With a custom wallpaper the rail and its modules take a faint shade of the
+    // wallpaper's tone. Frosted (default): translucent over the compositor blur (kj-bar layer rule),
+    // like a frosted-glass taskbar; otherwise near-opaque.
+    property bool barFrosted: true
+    readonly property real _barRailAlpha: barFrosted ? (isDark ? 0.42 : 0.4) : 0.96
     readonly property color barRailBg: _useBarTint
-        ? _tone(0.28, 0.085, 0.38, 0.905, 0.96)
+        ? _tone(0.28, 0.085, 0.38, 0.905, _barRailAlpha)
         : (isDark
-            ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.96)
-            : Qt.rgba(232 / 255, 232 / 255, 232 / 255, 0.96))
+            ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, _barRailAlpha)
+            : Qt.rgba(232 / 255, 232 / 255, 232 / 255, _barRailAlpha))
     // Same faint tone for the Files window: bezel and cards
     readonly property color toneWindowBg: windowBezelBg
     readonly property color toneCardBg: railModuleBg
@@ -360,7 +363,9 @@ QtObject {
     readonly property color toneBarActiveBg: _useBarTint ? toneInsetBg : barActiveBg
     readonly property color toneBarSurfaceActive: _useBarTint ? toneInsetBg : surfaceActive
     readonly property color toneBarSecondary: _useBarTint ? toneInsetBg : surfaceSecondary
-    readonly property color barModuleBg: railModuleBg
+    readonly property color barModuleBg: barFrosted
+        ? Qt.rgba(railModuleBg.r, railModuleBg.g, railModuleBg.b, isDark ? 0.32 : 0.38)
+        : railModuleBg
 
     // Level 2 — Elevated Bento cards & modules (tonal separation, no heavy nested borders)
     readonly property color railModuleBg: _useBarTint ? _tone(0.2, 0.11, 0.45, 0.975, 1) : (isDark ? "#1A1A1A" : "#FFFFFF")

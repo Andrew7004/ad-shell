@@ -275,9 +275,13 @@ focus_on_activate = true
 # ==============================================================================
 # Layer Rules (UI-only alpha-masked ceramic frost blur)
 # ==============================================================================
+# The bar is frosted glass: translucent islands over the blurred wallpaper and windows.
+# Gaps between islands are fully transparent and stay unblurred (blur_ignore_alpha).
 [[layer_rule]]
 match.namespace = "^kj-bar$"
-blur = false
+blur = true
+blur_ignore_alpha = 0.2
+blur_optimized = false
 
 [[layer_rule]]
 match.namespace = "^kj-backdrop$"

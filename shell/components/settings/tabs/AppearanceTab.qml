@@ -659,6 +659,19 @@ Column {
             }
         }
 
+        // Frosted-glass top bar (translucent over the compositor blur)
+        SettingsRow {
+            objectName: "app-bar-frosted"
+            showDivider: true
+            title: Strings.settingsBarFrostedLabel
+            description: Strings.settingsBarFrostedDesc
+
+            KjSwitch {
+                checked: SettingsService.barFrosted
+                onToggled: function(val) { SettingsService.setBarFrosted(val); }
+            }
+        }
+
         // Faint wallpaper tone on the top bar background
         SettingsRow {
             objectName: "app-wallpaper-bar-tint"
