@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import Quickshell
+import Quickshell.Widgets
 import "../../theme"
 import "../../i18n"
 import "../../services"
@@ -1414,10 +1415,13 @@ Item {
                                     anchors.margins: 8
                                     clip: true
                                     readonly property int zLvl: Math.max(1, filesRoot.fs.zoomLevel)
-                                    readonly property int thumbPx: zLvl === 1 ? 36 : (zLvl === 2 ? 48 : (zLvl === 3 ? 68 : 92))
                                     readonly property int iconPx: zLvl === 1 ? 30 : (zLvl === 2 ? 38 : (zLvl === 3 ? 52 : 64))
-                                    cellWidth: zLvl === 1 ? 96 : (zLvl === 2 ? 116 : (zLvl === 3 ? 144 : 176))
-                                    cellHeight: zLvl === 1 ? 90 : (zLvl === 2 ? 108 : (zLvl === 3 ? 134 : 164))
+                                    readonly property int baseCellW: zLvl === 1 ? 96 : (zLvl === 2 ? 116 : (zLvl === 3 ? 144 : 176))
+                                    readonly property int baseCellH: zLvl === 1 ? 90 : (zLvl === 2 ? 108 : (zLvl === 3 ? 134 : 164))
+                                    // Stretch the cells so the columns fill the whole width (no empty strip on the right)
+                                    readonly property int fitCols: Math.max(1, Math.floor(width / baseCellW))
+                                    cellWidth: Math.floor(width / fitCols)
+                                    cellHeight: Math.round(baseCellH * cellWidth / baseCellW)
                                     boundsBehavior: Flickable.StopAtBounds
                                     model: filesRoot.fs.filteredItems
 
@@ -1493,48 +1497,56 @@ Item {
                                                 }
                                             }
 
-                                            Column {
-                                                anchors.centerIn: parent
-                                                width: parent.width - 12
-                                                spacing: 6
+                                            // Preview area: an image thumbnail fills it edge to edge (cropped to
+                                            // cover, rounded); folders and other files show their icon centered.
+                                            ClippingRectangle {
+                                                id: gPreview
+                                                anchors.top: parent.top
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: gName.top
+                                                anchors.margins: 5
+                                                anchors.bottomMargin: 5
+                                                radius: Math.max(2, Theme.bentoRowRadius - 2)
+                                                color: gCell.showThumb ? Theme.surfaceTrack : "transparent"
 
-                                                Item {
-                                                    anchors.horizontalCenter: parent.horizontalCenter
-                                                    width: fileGridView.thumbPx
-                                                    height: fileGridView.thumbPx
-
-                                                    Image {
-                                                        id: gThumb
-                                                        anchors.fill: parent
-                                                        visible: gCell.showThumb && status === Image.Ready
-                                                        source: gCell.showThumb ? filesRoot.fs.pathToFileUrl(gCell.modelData.path) : ""
-                                                        sourceSize: Qt.size(Math.round(fileGridView.thumbPx * win.dpr), Math.round(fileGridView.thumbPx * win.dpr))
-                                                        fillMode: Image.PreserveAspectCrop
-                                                        asynchronous: true
-                                                        cache: false
-                                                        smooth: true
-                                                    }
-
-                                                    Icon {
-                                                        anchors.centerIn: parent
-                                                        visible: !gThumb.visible
-                                                        name: filesRoot.fs.iconForCategory(gCell.modelData.mimeCategory)
-                                                        size: fileGridView.iconPx
-                                                        color: gCell.selected
-                                                            ? Theme.accent
-                                                            : (gCell.modelData.isDir ? Theme.textPrimary : Theme.textSecondary)
-                                                    }
+                                                Image {
+                                                    id: gThumb
+                                                    anchors.fill: parent
+                                                    visible: gCell.showThumb && status === Image.Ready
+                                                    source: gCell.showThumb ? filesRoot.fs.pathToFileUrl(gCell.modelData.path) : ""
+                                                    sourceSize: Qt.size(Math.round(gPreview.width * win.dpr), Math.round(gPreview.height * win.dpr))
+                                                    fillMode: Image.PreserveAspectCrop
+                                                    asynchronous: true
+                                                    cache: false
+                                                    smooth: true
                                                 }
 
-                                                UiText {
-                                                    width: parent.width
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    role: "micro"
-                                                    font.weight: gCell.modelData.isDir ? Font.DemiBold : Font.Normal
-                                                    text: gCell.modelData.name
-                                                    color: Theme.textPrimary
-                                                    elide: Text.ElideRight
+                                                Icon {
+                                                    anchors.centerIn: parent
+                                                    visible: !gThumb.visible
+                                                    name: filesRoot.fs.iconForCategory(gCell.modelData.mimeCategory)
+                                                    size: fileGridView.iconPx
+                                                    color: gCell.selected
+                                                        ? Theme.accent
+                                                        : (gCell.modelData.isDir ? Theme.textPrimary : Theme.textSecondary)
                                                 }
+                                            }
+
+                                            UiText {
+                                                id: gName
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                anchors.leftMargin: 6
+                                                anchors.rightMargin: 6
+                                                anchors.bottomMargin: 7
+                                                horizontalAlignment: Text.AlignHCenter
+                                                role: "micro"
+                                                font.weight: gCell.modelData.isDir ? Font.DemiBold : Font.Normal
+                                                text: gCell.modelData.name
+                                                color: Theme.textPrimary
+                                                elide: Text.ElideRight
                                             }
 
                                             MouseArea {
