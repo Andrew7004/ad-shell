@@ -428,6 +428,7 @@ fi
 install_asset       "$REPO_DIR/shell"                 "$XDG_CFG/quickshell/kj-shell"
 install_asset       "$REPO_DIR/scripts"               "$XDG_CFG/kj-shell/scripts"
 install_user_config "$REPO_DIR/compositor/config.toml" "$XDG_CFG/umbriel/config.toml"
+install_asset       "$REPO_DIR/compositor/effects/kj-lift" "$XDG_CFG/umbriel/effects/kj-lift"
 
 # Ensure executable permissions on helper scripts
 run_cmd chmod +x "$REPO_DIR/scripts/kj-"*

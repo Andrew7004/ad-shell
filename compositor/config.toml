@@ -72,6 +72,13 @@ contrast = 0.94
 brightness = 0.96
 saturation = 0.96
 
+# Closing windows shrink upward into the top bar (effect files installed next to this config)
+[include.optional]
+files = ["effects/kj-lift/effect.toml"]
+
+[animation.windows_out]
+effect = "kj-lift"
+
 [animation.windows_minimize]
 enabled = true
 scale = 0.25

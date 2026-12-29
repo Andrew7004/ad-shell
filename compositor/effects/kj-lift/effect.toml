@@ -1,0 +1,5 @@
+# kj-shell: windows leave upward, toward the top bar, while shrinking and fading.
+# Included from config.toml; selected with [animation.windows_out] effect = "kj-lift"
+[effects.preset.kj-lift]
+kind = "animation"
+shader = "shader.glsl"

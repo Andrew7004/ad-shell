@@ -104,6 +104,7 @@ remove_user_path "$XDG_CFG/wireplumber/wireplumber.conf.d/51-kj-bluetooth-a2dp.c
 if [[ "$PURGE_CONFIG" -eq 1 ]]; then
     remove_user_path "$XDG_CFG/kj-shell"
     remove_user_path "$XDG_CFG/umbriel/config.toml"
+    remove_user_path "$XDG_CFG/umbriel/effects/kj-lift"
 else
     log "Preserving user preferences in $XDG_CFG/kj-shell and $XDG_CFG/umbriel/config.toml (pass --purge-config to remove them)."
 fi

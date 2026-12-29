@@ -498,6 +498,49 @@ PanelWindow {
                             // The pill shows the app's focused window, otherwise its first one
                             readonly property var winData: UmbrielService.allWindowsById[focusedMember || modelData] || null
 
+                            // Tell the compositor where this pill sits, so minimizing one of its windows
+                            // shrinks it up into the pill instead of toward the bottom of the screen
+                            // (zwlr_foreign_toplevel set_rectangle). Re-sent only when something moves.
+                            function publishMinimizeTarget() {
+                                if (!visible || width <= 0 || height <= 0) {
+                                    return;
+                                }
+                                const p = winPill.mapToItem(null, 0, 0);
+                                const r = Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(width), Math.round(height));
+                                const screenName = barWindow.screen ? barWindow.screen.name : "";
+                                const tls = ToplevelManager.toplevels.values;
+                                for (let i = 0; i < groupIds.length; ++i) {
+                                    const w = UmbrielService.allWindowsById[groupIds[i]];
+                                    if (!w || (screenName.length > 0 && w.output.length > 0 && w.output !== screenName)) {
+                                        continue;
+                                    }
+                                    for (let j = 0; j < tls.length; ++j) {
+                                        const t = tls[j];
+                                        if (t && t.appId === w.appId && (t.title || "").trim() === w.title) {
+                                            t.setRectangle(barWindow, r);
+                                        }
+                                    }
+                                }
+                            }
+                            function scheduleMinimizeTarget() {
+                                Qt.callLater(winPill.publishMinimizeTarget);
+                            }
+                            onXChanged: scheduleMinimizeTarget()
+                            onWidthChanged: scheduleMinimizeTarget()
+                            onVisibleChanged: scheduleMinimizeTarget()
+                            onGroupIdsChanged: scheduleMinimizeTarget()
+                            onWinDataChanged: scheduleMinimizeTarget()
+
+                            Connections {
+                                target: ToplevelManager.toplevels
+                                function onValuesChanged() { winPill.scheduleMinimizeTarget(); }
+                            }
+                            Connections {
+                                target: windowStripHost
+                                function onXChanged() { winPill.scheduleMinimizeTarget(); }
+                                function onWidthChanged() { winPill.scheduleMinimizeTarget(); }
+                            }
+
                             readonly property bool isMinimized: {
                                 for (let i = 0; i < groupIds.length; ++i) {
                                     const w = UmbrielService.allWindowsById[groupIds[i]];
@@ -554,7 +597,10 @@ PanelWindow {
                             }
 
                             property bool _minPulseReady: false
-                            Component.onCompleted: _minPulseReady = true
+                            Component.onCompleted: {
+                                _minPulseReady = true;
+                                scheduleMinimizeTarget();
+                            }
                             onIsMinimizedChanged: {
                                 if (!_minPulseReady || !Theme.motionEnabled) {
                                     return;
