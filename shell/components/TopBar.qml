@@ -2380,7 +2380,7 @@ PanelWindow {
                         color: Theme.borderHairline
                     }
 
-                    // Status zone: Volume % + Network (side green dot) + Bluetooth (side green dot) -> ControlCenterPopover
+                    // Status zone: Volume + Network (side green dot) -> ControlCenterPopover
                     Rectangle {
                         id: statusPill
                         readonly property bool isHubOpen: ControlCenterService.activePopover === "control"
@@ -2474,8 +2474,9 @@ PanelWindow {
                                 }
                             }
 
-                            // Bluetooth icon (crisp 16px, integer-aligned) + lateral 2x10 ceramic status micro-bar
+                            // Bluetooth icon: hidden from the bar; Bluetooth stays in the control center
                             Row {
+                                visible: false
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 2
 
