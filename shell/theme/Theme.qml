@@ -377,9 +377,9 @@ QtObject {
     readonly property color toneTitlePillBg: windowTitlePillBg
     readonly property color toneActiveBg: _useBarTint ? toneInsetBg : surfaceActive
     // Top bar pills (active workspace, focused window, open menus) on the toned bar
-    // Pills inside a bar island already sit on the rail tone: in dark frosted mode they add only
-    // a trace of it, so they show the island's (and the date capsule's) colour
-    readonly property color _frostBarPillDark: Qt.rgba(barRailBg.r, barRailBg.g, barRailBg.b, 0.1)
+    // Pills inside a bar island already sit on the rail tone: in dark frosted mode 42% more of it
+    // shows the clock capsule's colour (measured on screen against it)
+    readonly property color _frostBarPillDark: Qt.rgba(barRailBg.r, barRailBg.g, barRailBg.b, 0.42)
     readonly property bool _barPillsSeeThrough: isDark && barFrosted
     readonly property color toneBarActiveBg: _barPillsSeeThrough ? _frostBarPillDark : (_useBarTint ? toneInsetBg : barActiveBg)
     readonly property color toneBarSurfaceActive: _barPillsSeeThrough ? _frostBarPillDark : (_useBarTint ? toneInsetBg : surfaceActive)
