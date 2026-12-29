@@ -38,11 +38,13 @@ QtObject {
     // ColorQuantizer works off the GUI thread and only when the source changes.
     // ========================================================================
     property bool accentFromWallpaper: true
-    readonly property bool _wallpaperAccentActive: accentFromWallpaper
-        && customWallpaper.length > 0 && !customWallpaperBroken
+    property bool barTintFromWallpaper: true
+    readonly property bool _wallpaperAnalysisOk: customWallpaper.length > 0 && !customWallpaperBroken
+    readonly property bool _wallpaperAccentActive: accentFromWallpaper && _wallpaperAnalysisOk
+    readonly property bool _wallpaperBarTintActive: barTintFromWallpaper && _wallpaperAnalysisOk
 
     property ColorQuantizer wallpaperQuantizer: ColorQuantizer {
-        source: root._wallpaperAccentActive ? root.wallpaper : ""
+        source: (root._wallpaperAccentActive || root._wallpaperBarTintActive) ? root.wallpaper : ""
         depth: 7            // 128 equal-population buckets: small bright areas get their own
         rescaleSize: 128
     }
@@ -130,6 +132,62 @@ QtObject {
     // Hue (0..1) of the accent color, or -1 when the wallpaper is near grayscale
     readonly property real wallpaperHue: _wallpaperPick ? _wallpaperPick.hue : -1
     readonly property bool _useWallpaperAccent: wallpaperHue >= 0
+
+    // Hue (0..1) covering most of the wallpaper (its overall tone), or -1 when it is near gray.
+    // Tints the top bar slightly so it sits with the wallpaper.
+    readonly property real wallpaperToneHue: {
+        if (!_wallpaperBarTintActive) {
+            return -1;
+        }
+        const list = wallpaperQuantizer.colors || [];
+        if (list.length === 0) {
+            return -1;
+        }
+        const n = 24;
+        const count = [];
+        const hueSum = [];
+        for (let i = 0; i < n; ++i) {
+            count.push(0);
+            hueSum.push(0);
+        }
+        for (let i = 0; i < list.length; ++i) {
+            const c = list[i];
+            // Near-black shades carry noisy hues: leave them out
+            if (c.hslHue < 0 || c.hslSaturation < 0.12 || c.hslLightness < 0.06 || c.hslLightness > 0.97) {
+                continue;
+            }
+            const b = Math.min(n - 1, Math.floor(c.hslHue * n));
+            count[b] += 1;
+            hueSum[b] += c.hslHue;
+        }
+        let top = 0;
+        let topCount = -1;
+        for (let i = 0; i < n; ++i) {
+            const w = count[(i + n - 1) % n] + count[i] + count[(i + 1) % n];
+            if (w > topCount) {
+                topCount = w;
+                top = i;
+            }
+        }
+        // Too little color to call it a tone: keep the bar neutral
+        if (topCount < list.length * 0.08) {
+            return -1;
+        }
+        // Average over the winning window; hues near 0/1 are unwrapped around its center
+        let sum = 0;
+        for (const i of [(top + n - 1) % n, top, (top + 1) % n]) {
+            let h = count[i] > 0 ? hueSum[i] / count[i] : 0;
+            if (h - (top + 0.5) / n > 0.5) {
+                h -= 1;
+            } else if ((top + 0.5) / n - h > 0.5) {
+                h += 1;
+            }
+            sum += h * count[i];
+        }
+        const hue = sum / topCount;
+        return hue - Math.floor(hue);
+    }
+    readonly property bool _useBarTint: wallpaperToneHue >= 0
 
     // Same visual weight as Coral: fixed saturation, lightness per mode
     // Keep some of the wallpaper's own saturation so muted colors (dusty pink) stay muted
@@ -273,9 +331,15 @@ QtObject {
     readonly property color windowTitlePillBg: isDark ? "#1A1A1A" : "#FFFFFF"
     readonly property color windowControlFg: textSecondary
     // High-opacity neutral ceramic rail for TopBar (no compositor blur -> zero bleed from bright windows below)
-    readonly property color barRailBg: isDark
-        ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.96)
-        : Qt.rgba(232 / 255, 232 / 255, 232 / 255, 0.96)
+    // With a custom wallpaper the rail and its modules take a faint shade of the wallpaper's tone
+    readonly property color barRailBg: _useBarTint
+        ? Qt.hsla(wallpaperToneHue, isDark ? 0.28 : 0.30, isDark ? 0.085 : 0.905, 0.96)
+        : (isDark
+            ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.96)
+            : Qt.rgba(232 / 255, 232 / 255, 232 / 255, 0.96))
+    readonly property color barModuleBg: _useBarTint
+        ? Qt.hsla(wallpaperToneHue, isDark ? 0.2 : 0.45, isDark ? 0.11 : 0.975, 1)
+        : railModuleBg
 
     // Level 2 — Elevated Bento cards & modules (tonal separation, no heavy nested borders)
     readonly property color railModuleBg: isDark ? "#1A1A1A" : "#FFFFFF"

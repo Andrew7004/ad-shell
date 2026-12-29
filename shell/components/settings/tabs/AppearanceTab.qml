@@ -658,6 +658,19 @@ Column {
                 onToggled: function(val) { SettingsService.setAccentFromWallpaper(val); }
             }
         }
+
+        // Faint wallpaper tone on the top bar background
+        SettingsRow {
+            objectName: "app-wallpaper-bar-tint"
+            showDivider: true
+            title: Strings.settingsBarTintLabel
+            description: Strings.settingsBarTintDesc
+
+            KjSwitch {
+                checked: SettingsService.barTintFromWallpaper
+                onToggled: function(val) { SettingsService.setBarTintFromWallpaper(val); }
+            }
+        }
     }
 
     // ========================================================================

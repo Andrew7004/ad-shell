@@ -35,6 +35,7 @@ QtObject {
     // Wallpaper: absolute path of the user's image ("" = bundled light/dark default)
     property string wallpaperPath: ""
     property bool accentFromWallpaper: true
+    property bool barTintFromWallpaper: true
     property var wallpaperCandidates: [] // [{ name, path }] images in the XDG Pictures folder, newest first
     readonly property int wallpaperCandidateLimit: 23
     // XDG Pictures folder from ~/.config/user-dirs.dirs (falls back to ~/Pictures)
@@ -727,7 +728,8 @@ QtObject {
             autoThemeLightHour: root.autoThemeLightHour,
             autoThemeDarkHour: root.autoThemeDarkHour,
             wallpaperPath: root.wallpaperPath,
-            accentFromWallpaper: root.accentFromWallpaper
+            accentFromWallpaper: root.accentFromWallpaper,
+            barTintFromWallpaper: root.barTintFromWallpaper
         }, null, 2) + "\n";
     }
 
@@ -739,6 +741,12 @@ QtObject {
             return true;
         }
         return path.startsWith("/") && path.indexOf("\n") < 0 && /\.(png|jpe?g|webp|bmp)$/i.test(path);
+    }
+
+    function setBarTintFromWallpaper(enabled) {
+        barTintFromWallpaper = Boolean(enabled);
+        Theme.barTintFromWallpaper = barTintFromWallpaper;
+        scheduleSave();
     }
 
     function setAccentFromWallpaper(enabled) {
@@ -870,6 +878,10 @@ QtObject {
             if (typeof d.wallpaperPath === "string" && root._isWallpaperPathValid(d.wallpaperPath)) {
                 wallpaperPath = d.wallpaperPath;
                 Theme.setCustomWallpaper(wallpaperPath);
+            }
+            if (typeof d.barTintFromWallpaper === "boolean") {
+                barTintFromWallpaper = d.barTintFromWallpaper;
+                Theme.barTintFromWallpaper = barTintFromWallpaper;
             }
             if (typeof d.accentFromWallpaper === "boolean") {
                 accentFromWallpaper = d.accentFromWallpaper;

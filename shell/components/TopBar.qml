@@ -126,7 +126,7 @@ PanelWindow {
                 height: Theme.barModuleHeight
                 implicitWidth: wsBlockRow.implicitWidth + (Theme.barModuleInnerPad * 2)
                 radius: Theme.radiusRailModule
-                color: Theme.railModuleBg
+                color: Theme.barModuleBg
                 border.width: Theme.borderWidth
                 border.color: Theme.railModuleBorder
 
@@ -806,7 +806,7 @@ PanelWindow {
             height: Theme.barModuleHeight
             implicitWidth: centerRow.implicitWidth + (Theme.barModuleInnerPad * 2) + 3
             radius: Theme.radiusRailModule
-            color: Theme.railModuleBg
+            color: Theme.barModuleBg
             border.width: Theme.borderWidth
             border.color: Theme.railModuleBorder
 
@@ -880,7 +880,7 @@ PanelWindow {
                                 condition: WeatherService.conditionKey
                                 iconSize: 16
                                 subtle: true
-                                backdropColor: clockZone.isWeatherOpen ? Theme.surfaceActive : Theme.railModuleBg
+                                backdropColor: clockZone.isWeatherOpen ? Theme.surfaceActive : Theme.barModuleBg
                                 animated: Theme.motionLevel !== "off"
                                     && (clockZone.isWeatherOpen || clockMouse.containsMouse)
                             }
@@ -1081,8 +1081,8 @@ PanelWindow {
 
                                     // Subtle edge fades so marquee glyphs dissolve smoothly instead of hard-clipping
                                     readonly property color fadeEdgeColor: mediaSlot.isMediaOpen
-                                        ? Qt.tint(Theme.railModuleBg, Theme.accentSubtle)
-                                        : Theme.railModuleBg
+                                        ? Qt.tint(Theme.barModuleBg, Theme.accentSubtle)
+                                        : Theme.barModuleBg
 
                                     Rectangle {
                                         visible: marqueeTrack.scrollX < -1
@@ -1505,7 +1505,7 @@ PanelWindow {
                 height: Theme.barModuleHeight
                 implicitWidth: monitorBtn.implicitWidth + 6
                 radius: Theme.radiusRailModule
-                color: Theme.railModuleBg
+                color: Theme.barModuleBg
                 border.width: Theme.borderWidth
                 border.color: Theme.railModuleBorder
 
@@ -1706,7 +1706,7 @@ PanelWindow {
                 height: Theme.barModuleHeight
                 implicitWidth: quickAppsRow.implicitWidth + 8
                 radius: Theme.radiusRailModule
-                color: Theme.railModuleBg
+                color: Theme.barModuleBg
                 border.width: Theme.borderWidth
                 border.color: Theme.railModuleBorder
 
@@ -1897,7 +1897,7 @@ PanelWindow {
                 height: Theme.barModuleHeight
                 implicitWidth: systemBlockRow.implicitWidth + (Theme.barModuleInnerPad * 2)
                 radius: Theme.radiusRailModule
-                color: Theme.railModuleBg
+                color: Theme.barModuleBg
                 border.width: Theme.borderWidth
                 border.color: Theme.railModuleBorder
 
@@ -2234,7 +2234,7 @@ PanelWindow {
                         anchors.fill: parent
                         anchors.margins: Theme.bentoPadding
                         radius: Theme.bentoCardRadius
-                        color: Theme.railModuleBg
+                        color: Theme.barModuleBg
 
                         Row {
                             id: overflowRow
