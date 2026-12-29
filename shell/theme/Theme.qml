@@ -337,6 +337,11 @@ QtObject {
         : (isDark
             ? Qt.rgba(20 / 255, 20 / 255, 20 / 255, 0.96)
             : Qt.rgba(232 / 255, 232 / 255, 232 / 255, 0.96))
+    // Same faint tone for the Files window: bezel and cards
+    readonly property color toneWindowBg: _useBarTint
+        ? Qt.hsla(wallpaperToneHue, isDark ? 0.28 : 0.30, isDark ? 0.085 : 0.905, 1)
+        : windowBezelBg
+    readonly property color toneCardBg: barModuleBg
     readonly property color barModuleBg: _useBarTint
         ? Qt.hsla(wallpaperToneHue, isDark ? 0.2 : 0.45, isDark ? 0.11 : 0.975, 1)
         : railModuleBg

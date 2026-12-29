@@ -425,6 +425,7 @@ Item {
                     targetWindow: win
                     iconName: "folder"
                     title: Strings.filesTitle
+                    color: Theme.toneWindowBg
                     opacity: win.animOpacity
                     scale: win.animScale
                     transformOrigin: Item.Center
@@ -806,7 +807,7 @@ Item {
                             width: parent.width - sidebarCard.width - Theme.bentoSpacing
                             height: parent.height
                             radius: Theme.bentoCardRadius
-                            color: Theme.railModuleBg
+                            color: Theme.toneCardBg
                             border.width: Theme.borderWidth
                             border.color: Theme.borderHairline
 
@@ -1854,7 +1855,7 @@ Item {
                         width: win.sortMenuWidth
                         height: sortCol.implicitHeight + 10
                         radius: Theme.bentoCardRadius
-                        color: Theme.railModuleBg
+                        color: Theme.toneCardBg
                         border.width: Theme.borderWidth
                         border.color: Theme.borderFrosted
                         z: 45
@@ -1933,7 +1934,7 @@ Item {
                         width: 196
                         height: ctxCol.implicitHeight + 10
                         radius: Theme.bentoCardRadius
-                        color: Theme.railModuleBg
+                        color: Theme.toneCardBg
                         border.width: Theme.borderWidth
                         border.color: Theme.borderFrosted
                         z: 45
@@ -2172,7 +2173,7 @@ Item {
                             width: 360
                             height: modalCol.implicitHeight + 24
                             radius: Theme.bentoCardRadius
-                            color: Theme.railModuleBg
+                            color: Theme.toneCardBg
                             border.width: Theme.borderWidth
                             border.color: Theme.borderFrosted
 
@@ -2265,7 +2266,7 @@ Item {
                             width: 360
                             height: pwCol.implicitHeight + 24
                             radius: Theme.bentoCardRadius
-                            color: Theme.railModuleBg
+                            color: Theme.toneCardBg
                             border.width: Theme.borderWidth
                             border.color: Theme.borderFrosted
 
@@ -2333,7 +2334,7 @@ Item {
                             width: 380
                             height: exCol.implicitHeight + 24
                             radius: Theme.bentoCardRadius
-                            color: Theme.railModuleBg
+                            color: Theme.toneCardBg
                             border.width: Theme.borderWidth
                             border.color: Theme.warningBorder
 
