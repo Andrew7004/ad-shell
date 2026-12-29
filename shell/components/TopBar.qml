@@ -160,7 +160,7 @@ PanelWindow {
                             visible: Boolean(wsModule.focusedWsItem)
                             height: Theme.barControlHeight
                             radius: Theme.radiusRailControl
-                            color: Theme.surfaceActive
+                            color: Theme.toneBarSurfaceActive
                             x: wsModule.focusedWsItem ? wsModule.focusedWsItem.x : 0
                             width: wsModule.focusedWsItem ? wsModule.focusedWsItem.width : Theme.barControlHeight
 
@@ -210,7 +210,7 @@ PanelWindow {
                                     radius: Theme.radiusRailControl
                                     color: isFocused
                                         ? "transparent"
-                                        : (isOccupied ? Theme.surfaceSecondary : "transparent")
+                                        : (isOccupied ? Theme.toneBarSecondary : "transparent")
 
                                     StateOverlay {
                                         hovered: !wsButton.isFocused && wsMouseArea.containsMouse
@@ -407,7 +407,7 @@ PanelWindow {
                     visible: Boolean(windowStripHost.focusedWinItem)
                     height: Theme.barModuleHeight
                     radius: Theme.radiusRailModule
-                    color: Theme.barActiveBg
+                    color: Theme.toneBarActiveBg
                     border.width: Theme.borderWidth
                     border.color: Theme.barActiveBorder
                     x: windowStripHost.focusedWinItem ? windowStripHost.focusedWinItem.x : 0
@@ -487,7 +487,7 @@ PanelWindow {
                                 : Math.ceil(Math.min(maxCap, (textBudget > 16 ? (36 + Math.min(naturalTextWidth, textBudget)) : 30) + (isMinimized ? 18 : 0)))
                             radius: Theme.radiusRailModule
                             // Transparent fill on inactive pills keeps sliding activeWinPill (z: 1) visible across siblings with zero blink
-                            color: isMinimized ? Theme.surfaceSecondary : "transparent"
+                            color: isMinimized ? Theme.toneBarSecondary : "transparent"
                             border.width: isFocused ? 0 : Theme.borderWidth
                             border.color: Theme.railModuleBorder
                             opacity: isMinimized ? 0.52 : 1.0
@@ -827,7 +827,7 @@ PanelWindow {
                     height: Theme.barControlHeight
                     implicitWidth: clockRow.implicitWidth + 14
                     radius: Theme.radiusRailControl
-                    color: isWeatherOpen ? Theme.barActiveBg : "transparent"
+                    color: isWeatherOpen ? Theme.toneBarActiveBg : "transparent"
                     border.width: isWeatherOpen ? Theme.borderWidth : 0
                     border.color: Theme.barActiveBorder
 
@@ -880,7 +880,7 @@ PanelWindow {
                                 condition: WeatherService.conditionKey
                                 iconSize: 16
                                 subtle: true
-                                backdropColor: clockZone.isWeatherOpen ? Theme.surfaceActive : Theme.barModuleBg
+                                backdropColor: clockZone.isWeatherOpen ? Theme.toneBarSurfaceActive : Theme.barModuleBg
                                 animated: Theme.motionLevel !== "off"
                                     && (clockZone.isWeatherOpen || clockMouse.containsMouse)
                             }
@@ -1984,7 +1984,7 @@ PanelWindow {
                             width: Theme.barControlHeight
                             height: Theme.barControlHeight
                             radius: Theme.radiusRailControl
-                            color: ControlCenterService.trayOverflowOpen ? Theme.surfaceActive : "transparent"
+                            color: ControlCenterService.trayOverflowOpen ? Theme.toneBarSurfaceActive : "transparent"
 
                             StateOverlay {
                                 hovered: overflowMouse.containsMouse
@@ -2038,7 +2038,7 @@ PanelWindow {
                         height: Theme.barControlHeight
                         implicitWidth: statusRow.implicitWidth + 14
                         radius: Theme.radiusRailControl
-                        color: isHubOpen ? Theme.barActiveBg : "transparent"
+                        color: isHubOpen ? Theme.toneBarActiveBg : "transparent"
                         border.width: isHubOpen ? Theme.borderWidth : 0
                         border.color: Theme.barActiveBorder
 

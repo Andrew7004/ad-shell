@@ -348,6 +348,10 @@ QtObject {
         : surfaceSecondary
     readonly property color toneTitlePillBg: _useBarTint ? toneInsetBg : windowTitlePillBg
     readonly property color toneActiveBg: _useBarTint ? toneInsetBg : surfaceActive
+    // Top bar pills (active workspace, focused window, open menus) on the toned bar
+    readonly property color toneBarActiveBg: _useBarTint ? toneInsetBg : barActiveBg
+    readonly property color toneBarSurfaceActive: _useBarTint ? toneInsetBg : surfaceActive
+    readonly property color toneBarSecondary: _useBarTint ? toneInsetBg : surfaceSecondary
     readonly property color barModuleBg: _useBarTint
         ? Qt.hsla(wallpaperToneHue, isDark ? 0.2 : 0.45, isDark ? 0.11 : 0.975, 1)
         : railModuleBg
