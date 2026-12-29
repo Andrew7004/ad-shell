@@ -448,6 +448,8 @@ QtObject {
     readonly property string captureModeArea: tr("Area", "Área")
     readonly property string captureModeWindow: tr("Window", "Ventana")
     readonly property string captureModeScreen: tr("Screen", "Pantalla")
+    readonly property string captureScreenBuiltin: tr("Laptop", "Notebook")
+    readonly property string captureScreenAll: tr("All", "Todas")
     readonly property string captureCopyShort: tr("Copy", "Copiar")
     readonly property string captureSaveShort: tr("Save", "Guardar")
     readonly property string captureAppName: tr("Screenshots", "Capturas")

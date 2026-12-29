@@ -188,17 +188,38 @@ Loader {
                         pad: Theme.bentoCardCompactPadding
 
                         Row {
+                            id: modeRow
                             width: parent.width
                             spacing: Theme.space1
 
-                            readonly property real tileWidth: (width - (Theme.space1 * 2)) / 3
+                            // With several monitors "Screen" first asks which one (or all of them)
+                            property bool pickingScreen: false
+                            readonly property var screenList: Quickshell.screens || []
+                            readonly property var tiles: {
+                                if (!pickingScreen) {
+                                    return [
+                                        { key: "area", label: Strings.captureModeArea, icon: "crop" },
+                                        { key: "window", label: Strings.captureModeWindow, icon: "layout-grid" },
+                                        { key: "screen", label: Strings.captureModeScreen, icon: "monitor" }
+                                    ];
+                                }
+                                const out = [];
+                                for (let i = 0; i < screenList.length; ++i) {
+                                    const s = screenList[i];
+                                    const builtin = /^(eDP|LVDS|DSI)/.test(s.name);
+                                    out.push({
+                                        key: "screen:" + s.name,
+                                        label: builtin ? Strings.captureScreenBuiltin : ((s.model && s.model.length > 0) ? s.model : s.name),
+                                        icon: builtin ? "laptop" : "monitor"
+                                    });
+                                }
+                                out.push({ key: "screen:", label: Strings.captureScreenAll, icon: "layout-grid" });
+                                return out;
+                            }
+                            readonly property real tileWidth: (width - (Theme.space1 * (tiles.length - 1))) / tiles.length
 
                             Repeater {
-                                model: [
-                                    { key: "area", label: Strings.captureModeArea, icon: "crop" },
-                                    { key: "window", label: Strings.captureModeWindow, icon: "layout-grid" },
-                                    { key: "screen", label: Strings.captureModeScreen, icon: "monitor" }
-                                ]
+                                model: modeRow.tiles
 
                                 delegate: Rectangle {
                                     required property var modelData
@@ -259,6 +280,9 @@ Loader {
 
                                         UiText {
                                             anchors.horizontalCenter: parent.horizontalCenter
+                                            width: Math.min(implicitWidth, modeRow.tileWidth - 12)
+                                            elide: Text.ElideRight
+                                            horizontalAlignment: Text.AlignHCenter
                                             role: "caption"
                                             font.weight: Font.Medium
                                             text: modelData.label
@@ -271,7 +295,17 @@ Loader {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: CaptureService.startCaptureWithMode(modelData.key)
+                                        onClicked: {
+                                            const key = modelData.key;
+                                            if (key === "screen" && modeRow.screenList.length > 1) {
+                                                modeRow.pickingScreen = true;
+                                            } else if (key.indexOf("screen:") === 0) {
+                                                modeRow.pickingScreen = false;
+                                                CaptureService.captureScreen(key.substring(7));
+                                            } else {
+                                                CaptureService.startCaptureWithMode(key);
+                                            }
+                                        }
                                     }
                                 }
                             }

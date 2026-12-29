@@ -15,6 +15,40 @@ QtObject {
 
     // User preferences
     property string mode: "area" // "area" | "window" | "screen"
+    // Monitor for "screen" mode (output name), or "" for every monitor in one image
+    property string screenTarget: ""
+
+    // Screen mode on one monitor: screenName is an output name, "" means all of them
+    function captureScreen(screenName) {
+        screenTarget = screenName || "";
+        mode = "screen";
+        startCapture();
+    }
+
+    // grim writes the whole layout at the highest output scale
+    function _layoutScale() {
+        let scale = 1;
+        const list = Quickshell.screens || [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].devicePixelRatio > scale) {
+                scale = list[i].devicePixelRatio;
+            }
+        }
+        return scale;
+    }
+
+    function _finalizeScreen() {
+        const list = Quickshell.screens || [];
+        for (let i = 0; i < list.length && root.screenTarget.length > 0; ++i) {
+            const s = list[i];
+            if (s.name === root.screenTarget) {
+                const k = _layoutScale();
+                finalizeCapture(true, s.x * k, s.y * k, s.width * k, s.height * k);
+                return;
+            }
+        }
+        finalizeCapture(false, 0, 0, 0, 0);
+    }
     property int delaySeconds: 0 // 0 | 3 | 5
     property bool copyToClipboard: true
     property bool saveToFile: false
@@ -100,6 +134,9 @@ QtObject {
         if (nextMode === "area" || nextMode === "window" || nextMode === "screen") {
             mode = nextMode;
         }
+        if (nextMode === "screen") {
+            screenTarget = "";
+        }
         startCapture();
     }
 
@@ -156,7 +193,7 @@ QtObject {
                 return;
             }
             if (mode === "screen") {
-                finalizeCapture(false, 0, 0, 0, 0);
+                _finalizeScreen();
             } else {
                 overlayOpen = true;
             }
@@ -292,7 +329,7 @@ QtObject {
                 root.captureOpen = true;
             } else if (action === "postDelay") {
                 if (root.mode === "screen") {
-                    root.finalizeCapture(false, 0, 0, 0, 0);
+                    root._finalizeScreen();
                 } else {
                     root.overlayOpen = true;
                 }
