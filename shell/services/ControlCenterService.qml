@@ -23,6 +23,8 @@ QtObject {
 
     // Right-click menu of an app in the bar's window strip
     property bool appMenuOpen: false
+    property string appMenuKind: "app"   // "app" | "folder"
+    property string appMenuFolderId: ""  // folder the app is in, or the folder itself
     property string appMenuAppId: ""
     property string appMenuEntryId: ""
     property string appMenuWindowId: ""
@@ -217,13 +219,17 @@ QtObject {
         trayMenuScreen = null;
     }
 
-    // info: { appId, entryId, windowId, title }. A second right-click on the same app closes it.
+    // info: { kind, appId, entryId, windowId, folderId, title }. A second right-click on the
+    // same app or folder closes it.
     function openAppMenu(info, anchorX, screenObj) {
         if (!info) {
             return;
         }
+        const kind = info.kind === "folder" ? "folder" : "app";
         const appId = String(info.appId || "");
-        if (appMenuOpen && appMenuAppId === appId && appMenuWindowId === String(info.windowId || "")) {
+        const folderId = String(info.folderId || "");
+        if (appMenuOpen && appMenuKind === kind && appMenuAppId === appId
+            && appMenuFolderId === folderId && appMenuWindowId === String(info.windowId || "")) {
             closeAppMenu();
             return;
         }
@@ -231,6 +237,8 @@ QtObject {
         LauncherService.hide();
         CaptureService.close();
         SwitcherService.cancel();
+        appMenuKind = kind;
+        appMenuFolderId = folderId;
         appMenuAppId = appId;
         appMenuEntryId = String(info.entryId || "");
         appMenuWindowId = String(info.windowId || "");

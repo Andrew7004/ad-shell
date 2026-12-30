@@ -774,20 +774,76 @@ QtObject {
         return path.startsWith("/") && path.indexOf("\n") < 0 && /\.(png|jpe?g|webp|bmp)$/i.test(path);
     }
 
-    function isAppPinned(appId) {
+    // Where an app is pinned: { index, folderId } (folderId "" at the top level), or null
+    function _findPin(appId) {
         const key = String(appId || "").toLowerCase();
         for (let i = 0; i < barPinnedApps.length; ++i) {
-            if (barPinnedApps[i].appId === key) {
-                return true;
+            const p = barPinnedApps[i];
+            if (p.folder) {
+                for (let j = 0; j < p.apps.length; ++j) {
+                    if (p.apps[j].appId === key) {
+                        return { index: i, folderId: p.id, app: p.apps[j] };
+                    }
+                }
+            } else if (p.appId === key) {
+                return { index: i, folderId: "", app: p };
             }
         }
-        return false;
+        return null;
+    }
+
+    function isAppPinned(appId) {
+        return _findPin(appId) !== null;
+    }
+
+    // Folder id holding the app, "" when pinned at the top level or not pinned
+    function folderOfApp(appId) {
+        const hit = _findPin(appId);
+        return hit ? hit.folderId : "";
+    }
+
+    function pinnedFolder(folderId) {
+        for (let i = 0; i < barPinnedApps.length; ++i) {
+            if (barPinnedApps[i].folder && barPinnedApps[i].id === folderId) {
+                return barPinnedApps[i];
+            }
+        }
+        return null;
+    }
+
+    function pinnedFolders() {
+        return barPinnedApps.filter(p => p.folder);
+    }
+
+    // Copy of the list with the app taken out from wherever it is; empty folders are dropped
+    function _withoutApp(list, key) {
+        const out = [];
+        for (let i = 0; i < list.length; ++i) {
+            const p = list[i];
+            if (p.folder) {
+                const apps = p.apps.filter(a => a.appId !== key);
+                if (apps.length > 0) {
+                    out.push({ folder: true, id: p.id, name: p.name, apps: apps });
+                }
+            } else if (p.appId !== key) {
+                out.push(p);
+            }
+        }
+        return out;
+    }
+
+    function _pinnedCount(list) {
+        let n = 0;
+        for (let i = 0; i < list.length; ++i) {
+            n += list[i].folder ? list[i].apps.length : 1;
+        }
+        return n;
     }
 
     function pinApp(appId, entryId) {
         const key = String(appId || "").toLowerCase();
         const entry = String(entryId || "");
-        if (key.length === 0 || entry.length === 0 || isAppPinned(key) || barPinnedApps.length >= 24) {
+        if (key.length === 0 || entry.length === 0 || isAppPinned(key) || _pinnedCount(barPinnedApps) >= 48) {
             return;
         }
         barPinnedApps = barPinnedApps.concat([{ appId: key, entryId: entry }]);
@@ -796,31 +852,155 @@ QtObject {
 
     function unpinApp(appId) {
         const key = String(appId || "").toLowerCase();
-        const next = barPinnedApps.filter(p => p.appId !== key);
-        if (next.length === barPinnedApps.length) {
+        if (!isAppPinned(key)) {
             return;
         }
-        barPinnedApps = next;
+        barPinnedApps = _withoutApp(barPinnedApps, key);
         scheduleSave();
     }
 
+    function _cleanFolderName(name) {
+        const n = String(name || "").replace(/[\r\n\t]/g, " ").trim().substring(0, 40);
+        return n.length > 0 ? n : Strings.barFolderDefaultName;
+    }
+
+    // New folder holding the app, in the app's place when it was pinned at the top level
+    function createFolderWithApp(name, appId, entryId) {
+        const key = String(appId || "").toLowerCase();
+        const hit = _findPin(key);
+        const entry = String(entryId || (hit ? hit.app.entryId : ""));
+        if (key.length === 0 || entry.length === 0) {
+            return;
+        }
+        const at = (hit && hit.folderId === "") ? hit.index : -1;
+        const folder = {
+            folder: true,
+            id: "f" + Date.now().toString(36),
+            name: _cleanFolderName(name),
+            apps: [{ appId: key, entryId: entry }]
+        };
+        const list = _withoutApp(barPinnedApps, key);
+        if (at >= 0 && at <= list.length) {
+            list.splice(at, 0, folder);
+        } else {
+            list.push(folder);
+        }
+        barPinnedApps = list;
+        scheduleSave();
+    }
+
+    function moveAppToFolder(appId, entryId, folderId) {
+        const key = String(appId || "").toLowerCase();
+        const hit = _findPin(key);
+        const entry = String(entryId || (hit ? hit.app.entryId : ""));
+        if (key.length === 0 || entry.length === 0 || !pinnedFolder(folderId) || (hit && hit.folderId === folderId)) {
+            return;
+        }
+        const list = _withoutApp(barPinnedApps, key);
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].folder && list[i].id === folderId) {
+                list[i] = { folder: true, id: list[i].id, name: list[i].name, apps: list[i].apps.concat([{ appId: key, entryId: entry }]) };
+            }
+        }
+        barPinnedApps = list;
+        scheduleSave();
+    }
+
+    // Takes the app out of its folder and pins it right after the folder
+    function removeAppFromFolder(appId) {
+        const key = String(appId || "").toLowerCase();
+        const hit = _findPin(key);
+        if (!hit || hit.folderId === "") {
+            return;
+        }
+        const app = hit.app;
+        const list = [];
+        for (let i = 0; i < barPinnedApps.length; ++i) {
+            const p = barPinnedApps[i];
+            if (p.folder && p.id === hit.folderId) {
+                const apps = p.apps.filter(a => a.appId !== key);
+                if (apps.length > 0) {
+                    list.push({ folder: true, id: p.id, name: p.name, apps: apps });
+                }
+                list.push({ appId: app.appId, entryId: app.entryId });
+            } else {
+                list.push(p);
+            }
+        }
+        barPinnedApps = list;
+        scheduleSave();
+    }
+
+    function renameFolder(folderId, name) {
+        barPinnedApps = barPinnedApps.map(p => (p.folder && p.id === folderId)
+            ? { folder: true, id: p.id, name: _cleanFolderName(name), apps: p.apps }
+            : p);
+        scheduleSave();
+    }
+
+    // Deletes the folder; its apps stay pinned in its place
+    function deleteFolder(folderId) {
+        const list = [];
+        for (let i = 0; i < barPinnedApps.length; ++i) {
+            const p = barPinnedApps[i];
+            if (p.folder && p.id === folderId) {
+                for (let j = 0; j < p.apps.length; ++j) {
+                    list.push({ appId: p.apps[j].appId, entryId: p.apps[j].entryId });
+                }
+            } else {
+                list.push(p);
+            }
+        }
+        barPinnedApps = list;
+        scheduleSave();
+    }
+
+    function _sanitizePinnedApp(p, seen) {
+        if (!p || typeof p.appId !== "string" || typeof p.entryId !== "string") {
+            return null;
+        }
+        const key = p.appId.toLowerCase();
+        if (key.length === 0 || key.length > 200 || p.entryId.length === 0 || p.entryId.length > 200 || seen[key]) {
+            return null;
+        }
+        seen[key] = true;
+        return { appId: key, entryId: p.entryId };
+    }
+
+    // Items are pinned apps { appId, entryId } or folders { folder, id, name, apps: [app...] }
     function _sanitizePinnedApps(list) {
         const out = [];
         const seen = {};
+        const seenFolders = {};
         if (!Array.isArray(list)) {
             return out;
         }
-        for (let i = 0; i < list.length && out.length < 24; ++i) {
+        let count = 0;
+        for (let i = 0; i < list.length && count < 48; ++i) {
             const p = list[i];
-            if (!p || typeof p.appId !== "string" || typeof p.entryId !== "string") {
-                continue;
+            if (p && p.folder === true) {
+                if (typeof p.id !== "string" || !/^[a-z0-9]{1,24}$/.test(p.id) || seenFolders[p.id] || !Array.isArray(p.apps)) {
+                    continue;
+                }
+                const apps = [];
+                for (let j = 0; j < p.apps.length && count < 48; ++j) {
+                    const a = _sanitizePinnedApp(p.apps[j], seen);
+                    if (a) {
+                        apps.push(a);
+                        count++;
+                    }
+                }
+                if (apps.length > 0) {
+                    seenFolders[p.id] = true;
+                    out.push({ folder: true, id: p.id, name: _cleanFolderName(p.name), apps: apps });
+                }
+            } else {
+                const a = _sanitizePinnedApp(p, seen);
+                if (a) {
+                    out.push(a);
+                    count++;
+                }
             }
-            const key = p.appId.toLowerCase();
-            if (key.length === 0 || key.length > 200 || p.entryId.length === 0 || p.entryId.length > 200 || seen[key]) {
-                continue;
-            }
-            seen[key] = true;
-            out.push({ appId: key, entryId: p.entryId });
         }
         return out;
     }

@@ -35,16 +35,48 @@ Loader {
         PanelWindow {
             id: menuWin
 
+            readonly property bool isFolder: ControlCenterService.appMenuKind === "folder"
+            readonly property string folderId: ControlCenterService.appMenuFolderId
             readonly property string appId: ControlCenterService.appMenuAppId
             readonly property string entryId: ControlCenterService.appMenuEntryId
             readonly property string windowId: ControlCenterService.appMenuWindowId
             readonly property bool canPin: appId.length > 0 && entryId.length > 0
             readonly property bool pinned: SettingsService.barPinnedApps.length >= 0 && SettingsService.isAppPinned(appId)
+            readonly property string inFolder: SettingsService.barPinnedApps.length >= 0 ? SettingsService.folderOfApp(appId) : ""
+            readonly property var folders: SettingsService.barPinnedApps.filter(p => p.folder)
 
-            // Rows: [{ key, icon, label }]
+            // "main" | "folders" (pick where to move the app) | "name" (new or renamed folder)
+            property string view: "main"
+            property string nameAction: ""   // "new" | "rename"
+
+            // Rows: [{ key, icon, label, chevron }]
             readonly property var rows: {
                 const out = [];
+                if (view === "folders") {
+                    out.push({ key: "back", icon: "chevron-left", label: Strings.barMenuBack });
+                    for (let i = 0; i < folders.length; ++i) {
+                        if (folders[i].id !== inFolder) {
+                            out.push({ key: "to:" + folders[i].id, icon: "folder", label: folders[i].name });
+                        }
+                    }
+                    out.push({ key: "newFolder", icon: "folder-plus", label: Strings.barNewFolder });
+                    return out;
+                }
+                if (isFolder) {
+                    out.push({ key: "rename", icon: "pencil", label: Strings.barRenameFolder });
+                    out.push({ key: "deleteFolder", icon: "trash-2", label: Strings.barDeleteFolder });
+                    return out;
+                }
                 if (canPin || pinned) {
+                    if (inFolder.length > 0) {
+                        out.push({ key: "outOfFolder", icon: "folder", label: Strings.barRemoveFromFolder });
+                    }
+                    out.push({
+                        key: "folders",
+                        icon: "folder",
+                        label: pinned ? Strings.barMoveToFolder : Strings.barPinToFolder,
+                        chevron: true
+                    });
                     out.push(pinned
                         ? { key: "unpin", icon: "pin-off", label: Strings.barUnpinApp }
                         : { key: "pin", icon: "pin", label: Strings.barPinApp });
@@ -55,15 +87,66 @@ Loader {
                 return out;
             }
 
+            function showNameField(action) {
+                nameAction = action;
+                const current = action === "rename" ? SettingsService.pinnedFolder(folderId) : null;
+                nameField.text = current ? current.name : "";
+                view = "name";
+                nameField.focusInput();
+                nameField.inputItem.selectAll();
+            }
+
+            function applyName() {
+                const name = nameField.text;
+                if (nameAction === "rename") {
+                    SettingsService.renameFolder(folderId, name);
+                } else {
+                    SettingsService.createFolderWithApp(name, appId, entryId);
+                }
+                ControlCenterService.closeAppMenu();
+            }
+
             function activate(key) {
+                if (key === "folders") {
+                    view = "folders";
+                    return;
+                }
+                if (key === "back") {
+                    view = "main";
+                    return;
+                }
+                if (key === "newFolder") {
+                    showNameField("new");
+                    return;
+                }
+                if (key === "rename") {
+                    showNameField("rename");
+                    return;
+                }
                 if (key === "pin") {
                     SettingsService.pinApp(appId, entryId);
                 } else if (key === "unpin") {
                     SettingsService.unpinApp(appId);
+                } else if (key === "outOfFolder") {
+                    SettingsService.removeAppFromFolder(appId);
+                } else if (key === "deleteFolder") {
+                    SettingsService.deleteFolder(folderId);
+                } else if (key.indexOf("to:") === 0) {
+                    SettingsService.moveAppToFolder(appId, entryId, key.substring(3));
                 } else if (key === "close" && windowId.length > 0) {
                     UmbrielService.closeWindow(windowId);
                 }
                 ControlCenterService.closeAppMenu();
+            }
+
+            // Reopening the menu for another app starts over
+            Connections {
+                target: ControlCenterService
+                function onAppMenuOpenChanged() {
+                    if (ControlCenterService.appMenuOpen) {
+                        menuWin.view = "main";
+                    }
+                }
             }
 
             function playEnter() {
@@ -127,7 +210,13 @@ Loader {
             Item {
                 id: keyHandler
                 focus: true
-                Keys.onEscapePressed: ControlCenterService.closeAppMenu()
+                Keys.onEscapePressed: {
+                    if (menuWin.view !== "main") {
+                        menuWin.view = "main";
+                    } else {
+                        ControlCenterService.closeAppMenu();
+                    }
+                }
             }
 
             SurfaceCard {
@@ -230,8 +319,22 @@ Loader {
                             color: Theme.borderHairline
                         }
 
+                        // Folder name, when creating or renaming a folder
+                        TextField {
+                            id: nameField
+                            visible: menuWin.view === "name"
+                            width: parent.width
+                            fieldHeight: 32
+                            placeholder: Strings.barFolderNameHint
+                            onAccepted: menuWin.applyName()
+                            onEscaped: {
+                                menuWin.view = "main";
+                                keyHandler.forceActiveFocus();
+                            }
+                        }
+
                         Repeater {
-                            model: menuWin.rows
+                            model: menuWin.view === "name" ? [] : menuWin.rows
 
                             delegate: Rectangle {
                                 id: rowItem
@@ -272,11 +375,19 @@ Loader {
 
                                     UiText {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - 22
+                                        width: parent.width - 22 - (rowItem.modelData.chevron ? 20 : 0)
                                         role: "body"
                                         text: rowItem.modelData.label
                                         color: Theme.textPrimary
                                         elide: Text.ElideRight
+                                    }
+
+                                    Icon {
+                                        visible: Boolean(rowItem.modelData.chevron)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "chevron-right"
+                                        size: 12
+                                        color: rowMouse.containsMouse ? Theme.accent : Theme.textMuted
                                     }
                                 }
 

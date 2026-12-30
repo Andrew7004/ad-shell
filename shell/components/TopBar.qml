@@ -302,6 +302,11 @@ PanelWindow {
                     let idlePins = 0;
                     const pins = SettingsService.barPinnedApps;
                     for (let i = 0; i < pins.length; ++i) {
+                        if (pins[i].folder) {
+                            entries.push("folder:" + pins[i].id);
+                            idlePins++;
+                            continue;
+                        }
                         const rep = repByApp[pins[i].appId];
                         if (rep !== undefined) {
                             entries.push(rep);
@@ -515,7 +520,9 @@ PanelWindow {
                         delegate: Loader {
                             id: stripEntry
                             required property string modelData
-                            sourceComponent: modelData.indexOf("pin:") === 0 ? pinSlotComp : winPillComp
+                            sourceComponent: modelData.indexOf("pin:") === 0
+                                ? pinSlotComp
+                                : (modelData.indexOf("folder:") === 0 ? folderSlotComp : winPillComp)
 
                             Component {
                                 id: winPillComp
@@ -744,10 +751,13 @@ PanelWindow {
                                                 if (winPill.winData && winPill.winData.id) {
                                                     winPill.groupMenuOpen = false;
                                                     const pos = winPill.mapToItem(null, winPill.width / 2, winPill.height);
+                                                    const pillAppId = String(winPill.winData.appId || "").toLowerCase();
                                                     ControlCenterService.openAppMenu({
-                                                        appId: String(winPill.winData.appId || "").toLowerCase(),
+                                                        kind: "app",
+                                                        appId: pillAppId,
                                                         entryId: winPill.winData.entryId || "",
                                                         windowId: winPill.winData.id,
+                                                        folderId: SettingsService.folderOfApp(pillAppId),
                                                         title: winPill.appLabel
                                                     }, pos.x, barWindow.screen);
                                                 }
@@ -1255,6 +1265,7 @@ PanelWindow {
                                             if (mouse.button === Qt.RightButton) {
                                                 const pos = pinSlot.mapToItem(null, pinSlot.width / 2, pinSlot.height);
                                                 ControlCenterService.openAppMenu({
+                                                    kind: "app",
                                                     appId: pinSlot.appId,
                                                     entryId: pinSlot.pin ? pinSlot.pin.entryId : "",
                                                     windowId: "",
@@ -1278,6 +1289,315 @@ PanelWindow {
                                             pinSlot.launching = true;
                                             launchTimeout.restart();
                                             LauncherService.launchById(pinSlot.pin.entryId);
+                                        }
+                                    }
+                                }
+                            }
+
+                            Component {
+                                id: folderSlotComp
+
+                                Rectangle {
+                                    id: folderSlot
+                                    readonly property string folderId: stripEntry.modelData.substring(7)
+                                    readonly property var folder: {
+                                        const pins = SettingsService.barPinnedApps;
+                                        for (let i = 0; i < pins.length; ++i) {
+                                            if (pins[i].folder && pins[i].id === folderId) {
+                                                return pins[i];
+                                            }
+                                        }
+                                        return null;
+                                    }
+                                    readonly property var apps: folder ? folder.apps : []
+
+                                    // First window of the app open anywhere, "" when it is closed
+                                    function openWindowOf(appId) {
+                                        const all = UmbrielService.allWindows;
+                                        for (let i = 0; i < all.length; ++i) {
+                                            if (all[i] && String(all[i].appId || "").toLowerCase() === appId) {
+                                                return all[i].id;
+                                            }
+                                        }
+                                        return "";
+                                    }
+
+                                    function openApp(app) {
+                                        ControlCenterService.hide();
+                                        folderSlot.menuOpen = false;
+                                        const winId = openWindowOf(app.appId);
+                                        if (winId.length > 0) {
+                                            const w = UmbrielService.allWindowsById[winId];
+                                            if (w && w.minimized) {
+                                                UmbrielService.restoreWindow(winId);
+                                            } else {
+                                                UmbrielService.focusWindow(winId);
+                                            }
+                                            return;
+                                        }
+                                        LauncherService.launchById(app.entryId);
+                                    }
+
+                                    height: Theme.barModuleHeight
+                                    implicitWidth: windowStripHost.compactIconWidth
+                                    radius: Theme.radiusRailModule
+                                    color: menuOpen ? Theme.toneBarSecondary : "transparent"
+                                    border.width: Theme.borderWidth
+                                    border.color: Theme.railModuleBorder
+
+                                    StateOverlay {
+                                        hovered: folderSlotMouse.containsMouse
+                                        pressed: folderSlotMouse.pressed
+                                    }
+
+                                    // Up to four of the folder's app icons, two by two
+                                    Grid {
+                                        anchors.centerIn: parent
+                                        columns: 2
+                                        spacing: 2
+
+                                        Repeater {
+                                            model: folderSlot.apps.slice(0, 4)
+
+                                            delegate: Item {
+                                                id: miniIcon
+                                                required property var modelData
+                                                readonly property var meta: UmbrielService.resolveAppMeta(modelData.appId, "")
+                                                width: 9
+                                                height: 9
+
+                                                Image {
+                                                    id: miniIconImage
+                                                    anchors.fill: parent
+                                                    visible: Boolean(miniIcon.meta.iconPath) && status === Image.Ready
+                                                    source: miniIcon.meta.iconPath || ""
+                                                    sourceSize: Qt.size(Math.round(9 * barWindow.dpr), Math.round(9 * barWindow.dpr))
+                                                    fillMode: Image.PreserveAspectFit
+                                                    smooth: true
+                                                }
+
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    visible: !miniIconImage.visible
+                                                    radius: 2
+                                                    color: Theme.barTextPrimary
+                                                    opacity: 0.35
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Hovering the folder drops its apps down below it
+                                    property bool menuOpen: false
+                                    property real menuReveal: menuOpen ? 1.0 : 0.0
+                                    Behavior on menuReveal {
+                                        enabled: Theme.motionEnabled
+                                        NumberAnimation {
+                                            duration: folderSlot.menuOpen ? Math.round(260 * Theme.motionScale) : Math.round(140 * Theme.motionScale)
+                                            easing.type: folderSlot.menuOpen ? Easing.OutQuint : Easing.InQuad
+                                        }
+                                    }
+                                    readonly property bool menuHovered: folderSlotMouse.containsMouse || folderMenuHover.hovered
+                                    onMenuHoveredChanged: {
+                                        if (menuHovered) {
+                                            folderMenuCloseTimer.stop();
+                                            if (!menuOpen) {
+                                                folderMenuOpenTimer.restart();
+                                            }
+                                        } else {
+                                            folderMenuOpenTimer.stop();
+                                            folderMenuCloseTimer.restart();
+                                        }
+                                    }
+                                    Timer {
+                                        id: folderMenuOpenTimer
+                                        interval: 220
+                                        onTriggered: folderSlot.menuOpen = folderSlot.apps.length > 0
+                                    }
+                                    Timer {
+                                        id: folderMenuCloseTimer
+                                        interval: 260
+                                        onTriggered: folderSlot.menuOpen = false
+                                    }
+
+                                    MouseArea {
+                                        id: folderSlotMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(mouse) {
+                                            if (mouse.button === Qt.RightButton) {
+                                                folderSlot.menuOpen = false;
+                                                const pos = folderSlot.mapToItem(null, folderSlot.width / 2, folderSlot.height);
+                                                ControlCenterService.openAppMenu({
+                                                    kind: "folder",
+                                                    folderId: folderSlot.folderId,
+                                                    title: folderSlot.folder ? folderSlot.folder.name : ""
+                                                }, pos.x, barWindow.screen);
+                                                return;
+                                            }
+                                            folderMenuOpenTimer.stop();
+                                            folderSlot.menuOpen = folderSlot.apps.length > 0;
+                                        }
+                                    }
+
+                                    PopupWindow {
+                                        id: folderMenu
+                                        // Stays mapped while it folds back up
+                                        visible: folderSlot.menuOpen || folderSlot.menuReveal > 0.001
+                                        anchor.item: folderSlot
+                                        anchor.rect.x: 0
+                                        anchor.rect.y: folderSlot.height + 6
+                                        anchor.rect.width: 1
+                                        anchor.rect.height: 1
+                                        implicitWidth: 200
+                                        implicitHeight: folderMenuCol.implicitHeight + 12
+                                        color: "transparent"
+
+                                        // Unrolls from the top like a blind, as the grouped windows list does
+                                        Item {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            height: folderSlot.menuReveal >= 0.999
+                                                ? parent.height
+                                                : Math.round(8 + (parent.height - 8) * folderSlot.menuReveal)
+                                            clip: true
+
+                                            Rectangle {
+                                                width: parent.width
+                                                height: folderMenu.implicitHeight
+                                                y: -6 * (1.0 - folderSlot.menuReveal)
+                                                opacity: Math.min(1.0, 0.2 + 1.6 * folderSlot.menuReveal)
+                                                radius: Theme.bentoCardRadius
+                                                color: Theme.toneMenuBg
+                                                border.width: Theme.borderWidth
+                                                border.color: Theme.borderFrosted
+
+                                                HoverHandler {
+                                                    id: folderMenuHover
+                                                }
+
+                                                Column {
+                                                    id: folderMenuCol
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.margins: 6
+                                                    spacing: 2
+
+                                                    UiText {
+                                                        width: parent.width
+                                                        height: 22
+                                                        leftPadding: 8
+                                                        rightPadding: 8
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        role: "caption"
+                                                        font.weight: Font.DemiBold
+                                                        text: folderSlot.folder ? folderSlot.folder.name : ""
+                                                        color: Theme.textMuted
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    Repeater {
+                                                        model: folderSlot.apps
+
+                                                        delegate: Rectangle {
+                                                            id: folderRow
+                                                            required property var modelData
+                                                            readonly property var meta: UmbrielService.resolveAppMeta(modelData.appId, "")
+                                                            readonly property bool isOpen: UmbrielService.allWindows.length >= 0
+                                                                && folderSlot.openWindowOf(modelData.appId).length > 0
+                                                            width: folderMenuCol.width
+                                                            height: 30
+                                                            radius: Theme.bentoRowRadius
+                                                            color: "transparent"
+
+                                                            StateOverlay {
+                                                                hovered: folderRowMouse.containsMouse
+                                                                pressed: folderRowMouse.pressed
+                                                            }
+
+                                                            MouseArea {
+                                                                id: folderRowMouse
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: function(mouse) {
+                                                                    if (mouse.button === Qt.RightButton) {
+                                                                        folderSlot.menuOpen = false;
+                                                                        const pos = folderSlot.mapToItem(null, folderSlot.width / 2, folderSlot.height);
+                                                                        ControlCenterService.openAppMenu({
+                                                                            kind: "app",
+                                                                            appId: folderRow.modelData.appId,
+                                                                            entryId: folderRow.modelData.entryId,
+                                                                            windowId: "",
+                                                                            folderId: folderSlot.folderId,
+                                                                            title: folderRow.meta.appName || ""
+                                                                        }, pos.x, barWindow.screen);
+                                                                        return;
+                                                                    }
+                                                                    folderSlot.openApp(folderRow.modelData);
+                                                                }
+                                                            }
+
+                                                            Item {
+                                                                id: folderRowIcon
+                                                                anchors.left: parent.left
+                                                                anchors.leftMargin: 8
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                width: 16
+                                                                height: 16
+
+                                                                Image {
+                                                                    id: folderRowImage
+                                                                    anchors.fill: parent
+                                                                    visible: Boolean(folderRow.meta.iconPath) && status === Image.Ready
+                                                                    source: folderRow.meta.iconPath || ""
+                                                                    sourceSize: Qt.size(Math.round(16 * barWindow.dpr), Math.round(16 * barWindow.dpr))
+                                                                    fillMode: Image.PreserveAspectFit
+                                                                    smooth: true
+                                                                }
+
+                                                                Icon {
+                                                                    anchors.centerIn: parent
+                                                                    visible: !folderRowImage.visible
+                                                                    name: "layout-grid"
+                                                                    size: 16
+                                                                    color: Theme.textPrimary
+                                                                }
+                                                            }
+
+                                                            UiText {
+                                                                anchors.left: folderRowIcon.right
+                                                                anchors.leftMargin: 8
+                                                                anchors.right: folderRowDot.left
+                                                                anchors.rightMargin: 6
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                role: "body"
+                                                                text: folderRow.meta.appName || folderRow.modelData.appId
+                                                                color: Theme.textPrimary
+                                                                elide: Text.ElideRight
+                                                            }
+
+                                                            // Open somewhere
+                                                            Rectangle {
+                                                                id: folderRowDot
+                                                                anchors.right: parent.right
+                                                                anchors.rightMargin: 10
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                width: 5
+                                                                height: 5
+                                                                radius: 2.5
+                                                                color: Theme.accent
+                                                                visible: folderRow.isOpen
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
