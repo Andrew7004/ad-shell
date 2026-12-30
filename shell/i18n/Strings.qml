@@ -52,6 +52,8 @@ QtObject {
     readonly property string barFolderDefaultName: tr("Folder", "Carpeta")
     readonly property string barFolderNameHint: tr("Folder name", "Nombre de la carpeta")
     readonly property string barMenuBack: tr("Back", "Volver")
+    readonly property string launcherAddFavorite: tr("Add to favorites", "Agregar a favoritos")
+    readonly property string launcherRemoveFavorite: tr("Remove from favorites", "Quitar de favoritos")
     readonly property string barFolderIcon: tr("Change icon", "Cambiar ícono")
     readonly property string barFolderAppIcons: tr("Its apps' icons", "Íconos de sus apps")
 

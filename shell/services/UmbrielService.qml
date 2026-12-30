@@ -417,6 +417,7 @@ QtObject {
                     return;
                 }
                 root.allWindowsById = byId;
+                SettingsService.adoptPinnedAppIds(all);
                 root.visibleWindows = vis;
                 root._lastWindowsUiSig = nextUiSig;
 

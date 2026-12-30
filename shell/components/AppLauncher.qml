@@ -71,10 +71,50 @@ Loader {
                 exitAnim.restart();
             }
 
-            readonly property var filteredEntries: LauncherService.filterEntries(
-                searchInput.text,
-                LauncherService.applications
-            )
+            // Favorites (the apps pinned to the bar) come first while nothing is typed
+            readonly property var filteredEntries: {
+                const list = LauncherService.filterEntries(searchInput.text, LauncherService.applications);
+                const favs = SettingsService.pinnedEntryIds();
+                if (searchInput.text.trim().length > 0 || favs.length === 0) {
+                    return list;
+                }
+                // Favorites in bar order, then the rest as they came (sort is not stable here)
+                const top = [];
+                const rest = [];
+                for (let i = 0; i < list.length; ++i) {
+                    (favs.indexOf(list[i].id) >= 0 ? top : rest).push(list[i]);
+                }
+                top.sort((a, b) => favs.indexOf(a.id) - favs.indexOf(b.id));
+                return top.concat(rest);
+            }
+
+            // Window app id the bar will see for the entry: an open window's own, else a guess
+            // (snap "brave_brave" -> "brave", else StartupWMClass, else the .desktop id)
+            function windowAppIdFor(entry) {
+                const wins = UmbrielService.allWindowsById;
+                for (const id in wins) {
+                    if (wins[id].entryId === entry.id && wins[id].appId) {
+                        return String(wins[id].appId).toLowerCase();
+                    }
+                }
+                const base = String(entry.id || "").replace(/\.desktop$/, "");
+                const sep = base.indexOf("_");
+                if (sep > 0 && sep < base.length - 1) {
+                    return base.substring(sep + 1).toLowerCase();
+                }
+                return String(entry.startupClass || base).toLowerCase();
+            }
+
+            function toggleFavorite(entry) {
+                if (!entry || !entry.id) {
+                    return;
+                }
+                if (SettingsService.isEntryPinned(entry.id)) {
+                    SettingsService.unpinEntry(entry.id);
+                } else {
+                    SettingsService.pinApp(windowAppIdFor(entry), entry.id);
+                }
+            }
 
             onFilteredEntriesChanged: {
                 appList.currentIndex = filteredEntries.length > 0 ? 0 : -1;
@@ -333,6 +373,8 @@ Loader {
                                 required property int index
 
                                 readonly property bool isSelected: index === appList.currentIndex
+                                readonly property bool isFavorite: SettingsService.barPinnedApps.length >= 0
+                                    && Boolean(modelData) && SettingsService.isEntryPinned(modelData.id)
                                 readonly property string resolvedIcon: {
                                     if (!modelData) {
                                         return "";
@@ -404,7 +446,7 @@ Loader {
                                         anchors.left: iconSlot.right
                                         anchors.leftMargin: Theme.space3
                                         anchors.right: parent.right
-                                        anchors.rightMargin: Theme.space3
+                                        anchors.rightMargin: Theme.space3 + 32
                                         anchors.verticalCenter: parent.verticalCenter
                                         spacing: 1
 
@@ -437,6 +479,38 @@ Loader {
                                     cursorShape: Qt.PointingHandCursor
                                     onEntered: appList.currentIndex = rowItem.index
                                     onClicked: LauncherService.launch(rowItem.modelData)
+                                }
+
+                                // Star: adds the app to favorites (pinned to the bar) or takes it out
+                                Rectangle {
+                                    id: favButton
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.space2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 28
+                                    height: 28
+                                    radius: Theme.radiusControl
+                                    color: favMouse.containsMouse ? Theme.accentSubtle : "transparent"
+                                    visible: rowItem.isFavorite || rowItem.isSelected
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: rowItem.isFavorite ? Strings.launcherRemoveFavorite : Strings.launcherAddFavorite
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: rowItem.isFavorite ? "star-filled" : "star"
+                                        size: 15
+                                        color: (rowItem.isFavorite || favMouse.containsMouse) ? Theme.accent : Theme.textMuted
+                                    }
+
+                                    MouseArea {
+                                        id: favMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onEntered: appList.currentIndex = rowItem.index
+                                        onClicked: overlayWindow.toggleFavorite(rowItem.modelData)
+                                    }
+
                                 }
                             }
                         }

@@ -865,6 +865,69 @@ QtObject {
         scheduleSave();
     }
 
+    // .desktop ids of the pinned apps, folders included, in bar order
+    function pinnedEntryIds() {
+        const out = [];
+        for (let i = 0; i < barPinnedApps.length; ++i) {
+            const p = barPinnedApps[i];
+            const apps = p.folder ? p.apps : [p];
+            for (let j = 0; j < apps.length; ++j) {
+                out.push(apps[j].entryId);
+            }
+        }
+        return out;
+    }
+
+    function isEntryPinned(entryId) {
+        return pinnedEntryIds().indexOf(String(entryId || "")) >= 0;
+    }
+
+    function unpinEntry(entryId) {
+        const entry = String(entryId || "");
+        let list = barPinnedApps;
+        for (let i = 0; i < list.length; ++i) {
+            const apps = list[i].folder ? list[i].apps : [list[i]];
+            for (let j = 0; j < apps.length; ++j) {
+                if (apps[j].entryId === entry) {
+                    list = _withoutApp(list, apps[j].appId);
+                }
+            }
+        }
+        if (list !== barPinnedApps) {
+            barPinnedApps = list;
+            scheduleSave();
+        }
+    }
+
+    // An app pinned from the launcher stores a guessed window app id; once its window opens,
+    // take the real one so the bar matches the pin. windows: [{ appId, entryId }]
+    function adoptPinnedAppIds(windows) {
+        const real = {};
+        for (let i = 0; i < windows.length; ++i) {
+            const w = windows[i];
+            const key = String(w.appId || "").toLowerCase();
+            if (w.entryId && key.length > 0 && real[w.entryId] === undefined) {
+                real[w.entryId] = key;
+            }
+        }
+        let changed = false;
+        const fix = a => {
+            const key = real[a.entryId];
+            if (key === undefined || key === a.appId || isAppPinned(key)) {
+                return a;
+            }
+            changed = true;
+            return { appId: key, entryId: a.entryId };
+        };
+        const next = barPinnedApps.map(p => p.folder
+            ? { folder: true, id: p.id, name: p.name, icon: p.icon || "", apps: p.apps.map(fix) }
+            : fix(p));
+        if (changed) {
+            barPinnedApps = next;
+            scheduleSave();
+        }
+    }
+
     function _cleanFolderName(name) {
         const n = String(name || "").replace(/[\r\n\t]/g, " ").trim().substring(0, 40);
         return n.length > 0 ? n : Strings.barFolderDefaultName;
