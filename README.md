@@ -133,6 +133,17 @@ Then choose **kj-shell (Umbriel)** on the login screen. The options below are th
 - Portal overrides are strictly scoped to `~/.config/xdg-desktop-portal/umbriel-portals.conf`, leaving GNOME, Plasma, and Sway portals untouched.
 - If an existing Display Manager is enabled, `install.sh` preserves it by default unless `--replace-dm` is passed.
 
+## Updating
+
+**Settings > System > Updates** tells you when the repository you installed from has a new version, with the list of changes. **Update** opens a terminal that pulls the new version and runs `install.sh` again with the options you used, so it can ask for your password there. Your preferences (`~/.config/kj-shell`) and `~/.config/umbriel/config.toml` are kept.
+
+To update by hand, from the folder you cloned:
+
+```bash
+git pull
+./install.sh            # same options as the first time; with --dev, git pull is enough
+```
+
 ## Uninstallation
 
 `uninstall.sh` safely removes only `kj-shell` assets, preserves shared OS packages (PipeWire, NetworkManager, BlueZ, Qt6, portals), offers to restore `/etc/greetd/config.toml.bak.*`, and re-enables your previous Display Manager if present.
