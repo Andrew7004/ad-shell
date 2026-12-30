@@ -40,11 +40,53 @@ QtObject {
     property real popoverAnchorX: -1
     property bool _anchorPending: false
 
+    // Monitor the popovers open on: the one under the bar button that opened them, otherwise the
+    // monitor of the focused workspace. Popover windows are kept between opens, so they need it
+    // set explicitly (a new surface used to land on the focused output by itself).
+    property var popoverScreen: null
+    property var _anchorScreen: null
+
+    function _screenNamed(name) {
+        const screens = Quickshell.screens;
+        for (let i = 0; i < screens.length; ++i) {
+            if (screens[i] && screens[i].name === name) {
+                return screens[i];
+            }
+        }
+        return null;
+    }
+
+    function _screenAt(gx, gy) {
+        const screens = Quickshell.screens;
+        for (let i = 0; i < screens.length; ++i) {
+            const s = screens[i];
+            if (s && gx >= s.x && gx < s.x + s.width && gy >= s.y && gy < s.y + s.height) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    function focusedScreen() {
+        const ws = UmbrielService.workspaces;
+        for (let i = 0; i < ws.length; ++i) {
+            if (ws[i] && ws[i].focused) {
+                const s = _screenNamed(ws[i].output);
+                if (s) {
+                    return s;
+                }
+            }
+        }
+        return popoverScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null);
+    }
+
     function togglePopoverAt(name, item) {
         if (item) {
             const p = item.mapToItem(null, item.width / 2, 0);
             popoverAnchorX = p.x;
             _anchorPending = true;
+            const g = item.mapToGlobal(item.width / 2, item.height / 2);
+            _anchorScreen = _screenAt(g.x, g.y);
         }
         togglePopover(name, "");
     }
@@ -68,6 +110,8 @@ QtObject {
             popoverAnchorX = -1;
         }
         _anchorPending = false;
+        popoverScreen = _anchorScreen || focusedScreen();
+        _anchorScreen = null;
         const prevPopover = activePopover;
         const prevSubView = activeSubView;
         const nextSub = (name === "control" && (subView === "wifi" || subView === "bluetooth" || subView === "audio"))

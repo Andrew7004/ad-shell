@@ -14,10 +14,48 @@ Loader {
     readonly property bool isOpen: ControlCenterService.activePopover === "notifications"
     property bool closing: false
 
-    active: isOpen || closing
+    // Keep the window once it has been opened: mapping a fresh layer surface on every open
+    // stalls the first frames by ~120 ms. While closed it stays mapped but empty, with no
+    // input region and no keyboard focus.
+    property bool warmed: false
+    active: isOpen || closing || warmed
+    onLoaded: {
+        warmed = true;
+        _syncShown();
+    }
+    onClosingChanged: _syncShown()
+    // Keyboard focus is taken once the enter animation has run: the focus switch makes the
+    // compositor hold the next frame (~60 ms), which showed as a hitch mid-animation
+    property bool focusReady: false
+    Timer {
+        id: focusDelay
+        interval: Theme.animPopoverIn + 40
+        onTriggered: notifPopoverLoader.focusReady = notifPopoverLoader.isOpen
+    }
+    function _syncShown() {
+        if (!item || !item.contentItem) {
+            return;
+        }
+        const shown = isOpen || closing;
+        item.contentItem.visible = shown;
+        if (isOpen) {
+            if (!focusReady) {
+                focusDelay.restart();
+            }
+        } else {
+            focusDelay.stop();
+            focusReady = false;
+        }
+        if (!shown && item.clearOnHide) {
+            item.clearOnHide();
+        }
+    }
     sourceComponent: notifPopoverComponent
 
     onIsOpenChanged: {
+        if (isOpen) {
+            _syncShown();
+        }
         if (isOpen) {
             closing = false;
             NotificationService.markAllRead();
@@ -30,6 +68,7 @@ Loader {
             closing = true;
             item.playExit();
         }
+        _syncShown();
     }
 
     Component {
@@ -37,6 +76,12 @@ Loader {
 
         PanelWindow {
             id: popWindow
+            screen: ControlCenterService.popoverScreen
+
+            // No input while closed: the window stays mapped (see warmed)
+            mask: Region {
+                item: (notifPopoverLoader.isOpen || notifPopoverLoader.closing) ? popWindow.contentItem : null
+            }
 
             function playEnter() {
                 exitAnim.stop();
@@ -80,7 +125,7 @@ Loader {
 
             WlrLayershell.namespace: "kj-popover"
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: notifPopoverLoader.isOpen
+            WlrLayershell.keyboardFocus: notifPopoverLoader.focusReady
                 ? WlrKeyboardFocus.Exclusive
                 : WlrKeyboardFocus.None
 

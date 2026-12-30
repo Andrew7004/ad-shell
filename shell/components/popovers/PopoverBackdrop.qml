@@ -16,7 +16,11 @@ Loader {
         || CaptureService.captureOpen
         || LauncherService.open
 
-    active: anyPopoverOpen
+    // Kept once created (a fullscreen surface is slow to map); with no popover open it has
+    // no input region and draws nothing
+    property bool warmed: false
+    active: anyPopoverOpen || warmed
+    onLoaded: warmed = true
     sourceComponent: backdropWindowComponent
 
     Component {
@@ -71,6 +75,7 @@ Loader {
             // Imperceptible non-zero alpha guarantees Wayland/Umbriel pointer hit-testing on all pixels
             Rectangle {
                 anchors.fill: parent
+                visible: backdropLoader.anyPopoverOpen
                 color: Qt.rgba(0, 0, 0, 0.004)
             }
 
@@ -79,7 +84,7 @@ Loader {
                 x: 0
                 y: 0
                 width: backdropWindow.width
-                height: backdropWindow.bandY
+                height: backdropLoader.anyPopoverOpen ? (backdropWindow.bandY) : 0
             }
 
             Item {
@@ -87,7 +92,7 @@ Loader {
                 x: 0
                 y: backdropWindow.bandY
                 width: backdropWindow.lX
-                height: backdropWindow.bandH
+                height: backdropLoader.anyPopoverOpen ? (backdropWindow.bandH) : 0
             }
 
             Item {
@@ -95,7 +100,7 @@ Loader {
                 x: backdropWindow.lX + backdropWindow.lW
                 y: backdropWindow.bandY
                 width: Math.max(0, backdropWindow.cX - x)
-                height: backdropWindow.bandH
+                height: backdropLoader.anyPopoverOpen ? (backdropWindow.bandH) : 0
             }
 
             Item {
@@ -103,7 +108,7 @@ Loader {
                 x: backdropWindow.cX + backdropWindow.cW
                 y: backdropWindow.bandY
                 width: Math.max(0, backdropWindow.rX - x)
-                height: backdropWindow.bandH
+                height: backdropLoader.anyPopoverOpen ? (backdropWindow.bandH) : 0
             }
 
             Item {
@@ -111,7 +116,7 @@ Loader {
                 x: backdropWindow.rX + backdropWindow.rW
                 y: backdropWindow.bandY
                 width: Math.max(0, backdropWindow.width - x)
-                height: backdropWindow.bandH
+                height: backdropLoader.anyPopoverOpen ? (backdropWindow.bandH) : 0
             }
 
             Item {
@@ -119,7 +124,7 @@ Loader {
                 x: 0
                 y: backdropWindow.bandY + backdropWindow.bandH
                 width: backdropWindow.width
-                height: Math.max(0, backdropWindow.height - y)
+                height: backdropLoader.anyPopoverOpen ? (Math.max(0, backdropWindow.height - y)) : 0
             }
 
             MouseArea {

@@ -13,10 +13,48 @@ Loader {
     readonly property bool isOpen: ControlCenterService.activePopover === "control"
     property bool closing: false
 
-    active: isOpen || closing
+    // Keep the window once it has been opened: mapping a fresh layer surface on every open
+    // stalls the first frames by ~120 ms. While closed it stays mapped but empty, with no
+    // input region and no keyboard focus.
+    property bool warmed: false
+    active: isOpen || closing || warmed
+    onLoaded: {
+        warmed = true;
+        _syncShown();
+    }
+    onClosingChanged: _syncShown()
+    // Keyboard focus is taken once the enter animation has run: the focus switch makes the
+    // compositor hold the next frame (~60 ms), which showed as a hitch mid-animation
+    property bool focusReady: false
+    Timer {
+        id: focusDelay
+        interval: Theme.animPopoverIn + 40
+        onTriggered: controlCenterLoader.focusReady = controlCenterLoader.isOpen
+    }
+    function _syncShown() {
+        if (!item || !item.contentItem) {
+            return;
+        }
+        const shown = isOpen || closing;
+        item.contentItem.visible = shown;
+        if (isOpen) {
+            if (!focusReady) {
+                focusDelay.restart();
+            }
+        } else {
+            focusDelay.stop();
+            focusReady = false;
+        }
+        if (!shown && item.clearOnHide) {
+            item.clearOnHide();
+        }
+    }
     sourceComponent: controlCenterComponent
 
     onIsOpenChanged: {
+        if (isOpen) {
+            _syncShown();
+        }
         if (isOpen) {
             closing = false;
             if (item && item.playEnter) {
@@ -28,6 +66,7 @@ Loader {
             closing = true;
             item.playExit();
         }
+        _syncShown();
     }
 
     Component {
@@ -35,6 +74,7 @@ Loader {
 
         PanelWindow {
             id: overlayWindow
+            screen: ControlCenterService.popoverScreen
 
             property string pendingPowerAction: "" // "" | "reboot" | "shutdown"
             readonly property string subView: ControlCenterService.activeSubView
@@ -132,6 +172,12 @@ Loader {
 
             Component.onCompleted: playEnter()
             Component.onDestruction: BluetoothService.stopScan()
+            // Called by the loader when the closed window is emptied: stop the Bluetooth scan
+            // and unload the sub-view (e.g. the audio mixer watch)
+            function clearOnHide() {
+                BluetoothService.stopScan();
+                renderedSubView = "";
+            }
 
             anchors {
                 top: true
@@ -150,13 +196,13 @@ Loader {
 
             // Pass clicks outside the card through to PopoverBackdrop; keeps TopBar 100% uncovered
             mask: Region {
-                item: popoverCard
+                item: (controlCenterLoader.isOpen || controlCenterLoader.closing) ? popoverCard : null
             }
 
             WlrLayershell.namespace: "kj-popover"
             WlrLayershell.layer: WlrLayer.Overlay
             // Release keyboard focus immediately when dismissing (even during exitAnim)
-            WlrLayershell.keyboardFocus: controlCenterLoader.isOpen
+            WlrLayershell.keyboardFocus: controlCenterLoader.focusReady
                 ? WlrKeyboardFocus.Exclusive
                 : WlrKeyboardFocus.None
 

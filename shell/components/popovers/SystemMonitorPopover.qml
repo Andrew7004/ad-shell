@@ -15,10 +15,48 @@ Loader {
     readonly property bool isOpen: ControlCenterService.activePopover === "monitor"
     property bool closing: false
 
-    active: isOpen || closing
+    // Keep the window once it has been opened: mapping a fresh layer surface on every open
+    // stalls the first frames by ~120 ms. While closed it stays mapped but empty, with no
+    // input region and no keyboard focus.
+    property bool warmed: false
+    active: isOpen || closing || warmed
+    onLoaded: {
+        warmed = true;
+        _syncShown();
+    }
+    onClosingChanged: _syncShown()
+    // Keyboard focus is taken once the enter animation has run: the focus switch makes the
+    // compositor hold the next frame (~60 ms), which showed as a hitch mid-animation
+    property bool focusReady: false
+    Timer {
+        id: focusDelay
+        interval: Theme.animPopoverIn + 40
+        onTriggered: monitorPopoverLoader.focusReady = monitorPopoverLoader.isOpen
+    }
+    function _syncShown() {
+        if (!item || !item.contentItem) {
+            return;
+        }
+        const shown = isOpen || closing;
+        item.contentItem.visible = shown;
+        if (isOpen) {
+            if (!focusReady) {
+                focusDelay.restart();
+            }
+        } else {
+            focusDelay.stop();
+            focusReady = false;
+        }
+        if (!shown && item.clearOnHide) {
+            item.clearOnHide();
+        }
+    }
     sourceComponent: monitorPopoverComponent
 
     onIsOpenChanged: {
+        if (isOpen) {
+            _syncShown();
+        }
         if (isOpen) {
             closing = false;
             if (item && item.playEnter) {
@@ -30,6 +68,7 @@ Loader {
             closing = true;
             item.playExit();
         }
+        _syncShown();
     }
 
     Component {
@@ -37,6 +76,12 @@ Loader {
 
         PanelWindow {
             id: popWin
+            screen: ControlCenterService.popoverScreen
+
+            // No input while closed: the window stays mapped (see warmed)
+            mask: Region {
+                item: (monitorPopoverLoader.isOpen || monitorPopoverLoader.closing) ? popWin.contentItem : null
+            }
 
             readonly property int cpuTemp: SystemMonitorService.cpuTemp
             readonly property int gpuTemp: SystemMonitorService.gpuTemp
@@ -101,7 +146,7 @@ Loader {
 
             WlrLayershell.namespace: "kj-popover"
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: monitorPopoverLoader.isOpen
+            WlrLayershell.keyboardFocus: monitorPopoverLoader.focusReady
                 ? WlrKeyboardFocus.Exclusive
                 : WlrKeyboardFocus.None
 

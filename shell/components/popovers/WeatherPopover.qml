@@ -11,10 +11,48 @@ Loader {
     readonly property bool isOpen: ControlCenterService.activePopover === "weather"
     property bool closing: false
 
-    active: isOpen || closing
+    // Keep the window once it has been opened: mapping a fresh layer surface on every open
+    // stalls the first frames by ~120 ms. While closed it stays mapped but empty, with no
+    // input region and no keyboard focus.
+    property bool warmed: false
+    active: isOpen || closing || warmed
+    onLoaded: {
+        warmed = true;
+        _syncShown();
+    }
+    onClosingChanged: _syncShown()
+    // Keyboard focus is taken once the enter animation has run: the focus switch makes the
+    // compositor hold the next frame (~60 ms), which showed as a hitch mid-animation
+    property bool focusReady: false
+    Timer {
+        id: focusDelay
+        interval: Theme.animPopoverIn + 40
+        onTriggered: weatherPopoverLoader.focusReady = weatherPopoverLoader.isOpen
+    }
+    function _syncShown() {
+        if (!item || !item.contentItem) {
+            return;
+        }
+        const shown = isOpen || closing;
+        item.contentItem.visible = shown;
+        if (isOpen) {
+            if (!focusReady) {
+                focusDelay.restart();
+            }
+        } else {
+            focusDelay.stop();
+            focusReady = false;
+        }
+        if (!shown && item.clearOnHide) {
+            item.clearOnHide();
+        }
+    }
     sourceComponent: weatherPopoverComponent
 
     onIsOpenChanged: {
+        if (isOpen) {
+            _syncShown();
+        }
         if (isOpen) {
             closing = false;
             if (item && item.playEnter) {
@@ -26,6 +64,7 @@ Loader {
             closing = true;
             item.playExit();
         }
+        _syncShown();
     }
 
     Component {
@@ -35,6 +74,7 @@ Loader {
         // Transparent right side passes clicks through to underlying windows when calendar is collapsed.
         PanelWindow {
             id: overlayWindow
+            screen: ControlCenterService.popoverScreen
 
             property bool calendarOpen: false
             property int viewYear: new Date().getFullYear()
@@ -164,12 +204,12 @@ Loader {
             color: "transparent"
 
             mask: Region {
-                item: bentoContainer
+                item: (weatherPopoverLoader.isOpen || weatherPopoverLoader.closing) ? bentoContainer : null
             }
 
             WlrLayershell.namespace: "kj-popover"
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: weatherPopoverLoader.isOpen
+            WlrLayershell.keyboardFocus: weatherPopoverLoader.focusReady
                 ? WlrKeyboardFocus.Exclusive
                 : WlrKeyboardFocus.None
 
