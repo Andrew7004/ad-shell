@@ -115,7 +115,8 @@ Loader {
             }
             margins {
                 top: Theme.popoverTopOffset - 8
-                left: ControlCenterService.popoverLeft(_screenW, implicitWidth, Math.round((_screenW - implicitWidth) / 2))
+                // Centered on the screen, under the bar's center island (not under the bell)
+                left: Math.round((_screenW - implicitWidth) / 2)
             }
 
             implicitWidth: 340
