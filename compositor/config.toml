@@ -295,7 +295,9 @@ focus_on_activate = true
 match.namespace = "^kj-bar$"
 blur = true
 blur_ignore_alpha = 0.2
-blur_optimized = false
+# Optimized: blur the wallpaper once instead of everything under the bar on every frame
+# the bar redraws (live music and metrics); the bar only sits over the wallpaper
+blur_optimized = true
 
 [[layer_rule]]
 match.namespace = "^kj-backdrop$"

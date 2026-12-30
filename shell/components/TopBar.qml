@@ -1319,11 +1319,22 @@ PanelWindow {
                                 anchors.centerIn: parent
                                 spacing: 6
 
-                                // 4-bar Coral equalizer (animates ONLY while actively playing)
+                                // 4-bar Coral equalizer (moves ONLY while actively playing). Stepped at ~8 fps
+                                // instead of a smooth 144 fps animation: every bar frame makes the compositor
+                                // redraw and re-blur the bar on both monitors (~40% of a CPU core measured)
                                 Row {
+                                    id: eqRow
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 1.5
                                     height: 12
+                                    property int tick: 0
+
+                                    Timer {
+                                        interval: 125
+                                        repeat: true
+                                        running: mediaSlot.active && MprisService.isPlaying && Theme.motionEnabled && !LockService.locked
+                                        onTriggered: eqRow.tick++
+                                    }
 
                                     Repeater {
                                         model: [
@@ -1335,19 +1346,17 @@ PanelWindow {
 
                                         delegate: Rectangle {
                                             required property var modelData
+                                            required property int index
                                             width: 2
                                             radius: 1
                                             anchors.bottom: parent.bottom
                                             color: Theme.accent
                                             opacity: MprisService.isPlaying ? 1.0 : 0.55
-                                            height: MprisService.isPlaying ? modelData.maxH : 3.5
-
-                                            SequentialAnimation on height {
-                                                running: mediaSlot.active && MprisService.isPlaying && Theme.motionEnabled && !LockService.locked
-                                                loops: Animation.Infinite
-                                                NumberAnimation { from: modelData.minH; to: modelData.maxH; duration: modelData.dur; easing.type: Easing.InOutSine }
-                                                NumberAnimation { from: modelData.maxH; to: modelData.minH; duration: modelData.dur; easing.type: Easing.InOutSine }
-                                            }
+                                            // Each bar follows its own sine at its own period (dur = half a cycle)
+                                            height: MprisService.isPlaying
+                                                ? Math.round(modelData.minH + (modelData.maxH - modelData.minH)
+                                                    * (0.5 + 0.5 * Math.sin(eqRow.tick * 125 * Math.PI / modelData.dur + index)))
+                                                : 3.5
                                         }
                                     }
                                 }
@@ -1384,10 +1393,26 @@ PanelWindow {
                                             }
                                         }
 
+                                        // Scrolls one pass when the track changes and while the pill is hovered,
+                                        // not forever: each scrolled frame redraws and re-blurs the bar
+                                        Connections {
+                                            target: mediaPillMouse
+                                            function onContainsMouseChanged() {
+                                                if (mediaPillMouse.containsMouse && marqueeViewport.shouldScroll && !marqueeAnim.running) {
+                                                    marqueeAnim.start();
+                                                }
+                                            }
+                                        }
+
                                         SequentialAnimation {
                                             id: marqueeAnim
                                             running: marqueeViewport.shouldScroll
-                                            loops: Animation.Infinite
+                                            loops: 1
+                                            onFinished: {
+                                                if (mediaPillMouse.containsMouse && marqueeViewport.shouldScroll) {
+                                                    marqueeAnim.start();
+                                                }
+                                            }
                                             onRunningChanged: {
                                                 if (!running) {
                                                     marqueeTrack.scrollX = 0;
