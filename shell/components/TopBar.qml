@@ -25,9 +25,9 @@ PanelWindow {
     readonly property var overflowTrayItems: trayItems.length > trayLimit ? trayItems.slice(trayLimit) : []
 
     readonly property bool networkConnected: NetworkService.connectionType === "ethernet" || NetworkService.connectionType === "wifi"
-    // One "connections" icon (globe) stands for wired, Wi-Fi and Bluetooth; it dims with no network,
+    // One "connections" icon (globe) stands for wired, Wi-Fi and Bluetooth; with no network it is crossed out and dimmed,
     // and its side dot lights up when there is a network or a Bluetooth device connected
-    readonly property string networkIconName: "globe"
+    readonly property string networkIconName: networkConnected ? "globe" : "globe-off"
     readonly property bool connectionsActive: networkConnected
         || (BluetoothService.powered && BluetoothService.hasConnectedDevice)
 
