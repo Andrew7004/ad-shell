@@ -1247,7 +1247,7 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: ControlCenterService.togglePopoverAt("weather", clockMouse)
+                        onClicked: ControlCenterService.togglePopoverAt("weather", clockMouse, barWindow.screen)
                     }
                 }
 
@@ -1463,7 +1463,7 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: ControlCenterService.togglePopoverAt("media", mediaPillMouse)
+                                onClicked: ControlCenterService.togglePopoverAt("media", mediaPillMouse, barWindow.screen)
                             }
                         }
                     }
@@ -1789,7 +1789,7 @@ PanelWindow {
                                 hoverSwingAnim.restart();
                             }
                         }
-                        onClicked: ControlCenterService.togglePopoverAt("notifications", bellMouse)
+                        onClicked: ControlCenterService.togglePopoverAt("notifications", bellMouse, barWindow.screen)
                     }
                 }
             }
@@ -2041,7 +2041,7 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: ControlCenterService.togglePopoverAt("monitor", monitorMouse)
+                        onClicked: ControlCenterService.togglePopoverAt("monitor", monitorMouse, barWindow.screen)
                     }
                 }
             }

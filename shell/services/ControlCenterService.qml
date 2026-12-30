@@ -56,17 +56,6 @@ QtObject {
         return null;
     }
 
-    function _screenAt(gx, gy) {
-        const screens = Quickshell.screens;
-        for (let i = 0; i < screens.length; ++i) {
-            const s = screens[i];
-            if (s && gx >= s.x && gx < s.x + s.width && gy >= s.y && gy < s.y + s.height) {
-                return s;
-            }
-        }
-        return null;
-    }
-
     function focusedScreen() {
         const ws = UmbrielService.workspaces;
         for (let i = 0; i < ws.length; ++i) {
@@ -80,15 +69,16 @@ QtObject {
         return popoverScreen || (Quickshell.screens.length > 0 ? Quickshell.screens[0] : null);
     }
 
-    function togglePopoverAt(name, item) {
+    function togglePopoverAt(name, item, screenObj) {
         if (item) {
             const p = item.mapToItem(null, item.width / 2, 0);
             popoverAnchorX = p.x;
             _anchorPending = true;
-            const g = item.mapToGlobal(item.width / 2, item.height / 2);
-            _anchorScreen = _screenAt(g.x, g.y);
         }
+        // The bar passes its own screen: a layer surface's global position is unknown on Wayland
+        _anchorScreen = screenObj || null;
         togglePopover(name, "");
+        _anchorScreen = null;
     }
 
     // Left edge for a popover of width w on a screen of width screenW: centered under its
