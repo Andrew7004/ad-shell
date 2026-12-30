@@ -245,14 +245,15 @@ Loader {
                             }
                         }
 
-                        // 1-layer ceramic toast (radius 13, elevated surface + Coral hover border + 2px Coral timer bar)
+                        // 1-layer ceramic toast: same frosted panel as the menus (railBg over the
+                        // compositor blur of the kj-notifications layer, panel radius) + hover border + timer bar
                         Rectangle {
                             id: toastCard
                             anchors.centerIn: parent
                             width: toastSlot.fullW
                             height: toastSlot.fullH
-                            radius: 13
-                            color: Theme.surfaceCard
+                            radius: Theme.radiusPanel
+                            color: Theme.railBg
                             border.width: Theme.borderWidth
                             border.color: toastSlot.isCritical
                                 ? Theme.dangerBorder
@@ -278,7 +279,7 @@ Loader {
                                 hovered: toastSlot.isHovered
                             }
 
-                            // 2px inset pill countdown bar (stays strictly inside radius: 13 corners without FBO masking)
+                            // 2px inset pill countdown bar (stays strictly inside the rounded corners without FBO masking)
                             Rectangle {
                                 visible: !toastSlot.absorbing && !toastSlot.exiting
                                 anchors.left: parent.left
