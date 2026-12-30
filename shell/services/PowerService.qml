@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import QtQml.Models
 import Quickshell
 import Quickshell.Wayland
 import "../theme"
@@ -61,40 +62,70 @@ QtObject {
         }
     }
 
-    // 1. Automatic Display DPMS off/on (ignore app inhibitors once session is locked)
-    property IdleMonitor screenOffMonitor: IdleMonitor {
-        enabled: SettingsService.powerScreenOffMin > 0
-        timeout: Math.max(60, SettingsService.powerScreenOffMin * 60)
-        respectInhibitors: !LockService.locked && SettingsService.powerRespectInhibitors
-        onIsIdleChanged: {
-            if (isIdle) {
-                Quickshell.execDetached(["umbriel", "msg", "dpms-off"]);
-            } else {
-                root.turnOnScreenNow();
+    // The idle monitors are never changed once created: after a property change (the
+    // inhibitor rule flipped on every lock and unlock) an IdleMonitor stopped reporting idle,
+    // so the screen stayed on at the lock screen and the laptop never suspended. Each
+    // Instantiator below builds a fresh monitor whenever its settings or the lock state change.
+
+    // While locked the screen goes dark after a minute without input (also after something
+    // wakes it), and suspend counts from the lock: what is left of the suspend delay after
+    // the auto-lock delay, at least a minute.
+    readonly property int _screenOffSec: LockService.locked ? 60 : Math.max(60, SettingsService.powerScreenOffMin * 60)
+    readonly property int _suspendSec: LockService.locked
+        ? Math.max(60, (SettingsService.powerSuspendMin - Math.max(0, SettingsService.powerLockMin)) * 60)
+        : Math.max(60, SettingsService.powerSuspendMin * 60)
+    // App inhibitors (video, calls) count only while unlocked
+    readonly property bool _respectInhibitors: !LockService.locked && SettingsService.powerRespectInhibitors
+
+    // 1. Automatic Display DPMS off/on
+    property Instantiator screenOffMonitor: Instantiator {
+        model: SettingsService.powerScreenOffMin > 0
+            ? [{ timeout: root._screenOffSec, respect: root._respectInhibitors }]
+            : []
+        delegate: IdleMonitor {
+            required property var modelData
+            timeout: modelData.timeout
+            respectInhibitors: modelData.respect
+            onIsIdleChanged: {
+                if (isIdle) {
+                    Quickshell.execDetached(["umbriel", "msg", "dpms-off"]);
+                } else {
+                    root.turnOnScreenNow();
+                }
             }
         }
     }
 
     // 2. Automatic Screen Lock
-    property IdleMonitor lockMonitor: IdleMonitor {
-        enabled: SettingsService.powerLockMin > 0
-        timeout: Math.max(60, SettingsService.powerLockMin * 60)
-        respectInhibitors: SettingsService.powerRespectInhibitors
-        onIsIdleChanged: {
-            if (isIdle && !LockService.locked) {
-                LockService.lock();
+    property Instantiator lockMonitor: Instantiator {
+        model: SettingsService.powerLockMin > 0
+            ? [{ timeout: Math.max(60, SettingsService.powerLockMin * 60), respect: SettingsService.powerRespectInhibitors }]
+            : []
+        delegate: IdleMonitor {
+            required property var modelData
+            timeout: modelData.timeout
+            respectInhibitors: modelData.respect
+            onIsIdleChanged: {
+                if (isIdle && !LockService.locked) {
+                    LockService.lock();
+                }
             }
         }
     }
 
-    // 3. Automatic Suspend (ignore app inhibitors once session is locked)
-    property IdleMonitor suspendMonitor: IdleMonitor {
-        enabled: SettingsService.powerSuspendMin > 0
-        timeout: Math.max(60, SettingsService.powerSuspendMin * 60)
-        respectInhibitors: !LockService.locked && SettingsService.powerRespectInhibitors
-        onIsIdleChanged: {
-            if (isIdle) {
-                root.suspendNow();
+    // 3. Automatic Suspend
+    property Instantiator suspendMonitor: Instantiator {
+        model: SettingsService.powerSuspendMin > 0
+            ? [{ timeout: root._suspendSec, respect: root._respectInhibitors }]
+            : []
+        delegate: IdleMonitor {
+            required property var modelData
+            timeout: modelData.timeout
+            respectInhibitors: modelData.respect
+            onIsIdleChanged: {
+                if (isIdle) {
+                    root.suspendNow();
+                }
             }
         }
     }
