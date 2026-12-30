@@ -37,6 +37,9 @@ QtObject {
     property bool accentFromWallpaper: true
     property bool barTintFromWallpaper: true
     property bool barFrosted: true
+    // Apps pinned to the bar's window strip, in order: [{ appId, entryId }]. appId is the
+    // window app_id (lowercase) that matches its windows; entryId is the .desktop id to launch it.
+    property var barPinnedApps: []
     property var wallpaperCandidates: [] // [{ name, path }] images in the XDG Pictures folder, newest first
     readonly property int wallpaperCandidateLimit: 23
     // XDG Pictures folder from ~/.config/user-dirs.dirs (falls back to ~/Pictures)
@@ -756,7 +759,8 @@ QtObject {
             wallpaperPath: root.wallpaperPath,
             accentFromWallpaper: root.accentFromWallpaper,
             barTintFromWallpaper: root.barTintFromWallpaper,
-            barFrosted: root.barFrosted
+            barFrosted: root.barFrosted,
+            barPinnedApps: root.barPinnedApps
         }, null, 2) + "\n";
     }
 
@@ -768,6 +772,57 @@ QtObject {
             return true;
         }
         return path.startsWith("/") && path.indexOf("\n") < 0 && /\.(png|jpe?g|webp|bmp)$/i.test(path);
+    }
+
+    function isAppPinned(appId) {
+        const key = String(appId || "").toLowerCase();
+        for (let i = 0; i < barPinnedApps.length; ++i) {
+            if (barPinnedApps[i].appId === key) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function pinApp(appId, entryId) {
+        const key = String(appId || "").toLowerCase();
+        const entry = String(entryId || "");
+        if (key.length === 0 || entry.length === 0 || isAppPinned(key) || barPinnedApps.length >= 24) {
+            return;
+        }
+        barPinnedApps = barPinnedApps.concat([{ appId: key, entryId: entry }]);
+        scheduleSave();
+    }
+
+    function unpinApp(appId) {
+        const key = String(appId || "").toLowerCase();
+        const next = barPinnedApps.filter(p => p.appId !== key);
+        if (next.length === barPinnedApps.length) {
+            return;
+        }
+        barPinnedApps = next;
+        scheduleSave();
+    }
+
+    function _sanitizePinnedApps(list) {
+        const out = [];
+        const seen = {};
+        if (!Array.isArray(list)) {
+            return out;
+        }
+        for (let i = 0; i < list.length && out.length < 24; ++i) {
+            const p = list[i];
+            if (!p || typeof p.appId !== "string" || typeof p.entryId !== "string") {
+                continue;
+            }
+            const key = p.appId.toLowerCase();
+            if (key.length === 0 || key.length > 200 || p.entryId.length === 0 || p.entryId.length > 200 || seen[key]) {
+                continue;
+            }
+            seen[key] = true;
+            out.push({ appId: key, entryId: p.entryId });
+        }
+        return out;
     }
 
     function setBarFrosted(enabled) {
@@ -915,6 +970,9 @@ QtObject {
             if (typeof d.barFrosted === "boolean") {
                 barFrosted = d.barFrosted;
                 Theme.barFrosted = barFrosted;
+            }
+            if (d.barPinnedApps !== undefined) {
+                barPinnedApps = root._sanitizePinnedApps(d.barPinnedApps);
             }
             if (typeof d.barTintFromWallpaper === "boolean") {
                 barTintFromWallpaper = d.barTintFromWallpaper;

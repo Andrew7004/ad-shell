@@ -228,6 +228,7 @@ QtObject {
                 continue;
             }
             const meta = {
+                entryId: entry.id || "",
                 appName: entry.name || "",
                 iconPath: (entry.iconPath && entry.iconPath.length > 0)
                     ? entry.iconPath
@@ -309,6 +310,7 @@ QtObject {
         const hit = root.appMetaIndex[lower] || root.appMetaIndex[lower + ".desktop"];
         if (hit) {
             return {
+                entryId: hit.entryId,
                 appName: hit.appName || prettifyAppId(cleanId),
                 iconPath: hit.iconPath,
                 svgIcon: ""
@@ -366,6 +368,7 @@ QtObject {
                     const info = {
                         id: win.id || "",
                         appId: win.app_id || "",
+                        entryId: meta.entryId || "",
                         appName: meta.appName,
                         iconPath: meta.iconPath,
                         svgIcon: meta.svgIcon || "",

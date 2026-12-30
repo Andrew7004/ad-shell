@@ -247,7 +247,8 @@ PanelWindow {
             // Full Open Windows Strip with 3-tier progressive auto-adjustment + horizontal overflow Flickable
             Flickable {
                 id: windowStripHost
-                visible: SettingsService.showActiveWindow && barWindow.workspaceWindows.length > 0
+                visible: SettingsService.showActiveWindow
+                    && (barWindow.workspaceWindows.length > 0 || SettingsService.barPinnedApps.length > 0)
                 anchors.verticalCenter: parent.verticalCenter
                 height: Theme.barModuleHeight
                 width: Math.min(contentWidth, availableWindowsWidth)
@@ -286,15 +287,44 @@ PanelWindow {
                             members[repByKey[key]].push(w.id);
                         }
                     }
-                    return { reps: reps, members: members };
+                    // Strip order: pinned apps first, in pin order (an open one shows as its normal
+                    // pill, a closed one as an icon slot "pin:<appId>"), then the other apps
+                    const repByApp = {};
+                    for (let i = 0; i < reps.length; ++i) {
+                        const w = UmbrielService.allWindowsById[reps[i]];
+                        const appLow = w ? String(w.appId || "").toLowerCase() : "";
+                        if (appLow.length > 0 && appLow !== "org.quickshell" && repByApp[appLow] === undefined) {
+                            repByApp[appLow] = reps[i];
+                        }
+                    }
+                    const entries = [];
+                    const placed = {};
+                    let idlePins = 0;
+                    const pins = SettingsService.barPinnedApps;
+                    for (let i = 0; i < pins.length; ++i) {
+                        const rep = repByApp[pins[i].appId];
+                        if (rep !== undefined) {
+                            entries.push(rep);
+                            placed[rep] = true;
+                        } else {
+                            entries.push("pin:" + pins[i].appId);
+                            idlePins++;
+                        }
+                    }
+                    for (let i = 0; i < reps.length; ++i) {
+                        if (!placed[reps[i]]) {
+                            entries.push(reps[i]);
+                        }
+                    }
+                    return { reps: reps, members: members, entries: entries, idlePins: idlePins };
                 }
                 readonly property var groupMembers: windowGroups.members
 
                 readonly property int winCount: windowGroups.reps.length
                 readonly property int focusedWinIdx: {
-                    const reps = windowGroups.reps;
-                    for (let i = 0; i < reps.length; ++i) {
-                        const ids = groupMembers[reps[i]] || [];
+                    const entries = windowGroups.entries;
+                    for (let i = 0; i < entries.length; ++i) {
+                        const ids = groupMembers[entries[i]] || [];
                         for (let j = 0; j < ids.length; ++j) {
                             const w = UmbrielService.allWindowsById[ids[j]];
                             if (w && w.focused && !w.minimized) {
@@ -307,6 +337,11 @@ PanelWindow {
                 readonly property bool hasFocused: focusedWinIdx >= 0
                 readonly property int inactiveCount: Math.max(0, winCount - (hasFocused ? 1 : 0))
                 readonly property real totalGaps: Math.max(0, winCount - 1) * 4
+                // Width left for window pills once the closed pinned apps' icon slots are placed
+                readonly property real windowsBudget: Math.max(
+                    64,
+                    availableWindowsWidth - windowGroups.idlePins * (compactIconWidth + 4)
+                )
 
                 // Uniform natural cap in Tier 1 so clicking between windows never resizes pills or cuts the slide animation
                 readonly property real activeNaturalCap: 212
@@ -317,15 +352,15 @@ PanelWindow {
                 // 3-tier progressive compression budget
                 readonly property real tier2ActiveBudget: Math.min(
                     activeNaturalCap,
-                    Math.max(132, Math.floor(availableWindowsWidth * 0.42))
+                    Math.max(132, Math.floor(windowsBudget * 0.42))
                 )
                 readonly property real tier2InactiveEach: inactiveCount > 0
-                    ? Math.floor((availableWindowsWidth - (hasFocused ? tier2ActiveBudget : 0) - totalGaps) / inactiveCount)
+                    ? Math.floor((windowsBudget - (hasFocused ? tier2ActiveBudget : 0) - totalGaps) / inactiveCount)
                     : inactiveNaturalCap
 
                 readonly property int compressionTier: {
                     const naturalSum = (hasFocused ? activeNaturalCap : 0) + (inactiveCount * inactiveNaturalCap) + totalGaps;
-                    if (naturalSum <= availableWindowsWidth) {
+                    if (naturalSum <= windowsBudget) {
                         return 1; // Roomy: full App + Title on every pill
                     }
                     if (tier2InactiveEach >= inactiveMinReadable) {
@@ -338,7 +373,7 @@ PanelWindow {
                 readonly property real activeMaxWidth: {
                     if (compressionTier === 1) return activeNaturalCap;
                     if (compressionTier === 2) return tier2ActiveBudget;
-                    const remForActive = availableWindowsWidth - (inactiveCount * (compactIconWidth + 4));
+                    const remForActive = windowsBudget - (inactiveCount * (compactIconWidth + 4));
                     return Math.min(activeNaturalCap, Math.max(116, remForActive));
                 }
                 readonly property real inactiveMaxWidth: {
@@ -384,7 +419,7 @@ PanelWindow {
                     }
                 }
 
-                readonly property var workspaceWindowIds: windowGroups.reps
+                readonly property var workspaceWindowIds: windowGroups.entries
                 property var stableWindowIds: []
 
                 onWorkspaceWindowIdsChanged: {
@@ -476,623 +511,773 @@ PanelWindow {
                         id: winStripRepeater
                         model: windowStripHost.stableWindowIds
 
-                        delegate: Rectangle {
-                            id: winPill
+                        // A window pill, or the icon slot of a pinned app that is not open here
+                        delegate: Loader {
+                            id: stripEntry
                             required property string modelData
-                            // Every window of this pill's app (just this one when it is alone)
-                            readonly property var groupIds: windowStripHost.groupMembers[modelData] || [modelData]
-                            readonly property int groupCount: groupIds.length
-                            readonly property bool isGroup: groupCount > 1
-                            readonly property string focusedMember: {
-                                for (let i = 0; i < groupIds.length; ++i) {
-                                    const w = UmbrielService.allWindowsById[groupIds[i]];
-                                    if (w && w.focused && !w.minimized) {
-                                        return groupIds[i];
-                                    }
-                                }
-                                return "";
-                            }
-                            // The pill shows the app's focused window, otherwise its first one
-                            readonly property var winData: UmbrielService.allWindowsById[focusedMember || modelData] || null
+                            sourceComponent: modelData.indexOf("pin:") === 0 ? pinSlotComp : winPillComp
 
-                            // Tell the compositor where this pill sits, so minimizing one of its windows
-                            // shrinks it up into the pill instead of toward the bottom of the screen
-                            // (zwlr_foreign_toplevel set_rectangle). Re-sent only when something moves.
-                            function publishMinimizeTarget() {
-                                if (!visible || width <= 0 || height <= 0) {
-                                    return;
-                                }
-                                const p = winPill.mapToItem(null, 0, 0);
-                                const r = Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(width), Math.round(height));
-                                const screenName = barWindow.screen ? barWindow.screen.name : "";
-                                const tls = ToplevelManager.toplevels.values;
-                                for (let i = 0; i < groupIds.length; ++i) {
-                                    const w = UmbrielService.allWindowsById[groupIds[i]];
-                                    if (!w || (screenName.length > 0 && w.output.length > 0 && w.output !== screenName)) {
-                                        continue;
-                                    }
-                                    for (let j = 0; j < tls.length; ++j) {
-                                        const t = tls[j];
-                                        if (t && t.appId === w.appId && (t.title || "").trim() === w.title) {
-                                            t.setRectangle(barWindow, r);
-                                        }
-                                    }
-                                }
-                            }
-                            function scheduleMinimizeTarget() {
-                                Qt.callLater(winPill.publishMinimizeTarget);
-                            }
-                            onXChanged: scheduleMinimizeTarget()
-                            onWidthChanged: scheduleMinimizeTarget()
-                            onVisibleChanged: scheduleMinimizeTarget()
-                            onGroupIdsChanged: scheduleMinimizeTarget()
-                            onWinDataChanged: scheduleMinimizeTarget()
-
-                            Connections {
-                                target: ToplevelManager.toplevels
-                                function onValuesChanged() { winPill.scheduleMinimizeTarget(); }
-                            }
-                            Connections {
-                                target: windowStripHost
-                                function onXChanged() { winPill.scheduleMinimizeTarget(); }
-                                function onWidthChanged() { winPill.scheduleMinimizeTarget(); }
-                            }
-
-                            readonly property bool isMinimized: {
-                                for (let i = 0; i < groupIds.length; ++i) {
-                                    const w = UmbrielService.allWindowsById[groupIds[i]];
-                                    if (!w || !w.minimized) {
-                                        return false;
-                                    }
-                                }
-                                return true;
-                            }
-                            readonly property bool isFocused: focusedMember.length > 0
-                            readonly property bool isCompactIconOnly: !isFocused && windowStripHost.compactInactive
-                            readonly property string appLabel: winData
-                                ? (winData.appName || winData.title || "")
-                                : ""
-                            // Shell windows titled "Archivos · Descargas" show just "Descargas" next to the app name
-                            readonly property string rawTitle: {
-                                const t = winData ? (winData.title || "") : "";
-                                const prefix = appLabel + " · ";
-                                return (appLabel.length > 0 && t.indexOf(prefix) === 0) ? t.substring(prefix.length) : t;
-                            }
-                            readonly property bool hasDistinctTitle: rawTitle.length > 0
-                                && rawTitle.toLowerCase() !== appLabel.toLowerCase()
-                            readonly property real maxCap: isFocused
-                                ? windowStripHost.activeMaxWidth
-                                : windowStripHost.inactiveMaxWidth
-                            readonly property real badgeWidth: isGroup ? 18 : 0
-                            readonly property real textBudget: Math.max(0, maxCap - 36 - badgeWidth - (isMinimized ? 16 : 0))
-                            readonly property real naturalTextWidth: textBudget > 16
-                                ? (pillAppLabel.implicitWidth + (hasDistinctTitle ? (14 + pillTitleLabel.implicitWidth) : 0))
-                                : 0
-                            readonly property real renderTextBudget: Math.max(
-                                0,
-                                width - 29 - badgeWidth - (isMinimized ? 18 : 0) - ((isHovered && !isCompactIconOnly && !isGroup) ? 24 : 7)
-                            )
-
-                            height: Theme.barModuleHeight
-                            implicitWidth: isCompactIconOnly
-                                ? windowStripHost.compactIconWidth + (isGroup ? 10 : 0)
-                                : Math.ceil(Math.min(maxCap, (textBudget > 16 ? (36 + Math.min(naturalTextWidth, textBudget)) : 30) + badgeWidth + (isMinimized ? 18 : 0)))
-                            radius: Theme.radiusRailModule
-                            // Transparent fill on inactive pills keeps sliding activeWinPill (z: 1) visible across siblings with zero blink
-                            color: isMinimized ? Theme.toneBarSecondary : "transparent"
-                            border.width: isFocused ? 0 : Theme.borderWidth
-                            border.color: Theme.railModuleBorder
-                            opacity: isMinimized ? 0.52 : 1.0
-                            clip: true
-
-                            Behavior on opacity {
-                                enabled: Theme.motionEnabled
-                                NumberAnimation {
-                                    duration: Math.round(260 * Theme.motionScale)
-                                    easing.type: Easing.OutCubic
-                                }
-                            }
-
-                            property bool _minPulseReady: false
-                            Component.onCompleted: {
-                                _minPulseReady = true;
-                                scheduleMinimizeTarget();
-                            }
-                            onIsMinimizedChanged: {
-                                if (!_minPulseReady || !Theme.motionEnabled) {
-                                    return;
-                                }
-                                if (isMinimized) {
-                                    restoreGlintAnim.stop();
-                                    restoreGlintBorder.opacity = 0.0;
-                                } else {
-                                    restoreGlintAnim.restart();
-                                }
-                            }
-
-                            // Option A (Ceramic Ink): calm Coral border glint on restore (zero bounce, zero transparent-color flash)
-                            Rectangle {
-                                id: restoreGlintBorder
-                                anchors.fill: parent
-                                radius: parent.radius
-                                color: "transparent"
-                                border.width: 1.5
-                                border.color: Theme.accent
-                                opacity: 0.0
-                                z: 8
-
-                                SequentialAnimation {
-                                    id: restoreGlintAnim
-                                    NumberAnimation {
-                                        target: restoreGlintBorder
-                                        property: "opacity"
-                                        from: 0.0
-                                        to: 0.85
-                                        duration: Math.max(60, Math.round(120 * Theme.motionScale))
-                                        easing.type: Easing.OutCubic
-                                    }
-                                    PauseAnimation {
-                                        duration: Math.max(30, Math.round(80 * Theme.motionScale))
-                                    }
-                                    NumberAnimation {
-                                        target: restoreGlintBorder
-                                        property: "opacity"
-                                        from: 0.85
-                                        to: 0.0
-                                        duration: Math.max(140, Math.round(340 * Theme.motionScale))
-                                        easing.type: Easing.OutCubic
-                                    }
-                                }
-                            }
-
-                            readonly property bool isHovered: winPillMouse.containsMouse || (winCloseOverlay.visible && winCloseMouse.containsMouse)
-
-                            // Hovering a grouped pill lists the app's windows below it
-                            property bool groupMenuOpen: false
-                            // 0 = folded up under the pill, 1 = fully dropped down
-                            property real groupMenuReveal: (groupMenuOpen && isGroup) ? 1.0 : 0.0
-                            Behavior on groupMenuReveal {
-                                enabled: Theme.motionEnabled
-                                NumberAnimation {
-                                    duration: winPill.groupMenuOpen ? Math.round(260 * Theme.motionScale) : Math.round(140 * Theme.motionScale)
-                                    easing.type: winPill.groupMenuOpen ? Easing.OutQuint : Easing.InQuad
-                                }
-                            }
-                            readonly property bool groupMenuHovered: winPillMouse.containsMouse || groupMenuHover.hovered
-                            onGroupMenuHoveredChanged: {
-                                if (!isGroup) {
-                                    return;
-                                }
-                                if (groupMenuHovered) {
-                                    groupMenuCloseTimer.stop();
-                                    if (!groupMenuOpen) {
-                                        groupMenuOpenTimer.restart();
-                                    }
-                                } else {
-                                    groupMenuOpenTimer.stop();
-                                    groupMenuCloseTimer.restart();
-                                }
-                            }
-                            onIsGroupChanged: {
-                                if (!isGroup) {
-                                    groupMenuOpen = false;
-                                }
-                            }
-                            Timer {
-                                id: groupMenuOpenTimer
-                                interval: 220
-                                onTriggered: winPill.groupMenuOpen = winPill.isGroup
-                            }
-                            Timer {
-                                id: groupMenuCloseTimer
-                                interval: 260
-                                onTriggered: winPill.groupMenuOpen = false
-                            }
-
-                            MouseArea {
-                                id: winPillMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: function(mouse) {
-                                    ControlCenterService.hide();
-                                    if (!winPill.winData || !winPill.winData.id) {
-                                        return;
-                                    }
-                                    if (mouse.button === Qt.MiddleButton) {
-                                        UmbrielService.closeWindow(winPill.winData.id);
-                                        return;
-                                    }
-                                    if (winPill.isGroup) {
-                                        // Grouped app: bring up the next of its windows
-                                        winPill.groupMenuOpen = false;
-                                        const ids = winPill.groupIds;
-                                        const cur = ids.indexOf(winPill.focusedMember);
-                                        const nextId = ids[(cur + 1) % ids.length];
-                                        const nextWin = UmbrielService.allWindowsById[nextId];
-                                        if (nextWin && nextWin.minimized) {
-                                            UmbrielService.restoreWindow(nextId);
-                                        } else {
-                                            UmbrielService.focusWindow(nextId);
-                                        }
-                                        return;
-                                    }
-                                    if (winPill.isMinimized) {
-                                        UmbrielService.restoreWindow(winPill.winData.id);
-                                    } else if (winPill.isFocused) {
-                                        UmbrielService.minimizeWindow(winPill.winData.id);
-                                    } else {
-                                        UmbrielService.focusWindow(winPill.winData.id);
-                                    }
-                                }
-                            }
-
-                            // Clips text cleanly left of the hover close button without changing winPill.implicitWidth or painting a fake backdrop
-                            Item {
-                                anchors.left: parent.left
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                anchors.right: parent.right
-                                anchors.rightMargin: (winPill.isHovered && !winPill.isCompactIconOnly) ? 24 : 0
-                                clip: true
-
-                                Row {
-                                    id: winPillRow
-                                    anchors.centerIn: winPill.isCompactIconOnly ? parent : undefined
-                                    anchors.left: winPill.isCompactIconOnly ? undefined : parent.left
-                                    anchors.leftMargin: winPill.isCompactIconOnly ? 0 : 7
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: winPill.isCompactIconOnly ? 0 : 6
-
-                                // App .desktop icon (Lucide fallback only)
-                                Item {
-                                    width: 16
-                                    height: 16
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    Image {
-                                        id: pillAppIcon
-                                        anchors.fill: parent
-                                        visible: Boolean(winPill.winData && winPill.winData.iconPath) && status === Image.Ready
-                                        source: (winPill.winData && winPill.winData.iconPath) ? winPill.winData.iconPath : ""
-                                        sourceSize: Qt.size(Math.round(16 * barWindow.dpr), Math.round(16 * barWindow.dpr))
-                                        fillMode: Image.PreserveAspectFit
-                                        smooth: true
-                                        mipmap: false
-                                    }
-
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        visible: !pillAppIcon.visible
-                                        name: (winPill.winData && winPill.winData.svgIcon)
-                                            ? winPill.winData.svgIcon
-                                            : "layout-grid"
-                                        size: 16
-                                        color: winPill.isFocused
-                                            ? Theme.barTextOnActive
-                                            : (winPill.isMinimized ? Theme.textMuted : Theme.barTextPrimary)
-                                    }
-                                }
-
-                                // Number of windows when the app's windows are grouped
-                                Rectangle {
-                                    visible: winPill.isGroup
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.max(14, groupCountLabel.implicitWidth + 6)
-                                    height: 14
-                                    radius: 7
-                                    color: winPill.isFocused ? Theme.accentSubtle : Theme.toneBarSecondary
-                                    border.width: Theme.borderWidth
-                                    border.color: winPill.isFocused ? Theme.accentBorder : Theme.railModuleBorder
-
-                                    UiText {
-                                        id: groupCountLabel
-                                        anchors.centerIn: parent
-                                        role: "micro"
-                                        font.weight: Font.DemiBold
-                                        text: String(winPill.groupCount)
-                                        color: winPill.isFocused ? Theme.accent : Theme.barTextPrimary
-                                    }
-                                }
-
-                                // App name (DemiBold) + distinct window title (elides cleanly with '...' left of hover close button)
-                                Row {
-                                    id: winTextRow
-                                    visible: !winPill.isCompactIconOnly && winPill.renderTextBudget > 16
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 4
-                                    width: Math.min(implicitWidth, winPill.renderTextBudget)
-                                    clip: true
-
-                                    UiText {
-                                        id: pillAppLabel
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.min(
-                                            implicitWidth,
-                                            winPill.hasDistinctTitle && winPill.renderTextBudget > 90
-                                                ? Math.min(104, winPill.renderTextBudget * 0.56)
-                                                : winPill.renderTextBudget
-                                        )
-                                        role: "title"
-                                        font.weight: Font.DemiBold
-                                        text: winPill.appLabel
-                                        color: winPill.isFocused
-                                            ? Theme.barTextOnActive
-                                            : (winPill.isMinimized ? Theme.textMuted : Theme.barTextPrimary)
-                                        elide: Text.ElideRight
-
-                                        Behavior on color {
-                                            ColorAnimation { duration: Theme.motionEnabled ? 120 : 0; easing.type: Easing.OutCubic }
-                                        }
-                                    }
-
-                                    UiText {
-                                        visible: winPill.hasDistinctTitle && (winPill.renderTextBudget - pillAppLabel.width) > 28
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        role: "body"
-                                        text: "·"
-                                        color: winPill.isFocused ? Theme.textOnActiveMuted : Theme.textMuted
-                                    }
-
-                                    UiText {
-                                        id: pillTitleLabel
-                                        visible: winPill.hasDistinctTitle && (winPill.renderTextBudget - pillAppLabel.width) > 28
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.min(implicitWidth, Math.max(0, winPill.renderTextBudget - pillAppLabel.width - 14))
-                                        role: "body"
-                                        font.weight: Font.Normal
-                                        text: winPill.rawTitle
-                                        color: winPill.isFocused
-                                            ? Theme.textOnActiveMuted
-                                            : (winPill.isMinimized ? Theme.textMuted : Theme.textSecondary)
-                                        elide: Text.ElideRight
-
-                                        Behavior on color {
-                                            ColorAnimation { duration: Theme.motionEnabled ? 120 : 0; easing.type: Easing.OutCubic }
-                                        }
-                                    }
-                                }
-
-                                // Clean inline minimized badge (zero collision with text descenders)
-                                Icon {
-                                    visible: winPill.isMinimized && !winPill.isCompactIconOnly
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: "minus"
-                                    size: 12
-                                    color: Theme.textMuted
-                                }
-                                }
-                            }
-
-                            // Windows of a grouped app, shown while hovering its pill: click one to bring it up
-                            PopupWindow {
-                                id: groupMenu
-                                // Stays mapped while it folds back up
-                                visible: winPill.isGroup && (winPill.groupMenuOpen || winPill.groupMenuReveal > 0.001)
-                                anchor.item: winPill
-                                anchor.rect.x: 0
-                                anchor.rect.y: winPill.height + 6
-                                anchor.rect.width: 1
-                                anchor.rect.height: 1
-                                // As wide as the app's pill (icon-only pills in a crowded bar still get room to read)
-                                implicitWidth: Math.max(Math.round(winPill.width), 160)
-                                implicitHeight: groupMenuCol.implicitHeight + 12
-                                color: "transparent"
-
-                                // Unrolls from the top like a blind: the list stays put and is uncovered
-                                // top to bottom (a few pixels show at once so it never starts from nothing)
-                                Item {
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    height: winPill.groupMenuReveal >= 0.999
-                                        ? parent.height
-                                        : Math.round(8 + (parent.height - 8) * winPill.groupMenuReveal)
-                                    clip: true
+                            Component {
+                                id: winPillComp
 
                                 Rectangle {
-                                    width: parent.width
-                                    height: groupMenu.implicitHeight
-                                    y: -6 * (1.0 - winPill.groupMenuReveal)
-                                    opacity: Math.min(1.0, 0.2 + 1.6 * winPill.groupMenuReveal)
-                                    radius: Theme.bentoCardRadius
-                                    color: Theme.toneMenuBg
-                                    border.width: Theme.borderWidth
-                                    border.color: Theme.borderFrosted
-
-                                    HoverHandler {
-                                        id: groupMenuHover
+                                    id: winPill
+                                    readonly property string modelData: stripEntry.modelData
+                                    // Every window of this pill's app (just this one when it is alone)
+                                    readonly property var groupIds: windowStripHost.groupMembers[modelData] || [modelData]
+                                    readonly property int groupCount: groupIds.length
+                                    readonly property bool isGroup: groupCount > 1
+                                    readonly property string focusedMember: {
+                                        for (let i = 0; i < groupIds.length; ++i) {
+                                            const w = UmbrielService.allWindowsById[groupIds[i]];
+                                            if (w && w.focused && !w.minimized) {
+                                                return groupIds[i];
+                                            }
+                                        }
+                                        return "";
                                     }
+                                    // The pill shows the app's focused window, otherwise its first one
+                                    readonly property var winData: UmbrielService.allWindowsById[focusedMember || modelData] || null
 
-                                    Column {
-                                        id: groupMenuCol
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.top: parent.top
-                                        anchors.margins: 6
-                                        spacing: 2
-
-                                        Repeater {
-                                            model: winPill.groupIds
-
-                                            delegate: Rectangle {
-                                                id: groupRow
-                                                required property string modelData
-                                                readonly property var w: UmbrielService.allWindowsById[modelData] || null
-                                                readonly property bool rowFocused: Boolean(w && w.focused && !w.minimized)
-                                                width: groupMenuCol.width
-                                                height: 30
-                                                radius: Theme.bentoRowRadius
-                                                color: rowFocused ? Theme.toneBarActiveBg : "transparent"
-                                                opacity: (w && w.minimized) ? 0.6 : 1.0
-
-                                                StateOverlay {
-                                                    hovered: groupRowMouse.containsMouse
-                                                    pressed: groupRowMouse.pressed
-                                                }
-
-                                                MouseArea {
-                                                    id: groupRowMouse
-                                                    anchors.fill: parent
-                                                    hoverEnabled: true
-                                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                                                    cursorShape: Qt.PointingHandCursor
-                                                    onClicked: function(mouse) {
-                                                        ControlCenterService.hide();
-                                                        if (mouse.button === Qt.MiddleButton) {
-                                                            UmbrielService.closeWindow(groupRow.modelData);
-                                                            return;
-                                                        }
-                                                        winPill.groupMenuOpen = false;
-                                                        if (groupRow.w && groupRow.w.minimized) {
-                                                            UmbrielService.restoreWindow(groupRow.modelData);
-                                                        } else {
-                                                            UmbrielService.focusWindow(groupRow.modelData);
-                                                        }
-                                                    }
-                                                }
-
-                                                Item {
-                                                    id: groupRowIcon
-                                                    anchors.left: parent.left
-                                                    anchors.leftMargin: 8
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    width: 16
-                                                    height: 16
-
-                                                    Image {
-                                                        id: groupRowImage
-                                                        anchors.fill: parent
-                                                        visible: Boolean(groupRow.w && groupRow.w.iconPath) && status === Image.Ready
-                                                        source: (groupRow.w && groupRow.w.iconPath) ? groupRow.w.iconPath : ""
-                                                        sourceSize: Qt.size(Math.round(16 * barWindow.dpr), Math.round(16 * barWindow.dpr))
-                                                        fillMode: Image.PreserveAspectFit
-                                                        smooth: true
-                                                    }
-
-                                                    Icon {
-                                                        anchors.centerIn: parent
-                                                        visible: !groupRowImage.visible
-                                                        name: (groupRow.w && groupRow.w.svgIcon) ? groupRow.w.svgIcon : "layout-grid"
-                                                        size: 16
-                                                        color: Theme.textPrimary
-                                                    }
-                                                }
-
-                                                UiText {
-                                                    anchors.left: groupRowIcon.right
-                                                    anchors.leftMargin: 8
-                                                    anchors.right: groupRowClose.left
-                                                    anchors.rightMargin: 6
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    role: "body"
-                                                    font.weight: groupRow.rowFocused ? Font.DemiBold : Font.Normal
-                                                    // "Archivos · Descargas" -> "Descargas": the app is already named on the pill
-                                                    text: {
-                                                        if (!groupRow.w) {
-                                                            return "";
-                                                        }
-                                                        const t = groupRow.w.title || "";
-                                                        const prefix = (groupRow.w.appName || "") + " · ";
-                                                        if (prefix.length > 3 && t.indexOf(prefix) === 0) {
-                                                            return t.substring(prefix.length);
-                                                        }
-                                                        return t || groupRow.w.appName || "";
-                                                    }
-                                                    color: Theme.textPrimary
-                                                    elide: Text.ElideRight
-                                                }
-
-                                                Rectangle {
-                                                    id: groupRowClose
-                                                    anchors.right: parent.right
-                                                    anchors.rightMargin: 6
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                    width: 18
-                                                    height: 18
-                                                    radius: 5
-                                                    color: groupRowCloseMouse.containsMouse ? Theme.accentSubtle : "transparent"
-                                                    opacity: (groupRowMouse.containsMouse || groupRowCloseMouse.containsMouse) ? 1.0 : 0.0
-
-                                                    Icon {
-                                                        anchors.centerIn: parent
-                                                        name: "x"
-                                                        size: 11
-                                                        color: groupRowCloseMouse.containsMouse ? Theme.accent : Theme.textSecondary
-                                                    }
-
-                                                    MouseArea {
-                                                        id: groupRowCloseMouse
-                                                        anchors.fill: parent
-                                                        hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: UmbrielService.closeWindow(groupRow.modelData)
-                                                    }
+                                    // Tell the compositor where this pill sits, so minimizing one of its windows
+                                    // shrinks it up into the pill instead of toward the bottom of the screen
+                                    // (zwlr_foreign_toplevel set_rectangle). Re-sent only when something moves.
+                                    function publishMinimizeTarget() {
+                                        if (!visible || width <= 0 || height <= 0) {
+                                            return;
+                                        }
+                                        const p = winPill.mapToItem(null, 0, 0);
+                                        const r = Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(width), Math.round(height));
+                                        const screenName = barWindow.screen ? barWindow.screen.name : "";
+                                        const tls = ToplevelManager.toplevels.values;
+                                        for (let i = 0; i < groupIds.length; ++i) {
+                                            const w = UmbrielService.allWindowsById[groupIds[i]];
+                                            if (!w || (screenName.length > 0 && w.output.length > 0 && w.output !== screenName)) {
+                                                continue;
+                                            }
+                                            for (let j = 0; j < tls.length; ++j) {
+                                                const t = tls[j];
+                                                if (t && t.appId === w.appId && (t.title || "").trim() === w.title) {
+                                                    t.setRectangle(barWindow, r);
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                }
-                            }
-
-                            // Hover-revealed lateral close button (pure transparent overlay; zero backdrop seam or color mismatch)
-                            Item {
-                                id: winCloseOverlay
-                                visible: !winPill.isCompactIconOnly && !winPill.isGroup
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                anchors.margins: 1
-                                width: 24
-                                z: 5
-                                opacity: winPill.isHovered ? 1.0 : 0.0
-                                enabled: winPill.isHovered
-
-                                Behavior on opacity {
-                                    enabled: Theme.motionEnabled
-                                    NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
-                                }
-
-                                Rectangle {
-                                    id: winCloseBtn
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 2
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 18
-                                    height: 18
-                                    radius: 5
-                                    color: winCloseMouse.containsMouse ? Theme.accentSubtle : "transparent"
-                                    scale: winCloseMouse.pressed ? 0.88 : (winPill.isHovered ? 1.0 : 0.85)
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                    function scheduleMinimizeTarget() {
+                                        Qt.callLater(winPill.publishMinimizeTarget);
                                     }
-                                    Behavior on scale {
+                                    onXChanged: scheduleMinimizeTarget()
+                                    onWidthChanged: scheduleMinimizeTarget()
+                                    onVisibleChanged: scheduleMinimizeTarget()
+                                    onGroupIdsChanged: scheduleMinimizeTarget()
+                                    onWinDataChanged: scheduleMinimizeTarget()
+
+                                    Connections {
+                                        target: ToplevelManager.toplevels
+                                        function onValuesChanged() { winPill.scheduleMinimizeTarget(); }
+                                    }
+                                    Connections {
+                                        target: windowStripHost
+                                        function onXChanged() { winPill.scheduleMinimizeTarget(); }
+                                        function onWidthChanged() { winPill.scheduleMinimizeTarget(); }
+                                    }
+
+                                    readonly property bool isMinimized: {
+                                        for (let i = 0; i < groupIds.length; ++i) {
+                                            const w = UmbrielService.allWindowsById[groupIds[i]];
+                                            if (!w || !w.minimized) {
+                                                return false;
+                                            }
+                                        }
+                                        return true;
+                                    }
+                                    readonly property bool isFocused: focusedMember.length > 0
+                                    readonly property bool isCompactIconOnly: !isFocused && windowStripHost.compactInactive
+                                    readonly property string appLabel: winData
+                                        ? (winData.appName || winData.title || "")
+                                        : ""
+                                    // Shell windows titled "Archivos · Descargas" show just "Descargas" next to the app name
+                                    readonly property string rawTitle: {
+                                        const t = winData ? (winData.title || "") : "";
+                                        const prefix = appLabel + " · ";
+                                        return (appLabel.length > 0 && t.indexOf(prefix) === 0) ? t.substring(prefix.length) : t;
+                                    }
+                                    readonly property bool hasDistinctTitle: rawTitle.length > 0
+                                        && rawTitle.toLowerCase() !== appLabel.toLowerCase()
+                                    readonly property real maxCap: isFocused
+                                        ? windowStripHost.activeMaxWidth
+                                        : windowStripHost.inactiveMaxWidth
+                                    readonly property real badgeWidth: isGroup ? 18 : 0
+                                    readonly property real textBudget: Math.max(0, maxCap - 36 - badgeWidth - (isMinimized ? 16 : 0))
+                                    readonly property real naturalTextWidth: textBudget > 16
+                                        ? (pillAppLabel.implicitWidth + (hasDistinctTitle ? (14 + pillTitleLabel.implicitWidth) : 0))
+                                        : 0
+                                    readonly property real renderTextBudget: Math.max(
+                                        0,
+                                        width - 29 - badgeWidth - (isMinimized ? 18 : 0) - ((isHovered && !isCompactIconOnly && !isGroup) ? 24 : 7)
+                                    )
+
+                                    height: Theme.barModuleHeight
+                                    implicitWidth: isCompactIconOnly
+                                        ? windowStripHost.compactIconWidth + (isGroup ? 10 : 0)
+                                        : Math.ceil(Math.min(maxCap, (textBudget > 16 ? (36 + Math.min(naturalTextWidth, textBudget)) : 30) + badgeWidth + (isMinimized ? 18 : 0)))
+                                    radius: Theme.radiusRailModule
+                                    // Transparent fill on inactive pills keeps sliding activeWinPill (z: 1) visible across siblings with zero blink
+                                    color: isMinimized ? Theme.toneBarSecondary : "transparent"
+                                    border.width: isFocused ? 0 : Theme.borderWidth
+                                    border.color: Theme.railModuleBorder
+                                    opacity: isMinimized ? 0.52 : 1.0
+                                    clip: true
+
+                                    Behavior on opacity {
                                         enabled: Theme.motionEnabled
-                                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                        NumberAnimation {
+                                            duration: Math.round(260 * Theme.motionScale)
+                                            easing.type: Easing.OutCubic
+                                        }
                                     }
 
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        name: "x"
-                                        size: 11
-                                        color: winCloseMouse.containsMouse
-                                            ? Theme.accent
-                                            : (winPill.isFocused ? Theme.textOnActiveMuted : Theme.textSecondary)
+                                    property bool _minPulseReady: false
+                                    Component.onCompleted: {
+                                        _minPulseReady = true;
+                                        scheduleMinimizeTarget();
+                                    }
+                                    onIsMinimizedChanged: {
+                                        if (!_minPulseReady || !Theme.motionEnabled) {
+                                            return;
+                                        }
+                                        if (isMinimized) {
+                                            restoreGlintAnim.stop();
+                                            restoreGlintBorder.opacity = 0.0;
+                                        } else {
+                                            restoreGlintAnim.restart();
+                                        }
+                                    }
+
+                                    // Option A (Ceramic Ink): calm Coral border glint on restore (zero bounce, zero transparent-color flash)
+                                    Rectangle {
+                                        id: restoreGlintBorder
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: "transparent"
+                                        border.width: 1.5
+                                        border.color: Theme.accent
+                                        opacity: 0.0
+                                        z: 8
+
+                                        SequentialAnimation {
+                                            id: restoreGlintAnim
+                                            NumberAnimation {
+                                                target: restoreGlintBorder
+                                                property: "opacity"
+                                                from: 0.0
+                                                to: 0.85
+                                                duration: Math.max(60, Math.round(120 * Theme.motionScale))
+                                                easing.type: Easing.OutCubic
+                                            }
+                                            PauseAnimation {
+                                                duration: Math.max(30, Math.round(80 * Theme.motionScale))
+                                            }
+                                            NumberAnimation {
+                                                target: restoreGlintBorder
+                                                property: "opacity"
+                                                from: 0.85
+                                                to: 0.0
+                                                duration: Math.max(140, Math.round(340 * Theme.motionScale))
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
+                                    }
+
+                                    readonly property bool isHovered: winPillMouse.containsMouse || (winCloseOverlay.visible && winCloseMouse.containsMouse)
+
+                                    // Hovering a grouped pill lists the app's windows below it
+                                    property bool groupMenuOpen: false
+                                    // 0 = folded up under the pill, 1 = fully dropped down
+                                    property real groupMenuReveal: (groupMenuOpen && isGroup) ? 1.0 : 0.0
+                                    Behavior on groupMenuReveal {
+                                        enabled: Theme.motionEnabled
+                                        NumberAnimation {
+                                            duration: winPill.groupMenuOpen ? Math.round(260 * Theme.motionScale) : Math.round(140 * Theme.motionScale)
+                                            easing.type: winPill.groupMenuOpen ? Easing.OutQuint : Easing.InQuad
+                                        }
+                                    }
+                                    readonly property bool groupMenuHovered: winPillMouse.containsMouse || groupMenuHover.hovered
+                                    onGroupMenuHoveredChanged: {
+                                        if (!isGroup) {
+                                            return;
+                                        }
+                                        if (groupMenuHovered) {
+                                            groupMenuCloseTimer.stop();
+                                            if (!groupMenuOpen) {
+                                                groupMenuOpenTimer.restart();
+                                            }
+                                        } else {
+                                            groupMenuOpenTimer.stop();
+                                            groupMenuCloseTimer.restart();
+                                        }
+                                    }
+                                    onIsGroupChanged: {
+                                        if (!isGroup) {
+                                            groupMenuOpen = false;
+                                        }
+                                    }
+                                    Timer {
+                                        id: groupMenuOpenTimer
+                                        interval: 220
+                                        onTriggered: winPill.groupMenuOpen = winPill.isGroup
+                                    }
+                                    Timer {
+                                        id: groupMenuCloseTimer
+                                        interval: 260
+                                        onTriggered: winPill.groupMenuOpen = false
                                     }
 
                                     MouseArea {
-                                        id: winCloseMouse
+                                        id: winPillMouse
                                         anchors.fill: parent
                                         hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            ControlCenterService.hide();
-                                            if (winPill.winData && winPill.winData.id) {
-                                                UmbrielService.closeWindow(winPill.winData.id);
+                                        onClicked: function(mouse) {
+                                            if (mouse.button === Qt.RightButton) {
+                                                if (winPill.winData && winPill.winData.id) {
+                                                    winPill.groupMenuOpen = false;
+                                                    const pos = winPill.mapToItem(null, winPill.width / 2, winPill.height);
+                                                    ControlCenterService.openAppMenu({
+                                                        appId: String(winPill.winData.appId || "").toLowerCase(),
+                                                        entryId: winPill.winData.entryId || "",
+                                                        windowId: winPill.winData.id,
+                                                        title: winPill.appLabel
+                                                    }, pos.x, barWindow.screen);
+                                                }
+                                                return;
                                             }
+                                            ControlCenterService.hide();
+                                            if (!winPill.winData || !winPill.winData.id) {
+                                                return;
+                                            }
+                                            if (mouse.button === Qt.MiddleButton) {
+                                                UmbrielService.closeWindow(winPill.winData.id);
+                                                return;
+                                            }
+                                            if (winPill.isGroup) {
+                                                // Grouped app: bring up the next of its windows
+                                                winPill.groupMenuOpen = false;
+                                                const ids = winPill.groupIds;
+                                                const cur = ids.indexOf(winPill.focusedMember);
+                                                const nextId = ids[(cur + 1) % ids.length];
+                                                const nextWin = UmbrielService.allWindowsById[nextId];
+                                                if (nextWin && nextWin.minimized) {
+                                                    UmbrielService.restoreWindow(nextId);
+                                                } else {
+                                                    UmbrielService.focusWindow(nextId);
+                                                }
+                                                return;
+                                            }
+                                            if (winPill.isMinimized) {
+                                                UmbrielService.restoreWindow(winPill.winData.id);
+                                            } else if (winPill.isFocused) {
+                                                UmbrielService.minimizeWindow(winPill.winData.id);
+                                            } else {
+                                                UmbrielService.focusWindow(winPill.winData.id);
+                                            }
+                                        }
+                                    }
+
+                                    // Clips text cleanly left of the hover close button without changing winPill.implicitWidth or painting a fake backdrop
+                                    Item {
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: (winPill.isHovered && !winPill.isCompactIconOnly) ? 24 : 0
+                                        clip: true
+
+                                        Row {
+                                            id: winPillRow
+                                            anchors.centerIn: winPill.isCompactIconOnly ? parent : undefined
+                                            anchors.left: winPill.isCompactIconOnly ? undefined : parent.left
+                                            anchors.leftMargin: winPill.isCompactIconOnly ? 0 : 7
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: winPill.isCompactIconOnly ? 0 : 6
+
+                                        // App .desktop icon (Lucide fallback only)
+                                        Item {
+                                            width: 16
+                                            height: 16
+                                            anchors.verticalCenter: parent.verticalCenter
+
+                                            Image {
+                                                id: pillAppIcon
+                                                anchors.fill: parent
+                                                visible: Boolean(winPill.winData && winPill.winData.iconPath) && status === Image.Ready
+                                                source: (winPill.winData && winPill.winData.iconPath) ? winPill.winData.iconPath : ""
+                                                sourceSize: Qt.size(Math.round(16 * barWindow.dpr), Math.round(16 * barWindow.dpr))
+                                                fillMode: Image.PreserveAspectFit
+                                                smooth: true
+                                                mipmap: false
+                                            }
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                visible: !pillAppIcon.visible
+                                                name: (winPill.winData && winPill.winData.svgIcon)
+                                                    ? winPill.winData.svgIcon
+                                                    : "layout-grid"
+                                                size: 16
+                                                color: winPill.isFocused
+                                                    ? Theme.barTextOnActive
+                                                    : (winPill.isMinimized ? Theme.textMuted : Theme.barTextPrimary)
+                                            }
+                                        }
+
+                                        // Number of windows when the app's windows are grouped
+                                        Rectangle {
+                                            visible: winPill.isGroup
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: Math.max(14, groupCountLabel.implicitWidth + 6)
+                                            height: 14
+                                            radius: 7
+                                            color: winPill.isFocused ? Theme.accentSubtle : Theme.toneBarSecondary
+                                            border.width: Theme.borderWidth
+                                            border.color: winPill.isFocused ? Theme.accentBorder : Theme.railModuleBorder
+
+                                            UiText {
+                                                id: groupCountLabel
+                                                anchors.centerIn: parent
+                                                role: "micro"
+                                                font.weight: Font.DemiBold
+                                                text: String(winPill.groupCount)
+                                                color: winPill.isFocused ? Theme.accent : Theme.barTextPrimary
+                                            }
+                                        }
+
+                                        // App name (DemiBold) + distinct window title (elides cleanly with '...' left of hover close button)
+                                        Row {
+                                            id: winTextRow
+                                            visible: !winPill.isCompactIconOnly && winPill.renderTextBudget > 16
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 4
+                                            width: Math.min(implicitWidth, winPill.renderTextBudget)
+                                            clip: true
+
+                                            UiText {
+                                                id: pillAppLabel
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: Math.min(
+                                                    implicitWidth,
+                                                    winPill.hasDistinctTitle && winPill.renderTextBudget > 90
+                                                        ? Math.min(104, winPill.renderTextBudget * 0.56)
+                                                        : winPill.renderTextBudget
+                                                )
+                                                role: "title"
+                                                font.weight: Font.DemiBold
+                                                text: winPill.appLabel
+                                                color: winPill.isFocused
+                                                    ? Theme.barTextOnActive
+                                                    : (winPill.isMinimized ? Theme.textMuted : Theme.barTextPrimary)
+                                                elide: Text.ElideRight
+
+                                                Behavior on color {
+                                                    ColorAnimation { duration: Theme.motionEnabled ? 120 : 0; easing.type: Easing.OutCubic }
+                                                }
+                                            }
+
+                                            UiText {
+                                                visible: winPill.hasDistinctTitle && (winPill.renderTextBudget - pillAppLabel.width) > 28
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                role: "body"
+                                                text: "·"
+                                                color: winPill.isFocused ? Theme.textOnActiveMuted : Theme.textMuted
+                                            }
+
+                                            UiText {
+                                                id: pillTitleLabel
+                                                visible: winPill.hasDistinctTitle && (winPill.renderTextBudget - pillAppLabel.width) > 28
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: Math.min(implicitWidth, Math.max(0, winPill.renderTextBudget - pillAppLabel.width - 14))
+                                                role: "body"
+                                                font.weight: Font.Normal
+                                                text: winPill.rawTitle
+                                                color: winPill.isFocused
+                                                    ? Theme.textOnActiveMuted
+                                                    : (winPill.isMinimized ? Theme.textMuted : Theme.textSecondary)
+                                                elide: Text.ElideRight
+
+                                                Behavior on color {
+                                                    ColorAnimation { duration: Theme.motionEnabled ? 120 : 0; easing.type: Easing.OutCubic }
+                                                }
+                                            }
+                                        }
+
+                                        // Clean inline minimized badge (zero collision with text descenders)
+                                        Icon {
+                                            visible: winPill.isMinimized && !winPill.isCompactIconOnly
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            name: "minus"
+                                            size: 12
+                                            color: Theme.textMuted
+                                        }
+                                        }
+                                    }
+
+                                    // Windows of a grouped app, shown while hovering its pill: click one to bring it up
+                                    PopupWindow {
+                                        id: groupMenu
+                                        // Stays mapped while it folds back up
+                                        visible: winPill.isGroup && (winPill.groupMenuOpen || winPill.groupMenuReveal > 0.001)
+                                        anchor.item: winPill
+                                        anchor.rect.x: 0
+                                        anchor.rect.y: winPill.height + 6
+                                        anchor.rect.width: 1
+                                        anchor.rect.height: 1
+                                        // As wide as the app's pill (icon-only pills in a crowded bar still get room to read)
+                                        implicitWidth: Math.max(Math.round(winPill.width), 160)
+                                        implicitHeight: groupMenuCol.implicitHeight + 12
+                                        color: "transparent"
+
+                                        // Unrolls from the top like a blind: the list stays put and is uncovered
+                                        // top to bottom (a few pixels show at once so it never starts from nothing)
+                                        Item {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            height: winPill.groupMenuReveal >= 0.999
+                                                ? parent.height
+                                                : Math.round(8 + (parent.height - 8) * winPill.groupMenuReveal)
+                                            clip: true
+
+                                        Rectangle {
+                                            width: parent.width
+                                            height: groupMenu.implicitHeight
+                                            y: -6 * (1.0 - winPill.groupMenuReveal)
+                                            opacity: Math.min(1.0, 0.2 + 1.6 * winPill.groupMenuReveal)
+                                            radius: Theme.bentoCardRadius
+                                            color: Theme.toneMenuBg
+                                            border.width: Theme.borderWidth
+                                            border.color: Theme.borderFrosted
+
+                                            HoverHandler {
+                                                id: groupMenuHover
+                                            }
+
+                                            Column {
+                                                id: groupMenuCol
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                anchors.margins: 6
+                                                spacing: 2
+
+                                                Repeater {
+                                                    model: winPill.groupIds
+
+                                                    delegate: Rectangle {
+                                                        id: groupRow
+                                                        required property string modelData
+                                                        readonly property var w: UmbrielService.allWindowsById[modelData] || null
+                                                        readonly property bool rowFocused: Boolean(w && w.focused && !w.minimized)
+                                                        width: groupMenuCol.width
+                                                        height: 30
+                                                        radius: Theme.bentoRowRadius
+                                                        color: rowFocused ? Theme.toneBarActiveBg : "transparent"
+                                                        opacity: (w && w.minimized) ? 0.6 : 1.0
+
+                                                        StateOverlay {
+                                                            hovered: groupRowMouse.containsMouse
+                                                            pressed: groupRowMouse.pressed
+                                                        }
+
+                                                        MouseArea {
+                                                            id: groupRowMouse
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: function(mouse) {
+                                                                ControlCenterService.hide();
+                                                                if (mouse.button === Qt.MiddleButton) {
+                                                                    UmbrielService.closeWindow(groupRow.modelData);
+                                                                    return;
+                                                                }
+                                                                winPill.groupMenuOpen = false;
+                                                                if (groupRow.w && groupRow.w.minimized) {
+                                                                    UmbrielService.restoreWindow(groupRow.modelData);
+                                                                } else {
+                                                                    UmbrielService.focusWindow(groupRow.modelData);
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Item {
+                                                            id: groupRowIcon
+                                                            anchors.left: parent.left
+                                                            anchors.leftMargin: 8
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 16
+                                                            height: 16
+
+                                                            Image {
+                                                                id: groupRowImage
+                                                                anchors.fill: parent
+                                                                visible: Boolean(groupRow.w && groupRow.w.iconPath) && status === Image.Ready
+                                                                source: (groupRow.w && groupRow.w.iconPath) ? groupRow.w.iconPath : ""
+                                                                sourceSize: Qt.size(Math.round(16 * barWindow.dpr), Math.round(16 * barWindow.dpr))
+                                                                fillMode: Image.PreserveAspectFit
+                                                                smooth: true
+                                                            }
+
+                                                            Icon {
+                                                                anchors.centerIn: parent
+                                                                visible: !groupRowImage.visible
+                                                                name: (groupRow.w && groupRow.w.svgIcon) ? groupRow.w.svgIcon : "layout-grid"
+                                                                size: 16
+                                                                color: Theme.textPrimary
+                                                            }
+                                                        }
+
+                                                        UiText {
+                                                            anchors.left: groupRowIcon.right
+                                                            anchors.leftMargin: 8
+                                                            anchors.right: groupRowClose.left
+                                                            anchors.rightMargin: 6
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            role: "body"
+                                                            font.weight: groupRow.rowFocused ? Font.DemiBold : Font.Normal
+                                                            // "Archivos · Descargas" -> "Descargas": the app is already named on the pill
+                                                            text: {
+                                                                if (!groupRow.w) {
+                                                                    return "";
+                                                                }
+                                                                const t = groupRow.w.title || "";
+                                                                const prefix = (groupRow.w.appName || "") + " · ";
+                                                                if (prefix.length > 3 && t.indexOf(prefix) === 0) {
+                                                                    return t.substring(prefix.length);
+                                                                }
+                                                                return t || groupRow.w.appName || "";
+                                                            }
+                                                            color: Theme.textPrimary
+                                                            elide: Text.ElideRight
+                                                        }
+
+                                                        Rectangle {
+                                                            id: groupRowClose
+                                                            anchors.right: parent.right
+                                                            anchors.rightMargin: 6
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 18
+                                                            height: 18
+                                                            radius: 5
+                                                            color: groupRowCloseMouse.containsMouse ? Theme.accentSubtle : "transparent"
+                                                            opacity: (groupRowMouse.containsMouse || groupRowCloseMouse.containsMouse) ? 1.0 : 0.0
+
+                                                            Icon {
+                                                                anchors.centerIn: parent
+                                                                name: "x"
+                                                                size: 11
+                                                                color: groupRowCloseMouse.containsMouse ? Theme.accent : Theme.textSecondary
+                                                            }
+
+                                                            MouseArea {
+                                                                id: groupRowCloseMouse
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: UmbrielService.closeWindow(groupRow.modelData)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        }
+                                    }
+
+                                    // Hover-revealed lateral close button (pure transparent overlay; zero backdrop seam or color mismatch)
+                                    Item {
+                                        id: winCloseOverlay
+                                        visible: !winPill.isCompactIconOnly && !winPill.isGroup
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        anchors.margins: 1
+                                        width: 24
+                                        z: 5
+                                        opacity: winPill.isHovered ? 1.0 : 0.0
+                                        enabled: winPill.isHovered
+
+                                        Behavior on opacity {
+                                            enabled: Theme.motionEnabled
+                                            NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
+                                        }
+
+                                        Rectangle {
+                                            id: winCloseBtn
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 2
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 18
+                                            height: 18
+                                            radius: 5
+                                            color: winCloseMouse.containsMouse ? Theme.accentSubtle : "transparent"
+                                            scale: winCloseMouse.pressed ? 0.88 : (winPill.isHovered ? 1.0 : 0.85)
+
+                                            Behavior on color {
+                                                ColorAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                            }
+                                            Behavior on scale {
+                                                enabled: Theme.motionEnabled
+                                                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                            }
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                name: "x"
+                                                size: 11
+                                                color: winCloseMouse.containsMouse
+                                                    ? Theme.accent
+                                                    : (winPill.isFocused ? Theme.textOnActiveMuted : Theme.textSecondary)
+                                            }
+
+                                            MouseArea {
+                                                id: winCloseMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    ControlCenterService.hide();
+                                                    if (winPill.winData && winPill.winData.id) {
+                                                        UmbrielService.closeWindow(winPill.winData.id);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Component {
+                                id: pinSlotComp
+
+                                Rectangle {
+                                    id: pinSlot
+                                    readonly property string appId: stripEntry.modelData.substring(4)
+                                    readonly property var pin: {
+                                        const pins = SettingsService.barPinnedApps;
+                                        for (let i = 0; i < pins.length; ++i) {
+                                            if (pins[i].appId === appId) {
+                                                return pins[i];
+                                            }
+                                        }
+                                        return null;
+                                    }
+                                    readonly property var meta: UmbrielService.resolveAppMeta(appId, "")
+                                    // A window of the app on another workspace or monitor: a click goes to it
+                                    readonly property string openElsewhereId: {
+                                        const all = UmbrielService.allWindows;
+                                        for (let i = 0; i < all.length; ++i) {
+                                            if (all[i] && String(all[i].appId || "").toLowerCase() === appId) {
+                                                return all[i].id;
+                                            }
+                                        }
+                                        return "";
+                                    }
+                                    // Dimmed while the app starts (until its window replaces this slot)
+                                    property bool launching: false
+
+                                    height: Theme.barModuleHeight
+                                    implicitWidth: windowStripHost.compactIconWidth
+                                    radius: Theme.radiusRailModule
+                                    color: "transparent"
+                                    border.width: Theme.borderWidth
+                                    border.color: Theme.railModuleBorder
+
+                                    StateOverlay {
+                                        hovered: pinSlotMouse.containsMouse
+                                        pressed: pinSlotMouse.pressed
+                                    }
+
+                                    Timer {
+                                        id: launchTimeout
+                                        interval: 6000
+                                        onTriggered: pinSlot.launching = false
+                                    }
+
+                                    Item {
+                                        anchors.centerIn: parent
+                                        width: 16
+                                        height: 16
+                                        opacity: pinSlot.launching ? 0.4 : 1.0
+
+                                        Behavior on opacity {
+                                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                        }
+
+                                        Image {
+                                            id: pinSlotIcon
+                                            anchors.fill: parent
+                                            visible: Boolean(pinSlot.meta.iconPath) && status === Image.Ready
+                                            source: pinSlot.meta.iconPath || ""
+                                            sourceSize: Qt.size(Math.round(16 * barWindow.dpr), Math.round(16 * barWindow.dpr))
+                                            fillMode: Image.PreserveAspectFit
+                                            smooth: true
+                                        }
+
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            visible: !pinSlotIcon.visible
+                                            name: "layout-grid"
+                                            size: 16
+                                            color: Theme.barTextPrimary
+                                        }
+                                    }
+
+                                    // Open on another workspace or monitor
+                                    Rectangle {
+                                        visible: pinSlot.openElsewhereId.length > 0
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        anchors.bottom: parent.bottom
+                                        anchors.bottomMargin: 3
+                                        width: 4
+                                        height: 4
+                                        radius: 2
+                                        color: Theme.accent
+                                    }
+
+                                    MouseArea {
+                                        id: pinSlotMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(mouse) {
+                                            if (mouse.button === Qt.RightButton) {
+                                                const pos = pinSlot.mapToItem(null, pinSlot.width / 2, pinSlot.height);
+                                                ControlCenterService.openAppMenu({
+                                                    appId: pinSlot.appId,
+                                                    entryId: pinSlot.pin ? pinSlot.pin.entryId : "",
+                                                    windowId: "",
+                                                    title: pinSlot.meta.appName || ""
+                                                }, pos.x, barWindow.screen);
+                                                return;
+                                            }
+                                            ControlCenterService.hide();
+                                            if (pinSlot.openElsewhereId.length > 0) {
+                                                const w = UmbrielService.allWindowsById[pinSlot.openElsewhereId];
+                                                if (w && w.minimized) {
+                                                    UmbrielService.restoreWindow(pinSlot.openElsewhereId);
+                                                } else {
+                                                    UmbrielService.focusWindow(pinSlot.openElsewhereId);
+                                                }
+                                                return;
+                                            }
+                                            if (pinSlot.launching || !pinSlot.pin) {
+                                                return;
+                                            }
+                                            pinSlot.launching = true;
+                                            launchTimeout.restart();
+                                            LauncherService.launchById(pinSlot.pin.entryId);
                                         }
                                     }
                                 }

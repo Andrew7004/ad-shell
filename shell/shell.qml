@@ -284,6 +284,7 @@ ShellRoot {
     SystemMonitorPopover {}
     NotificationsPopover {}
     TrayContextMenu {}
+    BarAppMenu {}
     SettingsWindow {}
     FilesWindow {}
     // Extra Files windows (Ctrl+N / "Open in new window"), each with its own state

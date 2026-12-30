@@ -40,6 +40,9 @@ QtObject {
 
     // TopBar & Window Switcher
     readonly property string switcherMinimized: tr("Minimized", "Minimizada")
+    readonly property string barPinApp: tr("Pin to bar", "Fijar en la barra")
+    readonly property string barUnpinApp: tr("Unpin from bar", "Quitar de la barra")
+    readonly property string barCloseWindow: tr("Close window", "Cerrar ventana")
 
     // Files Manager (FilesWindow)
     readonly property string filesTitle: tr("Files", "Archivos")

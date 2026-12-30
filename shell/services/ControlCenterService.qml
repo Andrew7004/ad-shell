@@ -20,6 +20,15 @@ QtObject {
     property string trayMenuTitle: ""
     property real trayMenuAnchorX: 0
     property var trayMenuScreen: null
+
+    // Right-click menu of an app in the bar's window strip
+    property bool appMenuOpen: false
+    property string appMenuAppId: ""
+    property string appMenuEntryId: ""
+    property string appMenuWindowId: ""
+    property string appMenuTitle: ""
+    property real appMenuAnchorX: 0
+    property var appMenuScreen: null
     // SettingsWindow state (840x600 centered modal with transient blurred backdrop)
     property bool settingsOpen: false
     property string settingsTab: "system"
@@ -168,6 +177,7 @@ QtObject {
         trayOverflowOpen = false;
         trayOverflowScreen = null;
         closeTrayMenu();
+        closeAppMenu();
     }
 
     function toggleTrayOverflow(screenObj, anchorX) {
@@ -205,6 +215,34 @@ QtObject {
         trayMenuHandle = null;
         trayMenuTitle = "";
         trayMenuScreen = null;
+    }
+
+    // info: { appId, entryId, windowId, title }. A second right-click on the same app closes it.
+    function openAppMenu(info, anchorX, screenObj) {
+        if (!info) {
+            return;
+        }
+        const appId = String(info.appId || "");
+        if (appMenuOpen && appMenuAppId === appId && appMenuWindowId === String(info.windowId || "")) {
+            closeAppMenu();
+            return;
+        }
+        hide();
+        LauncherService.hide();
+        CaptureService.close();
+        SwitcherService.cancel();
+        appMenuAppId = appId;
+        appMenuEntryId = String(info.entryId || "");
+        appMenuWindowId = String(info.windowId || "");
+        appMenuTitle = String(info.title || "");
+        appMenuAnchorX = anchorX;
+        appMenuScreen = screenObj || null;
+        appMenuOpen = true;
+    }
+
+    function closeAppMenu() {
+        appMenuOpen = false;
+        appMenuScreen = null;
     }
 
     function closeAllPopovers() {

@@ -124,6 +124,22 @@ QtObject {
         return matches;
     }
 
+    // Launches the app whose .desktop id is entryId (pinned bar apps)
+    function launchById(entryId) {
+        const id = String(entryId || "");
+        if (id.length === 0) {
+            return;
+        }
+        const apps = root.applications || [];
+        for (let i = 0; i < apps.length; ++i) {
+            if (apps[i] && apps[i].id === id) {
+                launch(apps[i]);
+                return;
+            }
+        }
+        launch({ id: id });
+    }
+
     function launch(entry) {
         if (!entry) {
             return;
