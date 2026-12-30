@@ -7,17 +7,49 @@ import "../../services"
 import "../ui"
 
 // Right-click menu of an app in the bar's window strip: pin or unpin it, close its window.
-// Same look and motion as the tray context menu. Lazy-loaded: nothing exists while closed.
+// Same look and motion as the tray context menu. Built on first open, then kept.
 Loader {
     id: appMenuLoader
 
     readonly property bool isOpen: ControlCenterService.appMenuOpen
     property bool closing: false
 
-    active: isOpen || closing
+    // Keep the window once it has been opened: mapping a fresh layer surface on every open
+    // stalls the first frames by ~120 ms. While closed it stays mapped but empty, with no
+    // input region and no keyboard focus.
+    property bool warmed: false
+    active: isOpen || closing || warmed
+    onLoaded: {
+        warmed = true;
+        _syncShown();
+    }
+    onClosingChanged: _syncShown()
+    // Keyboard focus is taken once the enter animation has run: the focus switch makes the
+    // compositor hold the next frame, which showed as a hitch mid-animation
+    property bool focusReady: false
+    Timer {
+        id: focusDelay
+        interval: Theme.animPopoverIn + 40
+        onTriggered: appMenuLoader.focusReady = appMenuLoader.isOpen
+    }
+    function _syncShown() {
+        if (!item || !item.contentItem) {
+            return;
+        }
+        item.contentItem.visible = isOpen || closing;
+        if (isOpen) {
+            if (!focusReady) {
+                focusDelay.restart();
+            }
+        } else {
+            focusDelay.stop();
+            focusReady = false;
+        }
+    }
     sourceComponent: appMenuComponent
 
     onIsOpenChanged: {
+        _syncShown();
         if (isOpen) {
             closing = false;
             if (item && item.playEnter) {
@@ -27,6 +59,7 @@ Loader {
             closing = true;
             item.playExit();
         }
+        _syncShown();
     }
 
     Component {
@@ -220,9 +253,13 @@ Loader {
             exclusionMode: ExclusionMode.Ignore
             color: "transparent"
 
+            mask: Region {
+                item: (appMenuLoader.isOpen || appMenuLoader.closing) ? popoverCard : null
+            }
+
             WlrLayershell.namespace: "kj-popover"
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: appMenuLoader.isOpen
+            WlrLayershell.keyboardFocus: appMenuLoader.focusReady
                 ? WlrKeyboardFocus.Exclusive
                 : WlrKeyboardFocus.None
 

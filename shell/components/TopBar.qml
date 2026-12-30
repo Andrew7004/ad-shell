@@ -700,6 +700,10 @@ PanelWindow {
 
                                     // Hovering a grouped pill lists the app's windows below it
                                     property bool groupMenuOpen: false
+                                    // Once opened, the list's popup stays mapped (empty, no input), as the
+                                    // pinned folders' drop-down does
+                                    property bool groupMenuWarm: false
+                                    onGroupMenuOpenChanged: if (groupMenuOpen) groupMenuWarm = true
                                     // 0 = folded up under the pill, 1 = fully dropped down
                                     property real groupMenuReveal: (groupMenuOpen && isGroup) ? 1.0 : 0.0
                                     Behavior on groupMenuReveal {
@@ -731,7 +735,7 @@ PanelWindow {
                                     }
                                     Timer {
                                         id: groupMenuOpenTimer
-                                        interval: 220
+                                        interval: 150
                                         onTriggered: winPill.groupMenuOpen = winPill.isGroup
                                     }
                                     Timer {
@@ -935,8 +939,10 @@ PanelWindow {
                                     // Windows of a grouped app, shown while hovering its pill: click one to bring it up
                                     PopupWindow {
                                         id: groupMenu
-                                        // Stays mapped while it folds back up
-                                        visible: winPill.isGroup && (winPill.groupMenuOpen || winPill.groupMenuReveal > 0.001)
+                                        visible: winPill.isGroup && winPill.groupMenuWarm
+                                        mask: Region {
+                                            item: groupMenuBody.visible ? groupMenuBody : null
+                                        }
                                         anchor.item: winPill
                                         anchor.rect.x: 0
                                         anchor.rect.y: winPill.height + 6
@@ -950,6 +956,8 @@ PanelWindow {
                                         // Unrolls from the top like a blind: the list stays put and is uncovered
                                         // top to bottom (a few pixels show at once so it never starts from nothing)
                                         Item {
+                                            id: groupMenuBody
+                                            visible: winPill.groupMenuOpen || winPill.groupMenuReveal > 0.001
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.top: parent.top
@@ -1401,6 +1409,10 @@ PanelWindow {
 
                                     // Hovering the folder drops its apps down below it
                                     property bool menuOpen: false
+                                    // Once opened, the drop-down's popup stays mapped (empty, no input) so the
+                                    // next opens skip creating a surface, which held the first frames
+                                    property bool menuWarm: false
+                                    onMenuOpenChanged: if (menuOpen) menuWarm = true
                                     property real menuReveal: menuOpen ? 1.0 : 0.0
                                     Behavior on menuReveal {
                                         enabled: Theme.motionEnabled
@@ -1423,7 +1435,7 @@ PanelWindow {
                                     }
                                     Timer {
                                         id: folderMenuOpenTimer
-                                        interval: 220
+                                        interval: 150
                                         onTriggered: folderSlot.menuOpen = folderSlot.apps.length > 0
                                     }
                                     Timer {
@@ -1456,8 +1468,10 @@ PanelWindow {
 
                                     PopupWindow {
                                         id: folderMenu
-                                        // Stays mapped while it folds back up
-                                        visible: folderSlot.menuOpen || folderSlot.menuReveal > 0.001
+                                        visible: folderSlot.menuWarm
+                                        mask: Region {
+                                            item: folderMenuBody.visible ? folderMenuBody : null
+                                        }
                                         anchor.item: folderSlot
                                         anchor.rect.x: 0
                                         anchor.rect.y: folderSlot.height + 6
@@ -1469,6 +1483,8 @@ PanelWindow {
 
                                         // Unrolls from the top like a blind, as the grouped windows list does
                                         Item {
+                                            id: folderMenuBody
+                                            visible: folderSlot.menuOpen || folderSlot.menuReveal > 0.001
                                             anchors.left: parent.left
                                             anchors.right: parent.right
                                             anchors.top: parent.top
