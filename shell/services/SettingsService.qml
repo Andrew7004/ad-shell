@@ -40,6 +40,12 @@ QtObject {
     // Apps pinned to the bar's window strip, in order: [{ appId, entryId }]. appId is the
     // window app_id (lowercase) that matches its windows; entryId is the .desktop id to launch it.
     property var barPinnedApps: []
+    // Icons a pinned folder can show instead of its apps' icons ("" = the apps' icons)
+    readonly property var folderIconChoices: [
+        "folder", "briefcase", "code", "gamepad-2", "music", "film", "image", "book-open",
+        "globe", "message-circle", "shopping-cart", "palette", "home", "star", "heart",
+        "settings", "server", "keyboard", "calendar", "file-text"
+    ]
     property var wallpaperCandidates: [] // [{ name, path }] images in the XDG Pictures folder, newest first
     readonly property int wallpaperCandidateLimit: 23
     // XDG Pictures folder from ~/.config/user-dirs.dirs (falls back to ~/Pictures)
@@ -823,7 +829,7 @@ QtObject {
             if (p.folder) {
                 const apps = p.apps.filter(a => a.appId !== key);
                 if (apps.length > 0) {
-                    out.push({ folder: true, id: p.id, name: p.name, apps: apps });
+                    out.push({ folder: true, id: p.id, name: p.name, icon: p.icon || "", apps: apps });
                 }
             } else if (p.appId !== key) {
                 out.push(p);
@@ -877,6 +883,7 @@ QtObject {
             folder: true,
             id: "f" + Date.now().toString(36),
             name: _cleanFolderName(name),
+            icon: "",
             apps: [{ appId: key, entryId: entry }]
         };
         const list = _withoutApp(barPinnedApps, key);
@@ -899,7 +906,7 @@ QtObject {
         const list = _withoutApp(barPinnedApps, key);
         for (let i = 0; i < list.length; ++i) {
             if (list[i].folder && list[i].id === folderId) {
-                list[i] = { folder: true, id: list[i].id, name: list[i].name, apps: list[i].apps.concat([{ appId: key, entryId: entry }]) };
+                list[i] = { folder: true, id: list[i].id, name: list[i].name, icon: list[i].icon || "", apps: list[i].apps.concat([{ appId: key, entryId: entry }]) };
             }
         }
         barPinnedApps = list;
@@ -920,7 +927,7 @@ QtObject {
             if (p.folder && p.id === hit.folderId) {
                 const apps = p.apps.filter(a => a.appId !== key);
                 if (apps.length > 0) {
-                    list.push({ folder: true, id: p.id, name: p.name, apps: apps });
+                    list.push({ folder: true, id: p.id, name: p.name, icon: p.icon || "", apps: apps });
                 }
                 list.push({ appId: app.appId, entryId: app.entryId });
             } else {
@@ -933,7 +940,16 @@ QtObject {
 
     function renameFolder(folderId, name) {
         barPinnedApps = barPinnedApps.map(p => (p.folder && p.id === folderId)
-            ? { folder: true, id: p.id, name: _cleanFolderName(name), apps: p.apps }
+            ? { folder: true, id: p.id, name: _cleanFolderName(name), icon: p.icon || "", apps: p.apps }
+            : p);
+        scheduleSave();
+    }
+
+    // icon: one of folderIconChoices, or "" for the folder's app icons
+    function setFolderIcon(folderId, icon) {
+        const value = folderIconChoices.indexOf(icon) >= 0 ? icon : "";
+        barPinnedApps = barPinnedApps.map(p => (p.folder && p.id === folderId)
+            ? { folder: true, id: p.id, name: p.name, icon: value, apps: p.apps }
             : p);
         scheduleSave();
     }
@@ -992,7 +1008,13 @@ QtObject {
                 }
                 if (apps.length > 0) {
                     seenFolders[p.id] = true;
-                    out.push({ folder: true, id: p.id, name: _cleanFolderName(p.name), apps: apps });
+                    out.push({
+                        folder: true,
+                        id: p.id,
+                        name: _cleanFolderName(p.name),
+                        icon: folderIconChoices.indexOf(p.icon) >= 0 ? p.icon : "",
+                        apps: apps
+                    });
                 }
             } else {
                 const a = _sanitizePinnedApp(p, seen);

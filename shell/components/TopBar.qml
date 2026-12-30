@@ -1350,8 +1350,20 @@ PanelWindow {
                                         pressed: folderSlotMouse.pressed
                                     }
 
-                                    // Up to four of the folder's app icons, two by two
+                                    readonly property string customIcon: folder ? (folder.icon || "") : ""
+
+                                    // The icon chosen for the folder
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        visible: folderSlot.customIcon.length > 0
+                                        name: folderSlot.customIcon
+                                        size: 16
+                                        color: folderSlot.menuOpen ? Theme.accent : Theme.barTextPrimary
+                                    }
+
+                                    // Otherwise up to four of the folder's app icons, two by two
                                     Grid {
+                                        visible: folderSlot.customIcon.length === 0
                                         anchors.centerIn: parent
                                         columns: 2
                                         spacing: 2

@@ -45,7 +45,11 @@ Loader {
             readonly property string inFolder: SettingsService.barPinnedApps.length >= 0 ? SettingsService.folderOfApp(appId) : ""
             readonly property var folders: SettingsService.barPinnedApps.filter(p => p.folder)
 
+            readonly property var currentFolder: SettingsService.barPinnedApps.length >= 0 ? SettingsService.pinnedFolder(folderId) : null
+            readonly property string currentFolderIcon: currentFolder ? (currentFolder.icon || "") : ""
+
             // "main" | "folders" (pick where to move the app) | "name" (new or renamed folder)
+            // | "icons" (the folder's icon)
             property string view: "main"
             property string nameAction: ""   // "new" | "rename"
 
@@ -62,7 +66,13 @@ Loader {
                     out.push({ key: "newFolder", icon: "folder-plus", label: Strings.barNewFolder });
                     return out;
                 }
+                if (view === "icons") {
+                    out.push({ key: "back", icon: "chevron-left", label: Strings.barMenuBack });
+                    out.push({ key: "icon:", icon: "layout-grid", label: Strings.barFolderAppIcons, checked: currentFolderIcon.length === 0 });
+                    return out;
+                }
                 if (isFolder) {
+                    out.push({ key: "icons", icon: currentFolderIcon || "folder", label: Strings.barFolderIcon, chevron: true });
                     out.push({ key: "rename", icon: "pencil", label: Strings.barRenameFolder });
                     out.push({ key: "deleteFolder", icon: "trash-2", label: Strings.barDeleteFolder });
                     return out;
@@ -109,6 +119,15 @@ Loader {
             function activate(key) {
                 if (key === "folders") {
                     view = "folders";
+                    return;
+                }
+                if (key === "icons") {
+                    view = "icons";
+                    return;
+                }
+                if (key.indexOf("icon:") === 0) {
+                    SettingsService.setFolderIcon(folderId, key.substring(5));
+                    ControlCenterService.closeAppMenu();
                     return;
                 }
                 if (key === "back") {
@@ -375,11 +394,19 @@ Loader {
 
                                     UiText {
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - 22 - (rowItem.modelData.chevron ? 20 : 0)
+                                        width: parent.width - 22 - ((rowItem.modelData.chevron || rowItem.modelData.checked) ? 20 : 0)
                                         role: "body"
                                         text: rowItem.modelData.label
                                         color: Theme.textPrimary
                                         elide: Text.ElideRight
+                                    }
+
+                                    Icon {
+                                        visible: Boolean(rowItem.modelData.checked)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "check"
+                                        size: 12
+                                        color: Theme.accent
                                     }
 
                                     Icon {
@@ -397,6 +424,55 @@ Loader {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: menuWin.activate(rowItem.modelData.key)
+                                }
+                            }
+                        }
+
+                        // Icons to choose for the folder, five per row
+                        Grid {
+                            visible: menuWin.view === "icons"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            columns: 5
+                            spacing: 4
+
+                            Repeater {
+                                model: menuWin.view === "icons" ? SettingsService.folderIconChoices : []
+
+                                delegate: Rectangle {
+                                    id: iconCell
+                                    required property string modelData
+                                    readonly property bool chosen: menuWin.currentFolderIcon === modelData
+                                    width: 32
+                                    height: 32
+                                    radius: Theme.bentoRowRadius
+                                    color: chosen ? Theme.accentSubtle : "transparent"
+                                    border.width: chosen ? Theme.borderWidth : 0
+                                    border.color: Theme.accentBorder
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: parent.radius
+                                        color: Theme.accentSubtle
+                                        opacity: iconCellMouse.containsMouse && !iconCell.chosen ? 1.0 : 0.0
+                                        Behavior on opacity {
+                                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: iconCell.modelData
+                                        size: 16
+                                        color: (iconCell.chosen || iconCellMouse.containsMouse) ? Theme.accent : Theme.textPrimary
+                                    }
+
+                                    MouseArea {
+                                        id: iconCellMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: menuWin.activate("icon:" + iconCell.modelData)
+                                    }
                                 }
                             }
                         }

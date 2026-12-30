@@ -52,6 +52,8 @@ QtObject {
     readonly property string barFolderDefaultName: tr("Folder", "Carpeta")
     readonly property string barFolderNameHint: tr("Folder name", "Nombre de la carpeta")
     readonly property string barMenuBack: tr("Back", "Volver")
+    readonly property string barFolderIcon: tr("Change icon", "Cambiar ícono")
+    readonly property string barFolderAppIcons: tr("Its apps' icons", "Íconos de sus apps")
 
     // Files Manager (FilesWindow)
     readonly property string filesTitle: tr("Files", "Archivos")
