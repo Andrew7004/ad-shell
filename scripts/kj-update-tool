@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Update check for kj-shell (stdlib only, no shell invocations).
+
+install.sh records where it ran from in ~/.config/kj-shell/install.json:
+{ "repo": "/path/to/clone", "args": ["--skip-greetd", ...] }
+
+  check   fetch the clone's upstream branch and print JSON:
+          { ok, available, behind, current, latest, branch, subjects[], reason }
+  apply   open a terminal that runs "run" (the installer may ask for sudo)
+  run     git pull --ff-only in the clone, then its install.sh with the same options
+"""
+
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ALLOWED_ARGS = {"--dev", "--with-kitty", "--with-archives", "--with-recorder", "--skip-greetd"}
+
+
+def config_dir() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.environ.get("HOME", ""), ".config")
+    return Path(base) / "kj-shell"
+
+
+def load_install():
+    try:
+        data = json.loads((config_dir() / "install.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    repo = data.get("repo") if isinstance(data, dict) else None
+    if not isinstance(repo, str) or not repo.startswith("/"):
+        return None
+    repo_path = Path(repo)
+    if not (repo_path / ".git").exists() or not (repo_path / "install.sh").is_file():
+        return None
+    args = [a for a in data.get("args", []) if isinstance(a, str) and a in ALLOWED_ARGS]
+    return repo_path, args
+
+
+def git(repo: Path, *args, timeout=10):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            env=env,
+        )
+        return res.returncode, (res.stdout or "").strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+
+
+def emit(**fields):
+    out = {"ok": False, "available": False, "behind": 0, "current": "", "latest": "",
+           "branch": "", "subjects": [], "reason": ""}
+    out.update(fields)
+    print(json.dumps(out), flush=True)
+
+
+def check():
+    info = load_install()
+    if info is None:
+        emit(reason="no-install")
+        return
+    repo, _ = info
+    if shutil.which("git") is None:
+        emit(reason="no-git")
+        return
+    rc, upstream = git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if rc != 0 or "/" not in upstream:
+        emit(reason="no-upstream")
+        return
+    remote, branch = upstream.split("/", 1)
+    rc, _ = git(repo, "fetch", "--quiet", "--no-tags", remote, branch, timeout=45)
+    if rc != 0:
+        emit(reason="fetch-failed", branch=upstream)
+        return
+    _, current = git(repo, "rev-parse", "--short", "HEAD")
+    _, latest = git(repo, "rev-parse", "--short", "@{u}")
+    rc, behind = git(repo, "rev-list", "--count", "HEAD..@{u}")
+    behind_n = int(behind) if rc == 0 and behind.isdigit() else 0
+    subjects = []
+    if behind_n > 0:
+        _, log = git(repo, "log", "--format=%s", "-n", "5", "HEAD..@{u}")
+        subjects = [line[:120] for line in log.splitlines() if line.strip()]
+    emit(ok=True, available=behind_n > 0, behind=behind_n, current=current, latest=latest,
+         branch=upstream, subjects=subjects)
+
+
+def terminal_argv(cmd):
+    """Argv that opens a terminal window running cmd (a list)."""
+    candidates = [
+        ("kitty", lambda t: [t, *cmd]),
+        ("foot", lambda t: [t, *cmd]),
+        ("alacritty", lambda t: [t, "-e", *cmd]),
+        ("ghostty", lambda t: [t, "-e", *cmd]),
+        ("gnome-terminal", lambda t: [t, "--", *cmd]),
+        ("ptyxis", lambda t: [t, "--new-window", "-x", shlex.join(cmd)]),
+        ("kgx", lambda t: [t, "-e", shlex.join(cmd)]),
+        ("konsole", lambda t: [t, "-e", *cmd]),
+        ("xterm", lambda t: [t, "-e", *cmd]),
+    ]
+    for name, build in candidates:
+        path = shutil.which(name)
+        if path:
+            return build(path)
+    return None
+
+
+def apply():
+    if load_install() is None:
+        print(json.dumps({"ok": False, "reason": "no-install"}), flush=True)
+        return
+    argv = terminal_argv([sys.executable, "-I", os.path.abspath(__file__), "run"])
+    if argv is None:
+        print(json.dumps({"ok": False, "reason": "no-terminal"}), flush=True)
+        return
+    try:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        print(json.dumps({"ok": False, "reason": "no-terminal"}), flush=True)
+        return
+    print(json.dumps({"ok": True, "reason": ""}), flush=True)
+
+
+def run():
+    info = load_install()
+
+    def finish(code):
+        try:
+            input("\nPress Enter to close / Presioná Enter para cerrar ")
+        except EOFError:
+            pass
+        sys.exit(code)
+
+    if info is None:
+        print("kj-shell: no install information found (~/.config/kj-shell/install.json).", flush=True)
+        finish(1)
+    repo, args = info
+    print(f"kj-shell: updating from {repo}\n", flush=True)
+    if subprocess.run(["git", "-C", str(repo), "pull", "--ff-only"], check=False).returncode != 0:
+        print("\nkj-shell: git pull failed (local changes or a diverged branch). Nothing was installed.", flush=True)
+        finish(1)
+    print(f"\nkj-shell: running install.sh {' '.join(args)}\n", flush=True)
+    code = subprocess.run(["bash", str(repo / "install.sh"), *args], cwd=str(repo), check=False).returncode
+    print("\nkj-shell: update finished." if code == 0 else f"\nkj-shell: install.sh failed ({code}).", flush=True)
+    finish(code)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "check":
+        check()
+    elif cmd == "apply":
+        apply()
+    elif cmd == "run":
+        run()
+    else:
+        print("usage: kj-update-tool check|apply|run", file=sys.stderr, flush=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

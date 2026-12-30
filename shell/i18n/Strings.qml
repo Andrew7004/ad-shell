@@ -266,6 +266,26 @@ QtObject {
     readonly property string settingsConfigValid: tr("config.toml valid", "config.toml válido")
     readonly property string settingsConfigInvalid: tr("config.toml error", "Error en config.toml")
     readonly property string settingsRefresh: tr("Refresh", "Actualizar")
+    readonly property string settingsUpdates: tr("Updates", "Actualizaciones")
+    readonly property string settingsUpdateCheck: tr("Check", "Buscar")
+    readonly property string settingsUpdateInstall: tr("Update", "Actualizar ahora")
+    readonly property string settingsUpdateChecking: tr("Checking for a new version…", "Buscando una versión nueva…")
+    readonly property string settingsUpdateIdle: tr("Not checked yet", "Todavía no se buscó")
+    readonly property string settingsUpdateCurrent: tr("You have the latest version", "Tenés la última versión")
+    function settingsUpdateAvailable(n) {
+        return n === 1 ? tr("A new version is available: 1 change", "Hay una versión nueva: 1 cambio")
+            : tr("A new version is available: " + n + " changes", "Hay una versión nueva: " + n + " cambios");
+    }
+    readonly property string settingsUpdateNoInstall: tr("To get updates, install with install.sh from a git clone of the repository",
+        "Para recibir actualizaciones, instalá con install.sh desde una copia de git del repositorio")
+    readonly property string settingsUpdateNoUpstream: tr("The repository copy does not follow a remote branch",
+        "La copia del repositorio no sigue una rama remota")
+    readonly property string settingsUpdateNoGit: tr("git is not installed", "git no está instalado")
+    readonly property string settingsUpdateFetchFailed: tr("Could not check (no internet?)", "No se pudo revisar (¿sin internet?)")
+    readonly property string settingsUpdateNoTerminal: tr("No terminal found to run the update", "No se encontró una terminal para actualizar")
+    readonly property string settingsUpdateFailed: tr("Could not check for updates", "No se pudo buscar actualizaciones")
+    readonly property string settingsUpdateTerminal: tr("A terminal opened to install it; it may ask for your password",
+        "Se abrió una terminal para instalarla; puede pedirte la contraseña")
     readonly property string settingsHintClose: tr("Close", "Cerrar")
     readonly property string settingsHintSearch: tr("Search", "Buscar")
 

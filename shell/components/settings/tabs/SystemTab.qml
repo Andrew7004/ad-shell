@@ -489,4 +489,165 @@ Column {
             }
         }
     }
+
+    // ========================================================================
+    // Updates: new versions in the git clone the shell was installed from
+    // ========================================================================
+    BentoCard {
+        objectName: "sys-updates"
+        padV: 11
+        padH: 14
+
+        Component.onCompleted: UpdateService.checkIfStale(3600000)
+
+        Item {
+            width: parent.width
+            height: Math.max(40, updateTextCol.implicitHeight)
+
+            Column {
+                id: updateTextCol
+                anchors.left: parent.left
+                anchors.right: updateActionsRow.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+
+                Row {
+                    spacing: 6
+
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "download"
+                        size: 12
+                        color: UpdateService.state === "available" ? Theme.accent : Theme.textMuted
+                    }
+
+                    UiText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "micro"
+                        font.weight: Font.DemiBold
+                        text: Strings.settingsUpdates.toUpperCase()
+                        color: Theme.textMuted
+                    }
+                }
+
+                UiText {
+                    width: parent.width
+                    role: "caption"
+                    wrapMode: Text.WordWrap
+                    font.weight: UpdateService.state === "available" ? Font.DemiBold : Font.Normal
+                    color: UpdateService.state === "available" ? Theme.accent : Theme.textPrimary
+                    text: {
+                        if (UpdateService.terminalOpened) {
+                            return Strings.settingsUpdateTerminal;
+                        }
+                        switch (UpdateService.state) {
+                        case "checking": return Strings.settingsUpdateChecking;
+                        case "available": return Strings.settingsUpdateAvailable(UpdateService.behind);
+                        case "current": return Strings.settingsUpdateCurrent;
+                        case "unavailable":
+                            if (UpdateService.reason === "no-upstream") return Strings.settingsUpdateNoUpstream;
+                            if (UpdateService.reason === "no-git") return Strings.settingsUpdateNoGit;
+                            return Strings.settingsUpdateNoInstall;
+                        case "error":
+                            if (UpdateService.reason === "fetch-failed") return Strings.settingsUpdateFetchFailed;
+                            if (UpdateService.reason === "no-terminal") return Strings.settingsUpdateNoTerminal;
+                            return Strings.settingsUpdateFailed;
+                        default: return Strings.settingsUpdateIdle;
+                        }
+                    }
+                }
+
+                // What changed, newest first
+                Repeater {
+                    model: UpdateService.state === "available" && !UpdateService.terminalOpened ? UpdateService.subjects : []
+
+                    UiText {
+                        required property string modelData
+                        width: updateTextCol.width
+                        role: "micro"
+                        text: "· " + modelData
+                        color: Theme.textMuted
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+
+            Row {
+                id: updateActionsRow
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+
+                Repeater {
+                    model: [
+                        { key: "check", icon: "refresh-cw", label: Strings.settingsUpdateCheck, primary: false,
+                          show: UpdateService.state !== "checking" },
+                        { key: "install", icon: "download", label: Strings.settingsUpdateInstall, primary: true,
+                          show: UpdateService.state === "available" && !UpdateService.terminalOpened }
+                    ]
+
+                    Rectangle {
+                        id: updBtn
+                        required property var modelData
+                        visible: modelData.show
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 24
+                        implicitWidth: updBtnRow.implicitWidth + 14
+                        radius: Theme.bentoRowRadius
+                        color: modelData.primary ? Theme.accentSubtle : Theme.surfaceSecondary
+                        border.width: Theme.borderWidth
+                        border.color: modelData.primary ? Theme.accentBorder
+                            : (updBtnMouse.containsMouse ? Theme.borderHover : Theme.railModuleBorder)
+
+                        StateOverlay {
+                            hovered: updBtnMouse.containsMouse
+                            pressed: updBtnMouse.pressed
+                        }
+
+                        transformOrigin: Item.Center
+                        scale: updBtnMouse.pressed ? Theme.pressScaleButton : 1.0
+                        Behavior on scale {
+                            NumberAnimation { duration: Theme.animPress; easing.type: Easing.OutCubic }
+                        }
+
+                        Row {
+                            id: updBtnRow
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: updBtn.modelData.icon
+                                size: 12
+                                color: updBtn.modelData.primary ? Theme.accent : Theme.textSecondary
+                            }
+
+                            UiText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "micro"
+                                font.weight: Font.Medium
+                                text: updBtn.modelData.label
+                                color: updBtn.modelData.primary ? Theme.accent : Theme.textPrimary
+                            }
+                        }
+
+                        MouseArea {
+                            id: updBtnMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (updBtn.modelData.key === "install") {
+                                    UpdateService.apply();
+                                } else {
+                                    UpdateService.check();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

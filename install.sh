@@ -46,6 +46,14 @@ Options:
 EOF
 }
 
+# Options to repeat when updating later (Settings > System > Updates)
+UPDATE_ARGS=()
+for arg in "$@"; do
+    case "$arg" in
+        --dev|--with-kitty|--with-archives|--with-recorder|--skip-greetd) UPDATE_ARGS+=("$arg") ;;
+    esac
+done
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run)       DRY_RUN=1 ;;
@@ -672,6 +680,16 @@ if [[ "$SKIP_GREETD" -eq 0 ]]; then
     fi
 else
     log "Skipping greetd (--skip-greetd)."
+fi
+
+# Where this install came from, so the shell can check the git repository for updates
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    printf '[dry-run] write %s\n' "$XDG_CFG/kj-shell/install.json"
+else
+    python3 -I -c 'import json, sys
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    json.dump({"repo": sys.argv[2], "args": sys.argv[3:]}, f, indent=2)
+    f.write("\n")' "$XDG_CFG/kj-shell/install.json" "$REPO_DIR" "${UPDATE_ARGS[@]}"
 fi
 
 log "Installation complete. To start manually from a TTY: umbriel"
