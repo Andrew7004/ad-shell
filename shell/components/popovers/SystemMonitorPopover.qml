@@ -146,9 +146,10 @@ Loader {
 
             WlrLayershell.namespace: "kj-popover"
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: monitorPopoverLoader.focusReady
-                ? WlrKeyboardFocus.Exclusive
-                : WlrKeyboardFocus.None
+            // On-demand and never switched: this menu keeps animating (live charts) after it
+            // opens, and any focus switch makes the compositor hold a frame (~60 ms) that shows.
+            // Closed it has no input region, so it cannot take focus; Esc works after a click in it.
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
             Item {
                 id: keyHandler
