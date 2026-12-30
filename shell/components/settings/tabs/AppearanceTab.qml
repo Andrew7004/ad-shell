@@ -659,6 +659,97 @@ Column {
             }
         }
 
+        // Which of the wallpaper's colors is the accent: automatic or picked by hand
+        SettingsRow {
+            objectName: "app-wallpaper-accent-pick"
+            visible: SettingsService.accentFromWallpaper && Theme.wallpaperAccentChoices.length > 0
+            showDivider: true
+            title: Strings.settingsWallpaperAccentPickLabel
+            description: Strings.settingsWallpaperAccentPickDesc
+
+            // Automatic
+            Rectangle {
+                id: autoChip
+                anchors.verticalCenter: parent.verticalCenter
+                width: autoRow.implicitWidth + 14
+                height: 26
+                radius: 13
+                color: !Theme.wallpaperAccentIsManual ? Theme.accentSubtle : "transparent"
+                border.width: Theme.borderWidth
+                border.color: !Theme.wallpaperAccentIsManual ? Theme.accentBorder
+                    : (autoMouse.containsMouse ? Theme.borderHover : Theme.railModuleBorder)
+
+                Row {
+                    id: autoRow
+                    anchors.centerIn: parent
+                    spacing: 5
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 10
+                        height: 10
+                        radius: 5
+                        color: Theme.wallpaperAutoAccent
+                    }
+
+                    UiText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "micro"
+                        font.weight: Font.DemiBold
+                        text: Strings.settingsWallpaperAccentAuto
+                        color: !Theme.wallpaperAccentIsManual ? Theme.accent : Theme.textSecondary
+                    }
+                }
+
+                MouseArea {
+                    id: autoMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: SettingsService.setWallpaperAccentPick(-1, 0)
+                }
+            }
+
+            // The wallpaper's colors
+            Repeater {
+                model: Theme.wallpaperAccentChoices
+
+                delegate: Rectangle {
+                    id: swatch
+                    required property var modelData
+                    readonly property bool chosen: Theme.wallpaperAccentIsManual
+                        && Math.abs(Theme.wallpaperAccentManual.hue - modelData.hue) < 0.0005
+                        && Math.abs(Theme.wallpaperAccentManual.sat - modelData.sat) < 0.0005
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 26
+                    height: 26
+                    radius: 13
+                    color: "transparent"
+                    border.width: chosen ? 2 : 0
+                    border.color: Theme.textPrimary
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: swatchMouse.containsMouse || swatch.chosen ? 18 : 20
+                        height: width
+                        radius: width / 2
+                        color: swatch.modelData.color
+                        Behavior on width {
+                            NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic }
+                        }
+                    }
+
+                    MouseArea {
+                        id: swatchMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: SettingsService.setWallpaperAccentPick(swatch.modelData.hue, swatch.modelData.sat)
+                    }
+                }
+            }
+        }
+
         // Frosted-glass top bar (translucent over the compositor blur)
         SettingsRow {
             objectName: "app-bar-frosted"

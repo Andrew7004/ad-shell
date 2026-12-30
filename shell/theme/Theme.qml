@@ -49,7 +49,42 @@ QtObject {
         rescaleSize: 128
     }
 
+    // Accent chosen by hand among the wallpaper's colors: { path, hue, sat }, or null for the
+    // automatic one. It only applies while that wallpaper is set.
+    property var wallpaperAccentManual: null
+    readonly property bool wallpaperAccentIsManual: _wallpaperAccentActive && wallpaperAccentManual !== null
+        && wallpaperAccentManual.path === customWallpaper
+
     readonly property var _wallpaperPick: {
+        if (!_wallpaperAccentActive) {
+            return null;
+        }
+        if (wallpaperAccentIsManual) {
+            return { hue: wallpaperAccentManual.hue, sat: wallpaperAccentManual.sat };
+        }
+        return _wallpaperAnalysis ? _wallpaperAnalysis.auto : null;
+    }
+
+    // Colors of the wallpaper offered as accents: [{ hue, sat, color }], the automatic one first
+    readonly property var wallpaperAccentChoices: {
+        const a = _wallpaperAnalysis;
+        if (!a) {
+            return [];
+        }
+        return a.choices.map(p => ({ hue: p.hue, sat: p.sat, color: accentForWallpaperColor(p.hue, p.sat) }));
+    }
+    readonly property color wallpaperAutoAccent: (_wallpaperAnalysis && _wallpaperAnalysis.auto)
+        ? accentForWallpaperColor(_wallpaperAnalysis.auto.hue, _wallpaperAnalysis.auto.sat)
+        : (isDark ? "#E55347" : "#DC4538")
+
+    // Same visual weight as Coral: some of the color's own saturation (dusty pink stays muted),
+    // lightness per mode
+    function accentForWallpaperColor(hue, sat) {
+        return Qt.hsla(Math.max(0, hue), Math.max(0.5, Math.min(0.8, sat * 1.4)), isDark ? 0.6 : 0.5, 1);
+    }
+
+    // { auto: { hue, sat } | null, choices: [{ hue, sat }] }, or null when there is nothing to use
+    readonly property var _wallpaperAnalysis: {
         if (!_wallpaperAccentActive) {
             return null;
         }
@@ -121,13 +156,40 @@ QtObject {
                 top = alt;
             }
         }
-        let pick = null;
-        for (const i of [(top + n - 1) % n, top, (top + 1) % n]) {
-            if (best[i] && (!pick || best[i].w > pick.w)) {
-                pick = best[i];
+        // Most visible color around a hue bin
+        const around = function(i) {
+            let pick = null;
+            for (const j of [(i + n - 1) % n, i, (i + 1) % n]) {
+                if (best[j] && (!pick || best[j].w > pick.w)) {
+                    pick = best[j];
+                }
+            }
+            return pick ? { hue: pick.c.hslHue, sat: pick.c.hslSaturation } : null;
+        };
+        const auto = around(top);
+        // Choices: the automatic color, then other hues that show up enough, at least 30° apart
+        const choices = auto ? [auto] : [];
+        const used = auto ? [top] : [];
+        const order = [];
+        for (let i = 0; i < n; ++i) {
+            order.push(i);
+        }
+        order.sort((a, b) => win(score, b) - win(score, a) || a - b);
+        for (let k = 0; k < order.length && choices.length < 7; ++k) {
+            const i = order[k];
+            if (win(score, i) < 0.04 * total || !best[i]) {
+                continue;
+            }
+            if (used.some(u => dist(u, i) < 2)) {
+                continue;
+            }
+            const c = around(i);
+            if (c) {
+                used.push(i);
+                choices.push(c);
             }
         }
-        return pick ? { hue: pick.c.hslHue, sat: pick.c.hslSaturation } : null;
+        return { auto: auto, choices: choices };
     }
     // Hue (0..1) of the accent color, or -1 when the wallpaper is near grayscale
     readonly property real wallpaperHue: _wallpaperPick ? _wallpaperPick.hue : -1
@@ -189,11 +251,9 @@ QtObject {
     }
     readonly property bool _useBarTint: wallpaperToneHue >= 0
 
-    // Same visual weight as Coral: fixed saturation, lightness per mode
-    // Keep some of the wallpaper's own saturation so muted colors (dusty pink) stay muted
-    readonly property real _wallpaperAccentSat: _wallpaperPick
-        ? Math.max(0.5, Math.min(0.8, _wallpaperPick.sat * 1.4)) : 0.72
-    readonly property color _wallpaperAccent: Qt.hsla(Math.max(0, wallpaperHue), _wallpaperAccentSat, isDark ? 0.6 : 0.5, 1)
+    readonly property color _wallpaperAccent: _wallpaperPick
+        ? accentForWallpaperColor(_wallpaperPick.hue, _wallpaperPick.sat)
+        : accentForWallpaperColor(0, 0.5)
 
     readonly property string configDir: (Quickshell.env("HOME") || "") + "/.config/kj-shell"
     readonly property string themeFilePath: configDir + "/theme"

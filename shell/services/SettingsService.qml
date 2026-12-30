@@ -35,6 +35,8 @@ QtObject {
     // Wallpaper: absolute path of the user's image ("" = bundled light/dark default)
     property string wallpaperPath: ""
     property bool accentFromWallpaper: true
+    // Accent picked by hand among the wallpaper's colors: { path, hue, sat }, or null = automatic
+    property var wallpaperAccentPick: null
     property bool barTintFromWallpaper: true
     property bool barFrosted: true
     // Apps pinned to the bar's window strip, in order: [{ appId, entryId }]. appId is the
@@ -764,6 +766,7 @@ QtObject {
             autoThemeDarkHour: root.autoThemeDarkHour,
             wallpaperPath: root.wallpaperPath,
             accentFromWallpaper: root.accentFromWallpaper,
+            wallpaperAccentPick: root.wallpaperAccentPick,
             barTintFromWallpaper: root.barTintFromWallpaper,
             barFrosted: root.barFrosted,
             barPinnedApps: root.barPinnedApps
@@ -1102,6 +1105,29 @@ QtObject {
         scheduleSave();
     }
 
+    // hue < 0 goes back to the automatic color; a pick belongs to the current wallpaper
+    function setWallpaperAccentPick(hue, sat) {
+        const h = Number(hue);
+        wallpaperAccentPick = (h >= 0 && Theme.customWallpaper.length > 0)
+            ? _sanitizeAccentPick({ path: Theme.customWallpaper, hue: h, sat: sat })
+            : null;
+        Theme.wallpaperAccentManual = wallpaperAccentPick;
+        scheduleSave();
+    }
+
+    function _sanitizeAccentPick(p) {
+        if (!p || typeof p !== "object" || typeof p.path !== "string" || p.path.length === 0
+                || !_isWallpaperPathValid(p.path)) {
+            return null;
+        }
+        const hue = Number(p.hue);
+        const sat = Number(p.sat);
+        if (!(hue >= 0 && hue <= 1) || !(sat >= 0 && sat <= 1)) {
+            return null;
+        }
+        return { path: p.path, hue: hue, sat: sat };
+    }
+
     function setAccentFromWallpaper(enabled) {
         accentFromWallpaper = Boolean(enabled);
         Theme.accentFromWallpaper = accentFromWallpaper;
@@ -1242,6 +1268,10 @@ QtObject {
             if (typeof d.barTintFromWallpaper === "boolean") {
                 barTintFromWallpaper = d.barTintFromWallpaper;
                 Theme.barTintFromWallpaper = barTintFromWallpaper;
+            }
+            if (d.wallpaperAccentPick !== undefined) {
+                wallpaperAccentPick = root._sanitizeAccentPick(d.wallpaperAccentPick);
+                Theme.wallpaperAccentManual = wallpaperAccentPick;
             }
             if (typeof d.accentFromWallpaper === "boolean") {
                 accentFromWallpaper = d.accentFromWallpaper;
