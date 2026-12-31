@@ -20,6 +20,15 @@ Loader {
     // Kept once created (a fullscreen surface is slow to map); with no popover open it has
     // no input region and draws nothing
     property bool warmed: false
+    // A screen change can destroy the kept window: drop it while closed, so the next open builds a new one
+    Connections {
+        target: ControlCenterService
+        function onScreensEpochChanged() {
+            if (!(anyPopoverOpen)) {
+                warmed = false;
+            }
+        }
+    }
     active: anyPopoverOpen || warmed
     onLoaded: warmed = true
     sourceComponent: backdropWindowComponent

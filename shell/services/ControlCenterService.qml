@@ -55,6 +55,17 @@ QtObject {
     // monitor of the focused workspace. Popover windows are kept between opens, so they need it
     // set explicitly (a new surface used to land on the focused output by itself).
     property var popoverScreen: null
+
+    // Bumped when the set of screens changes (monitor plugged or unplugged, or all outputs gone for a
+    // moment around suspend). The compositor destroys a layer surface whose output disappears, so the
+    // menus that keep their window between opens drop it and build a new one on their next open.
+    property int screensEpoch: 0
+    property Connections _screensWatch: Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            root.screensEpoch += 1;
+        }
+    }
     property var _anchorScreen: null
 
     function _screenNamed(name) {

@@ -17,6 +17,15 @@ Loader {
     // stalls the first frames by ~120 ms. While closed it stays mapped but empty, with no
     // input region and no keyboard focus.
     property bool warmed: false
+    // A screen change can destroy the kept window: drop it while closed, so the next open builds a new one
+    Connections {
+        target: ControlCenterService
+        function onScreensEpochChanged() {
+            if (!(isOpen || closing)) {
+                warmed = false;
+            }
+        }
+    }
     active: isOpen || closing || warmed
     onLoaded: {
         warmed = true;
