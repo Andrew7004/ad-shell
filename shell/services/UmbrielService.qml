@@ -26,6 +26,31 @@ QtObject {
         return base + "/kj-layout-tool";
     }
 
+    // Screens vanish for a moment around lock and suspend, and the compositor can bring windows
+    // back where a screen used to be, half out of sight. After unlocking, or when the screens
+    // change, move any floating window left outside back inside its screen (one-shot, no polling).
+    property Timer _rescueTimer: Timer {
+        interval: 1500
+        repeat: false
+        onTriggered: Quickshell.execDetached([root.layoutToolPath, "rescue-offscreen"])
+    }
+    property Connections _rescueOnUnlock: Connections {
+        target: LockService
+        function onLockedChanged() {
+            if (!LockService.locked) {
+                root._rescueTimer.restart();
+            }
+        }
+    }
+    property Connections _rescueOnScreens: Connections {
+        target: ControlCenterService
+        function onScreensEpochChanged() {
+            if (!LockService.locked) {
+                root._rescueTimer.restart();
+            }
+        }
+    }
+
     function activeWorkspaceForOutput(outputName) {
         const list = workspacesForOutput(outputName);
         for (let i = 0; i < list.length; ++i) {

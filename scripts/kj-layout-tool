@@ -325,6 +325,113 @@ def cmd_focus_app(argv: list[str]) -> dict:
     return {"ok": True, "matched": True, "windowId": wid, "appId": best_win.get("app_id", "")}
 
 
+_OUTPUT_HEAD_RE = re.compile(r"^(\S+)\s+\"")
+_POSITION_RE = re.compile(r"^\s*Position:\s*(-?\d+),\s*(-?\d+)")
+_USABLE_RE = re.compile(r"^\s*Usable area:\s*(\d+)x(\d+)\+(-?\d+)\+(-?\d+)")
+_ENABLED_RE = re.compile(r"^\s*Enabled:\s*(\w+)")
+# A window this far past the edge of its screen's usable area counts as left outside
+_RESCUE_TOLERANCE = 8
+
+
+def fetch_usable_areas() -> dict[str, tuple[int, int, int, int]]:
+    """Usable area (x, y, w, h in global coordinates) of each enabled output."""
+    try:
+        res = subprocess.run(
+            ["umbriel", "outputs"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2.5,
+            check=False,
+        )
+    except Exception:
+        return {}
+    if res.returncode != 0:
+        return {}
+    areas: dict[str, tuple[int, int, int, int]] = {}
+    name = ""
+    enabled = True
+    pos = (0, 0)
+    for line in res.stdout.splitlines():
+        head = _OUTPUT_HEAD_RE.match(line)
+        if head and not line.startswith(" "):
+            name = head.group(1)
+            enabled = True
+            pos = (0, 0)
+            continue
+        m = _ENABLED_RE.match(line)
+        if m:
+            enabled = m.group(1).lower() == "yes"
+            continue
+        m = _POSITION_RE.match(line)
+        if m:
+            pos = (int(m.group(1)), int(m.group(2)))
+            continue
+        m = _USABLE_RE.match(line)
+        if m and name and enabled:
+            w, h, ux, uy = (int(m.group(i)) for i in range(1, 5))
+            # The usable area may be given relative to the output: make it global
+            if ux < pos[0]:
+                ux += pos[0]
+            if uy < pos[1]:
+                uy += pos[1]
+            areas[name] = (ux, uy, w, h)
+    return areas
+
+
+def _clamp_axis(start: int, size: int, area_start: int, area_size: int) -> int:
+    if size >= area_size:
+        return area_start
+    return max(area_start, min(start, area_start + area_size - size))
+
+
+def cmd_rescue_offscreen() -> dict:
+    """Move floating windows left partly outside their screen back inside it.
+
+    Outputs vanish for a moment around lock and suspend; when they come back the
+    compositor can put windows where a screen used to be, half out of sight.
+    """
+    areas = fetch_usable_areas()
+    if not areas:
+        return {"ok": False, "error": "no-outputs"}
+    _, windows = fetch_snapshot()
+    moved: list[str] = []
+    for win in windows:
+        if not isinstance(win, dict):
+            continue
+        wid = str(win.get("id") or "")
+        if not _is_valid_wid(wid):
+            continue
+        if (not win.get("floating") or win.get("minimized") or win.get("fullscreen")
+                or win.get("windowed_fullscreen") or win.get("maximized")
+                or win.get("maximized_to_edges") or win.get("pinned") or win.get("scratchpad")):
+            continue
+        try:
+            x, y, w, h = int(win.get("x", 0)), int(win.get("y", 0)), int(win.get("w", 0)), int(win.get("h", 0))
+        except (TypeError, ValueError):
+            continue
+        if w <= 0 or h <= 0:
+            continue
+        area = areas.get(str(win.get("output") or ""))
+        if area is None:
+            # Its screen is gone: use the one under its center, else the first one
+            cx, cy = x + w // 2, y + h // 2
+            area = next((a for a in areas.values()
+                         if a[0] <= cx < a[0] + a[2] and a[1] <= cy < a[1] + a[3]),
+                        next(iter(areas.values())))
+        ax, ay, aw, ah = area
+        tol = _RESCUE_TOLERANCE
+        outside = (x < ax - tol or y < ay - tol
+                   or x + w > ax + aw + tol or y + h > ay + ah + tol)
+        if not outside:
+            continue
+        nx = _clamp_axis(x, w, ax, aw)
+        ny = _clamp_axis(y, h, ay, ah)
+        if (nx, ny) != (x, y) and umbriel_msg("window-move-by", str(nx - x), str(ny - y), "--window", wid):
+            moved.append(wid)
+    return {"ok": True, "moved": moved}
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         print(json.dumps({"ok": False, "error": "missing-subcommand"}))
@@ -343,6 +450,8 @@ def main() -> None:
         out = cmd_close_window(arg)
     elif cmd == "focus-app":
         out = cmd_focus_app(sys.argv[2:])
+    elif cmd == "rescue-offscreen":
+        out = cmd_rescue_offscreen()
     else:
         out = {"ok": False, "error": f"unknown-subcommand: {cmd}"}
     print(json.dumps(out, ensure_ascii=False))
