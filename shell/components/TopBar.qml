@@ -2980,56 +2980,141 @@ PanelWindow {
                                         // Click-through: a hint, never a target
                                         mask: Region {}
                                         anchor.item: micRow
-                                        anchor.rect.x: Math.round((micRow.width - micTip.implicitWidth) / 2)
-                                        anchor.rect.y: Math.round(statusPill.height - (statusPill.height - micRow.height) / 2) + 8
+                                        // Centered under the mic, but kept inside the screen like the other menus
+                                        // Re-read whenever the bar re-lays out (the pill shifts as the mic icon appears)
+                                        readonly property real micLeft: micRow.x + statusRow.x + statusPill.x + statusPill.width
+                                            + barWindow.width > -1e9 ? micRow.mapToItem(null, 0, 0).x : 0
+                                        anchor.rect.x: Math.round(Math.max(Theme.barSideMargin,
+                                            Math.min(barWindow.width - Theme.barSideMargin - micTip.implicitWidth,
+                                                micLeft + (micRow.width - micTip.implicitWidth) / 2)) - micLeft)
+                                        // Same height as the other bar menus (their card starts at popoverTopOffset)
+                                        anchor.rect.y: Theme.popoverTopOffset - 8 - Theme.barTopMargin
+                                            - Math.round(micRow.mapToItem(null, 0, 0).y)
                                         anchor.rect.width: 1
                                         anchor.rect.height: 1
-                                        implicitWidth: Math.min(320, micTipCol.implicitWidth + 24)
-                                        implicitHeight: micTipCol.implicitHeight + 16
+                                        // As wide as its longest line (card + row paddings + icon), centered under the mic
+                                        implicitWidth: Math.round(Math.max(150, Math.min(260,
+                                            Math.max(micTipMeasure.implicitWidth + 22, micTipTitleMeasure.implicitWidth)
+                                            + 16 + 10 + Theme.bentoPadding * 2)))
+                                        implicitHeight: micCard.implicitHeight + (Theme.bentoPadding * 2) + 8
                                         color: "transparent"
 
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            radius: Theme.bentoRowRadius
-                                            color: Theme.toneMenuBg
-                                            border.width: Theme.borderWidth
-                                            border.color: Theme.borderFrosted
-
-                                            Column {
-                                                id: micTipCol
-                                                x: 12
-                                                y: 8
-                                                width: parent.width - 24
-                                                spacing: 4
-
-                                                UiText {
-                                                    role: "caption"
-                                                    text: AudioService.micMuted ? Strings.barMicInUseMuted : Strings.barMicInUse
-                                                    color: Theme.textMuted
+                                        // Unconstrained copies of the texts, only to size the card
+                                        Column {
+                                            id: micTipMeasure
+                                            visible: false
+                                            Repeater {
+                                                model: AudioService.micUsers
+                                                delegate: UiText {
+                                                    required property string modelData
+                                                    role: "body"
+                                                    text: modelData
                                                 }
+                                            }
+                                        }
 
-                                                Repeater {
-                                                    model: AudioService.micUsers
+                                        UiText {
+                                            id: micTipTitleMeasure
+                                            visible: false
+                                            role: "caption"
+                                            font.weight: Font.DemiBold
+                                            text: AudioService.micMuted ? Strings.barMicInUseMuted : Strings.barMicInUse
+                                        }
 
-                                                    delegate: Row {
-                                                        required property string modelData
-                                                        spacing: 6
+                                        // Same card, header and rows as the bar's other menus
+                                        SurfaceCard {
+                                            id: micCardSurface
+                                            bento: true
+                                            x: 0
+                                            y: 8
+                                            width: parent.width
+                                            height: parent.height - 8
 
-                                                        Rectangle {
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            width: 6
-                                                            height: 6
-                                                            radius: 3
-                                                            color: AudioService.micMuted ? Theme.textMuted : Theme.danger
-                                                        }
+                                            property real animY: Theme.motionEnabled ? -8 : 0
+                                            transform: Translate { y: micCardSurface.animY }
+                                            opacity: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0
 
-                                                        UiText {
-                                                            anchors.verticalCenter: parent.verticalCenter
-                                                            width: Math.min(implicitWidth, 280)
-                                                            role: "body"
-                                                            text: parent.modelData
-                                                            color: Theme.textPrimary
-                                                            elide: Text.ElideRight
+                                            Component.onCompleted: micEnter.start()
+
+                                            ParallelAnimation {
+                                                id: micEnter
+                                                NumberAnimation {
+                                                    target: micCardSurface; property: "animY"
+                                                    from: Theme.motionEnabled ? -8 : 0; to: 0
+                                                    duration: Theme.animPopoverIn
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                                NumberAnimation {
+                                                    target: micCardSurface; property: "opacity"
+                                                    from: Theme.motionEnabled ? Theme.animBlurOpacityFloor : 1.0; to: 1.0
+                                                    duration: Theme.animOpacityIn
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                            }
+
+                                            BentoCard {
+                                                id: micCard
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
+                                                anchors.margins: Theme.bentoPadding
+                                                pad: 5
+
+                                                Column {
+                                                    width: parent.width
+                                                    spacing: 2
+
+                                                    UiText {
+                                                        width: parent.width
+                                                        leftPadding: 8
+                                                        rightPadding: 8
+                                                        height: 24
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        role: "caption"
+                                                        font.weight: Font.DemiBold
+                                                        text: AudioService.micMuted ? Strings.barMicInUseMuted : Strings.barMicInUse
+                                                        color: Theme.textMuted
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    Rectangle {
+                                                        width: parent.width - 12
+                                                        anchors.horizontalCenter: parent.horizontalCenter
+                                                        height: 1
+                                                        color: Theme.borderHairline
+                                                    }
+
+                                                    Repeater {
+                                                        model: AudioService.micUsers
+
+                                                        delegate: Item {
+                                                            id: micUserRow
+                                                            required property string modelData
+                                                            width: parent ? parent.width : 0
+                                                            height: 30
+
+                                                            Row {
+                                                                anchors.fill: parent
+                                                                anchors.leftMargin: 8
+                                                                anchors.rightMargin: 8
+                                                                spacing: 8
+
+                                                                Icon {
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    name: AudioService.micMuted ? "mic-off" : "mic"
+                                                                    size: 14
+                                                                    color: AudioService.micMuted ? Theme.textMuted : Theme.danger
+                                                                }
+
+                                                                UiText {
+                                                                    anchors.verticalCenter: parent.verticalCenter
+                                                                    width: parent.width - 22
+                                                                    role: "body"
+                                                                    text: micUserRow.modelData
+                                                                    color: Theme.textPrimary
+                                                                    elide: Text.ElideRight
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
