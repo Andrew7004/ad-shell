@@ -2962,9 +2962,81 @@ PanelWindow {
                             // Microphone in use: mic glyph + 6px danger dot, only while an app records
                             // from a microphone (PipeWire stream bindings; zero cost when idle)
                             Row {
+                                id: micRow
+                                // Hovering the mic names the apps using it (the pill's MouseArea covers it, so hover is read from there)
+                                readonly property bool hovered: visible && statusMouse.containsMouse
+                                    && statusMouse.mouseX >= statusRow.x + x - 4
+                                    && statusMouse.mouseX <= statusRow.x + x + width + 4
                                 visible: AudioService.micInUse
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 3
+
+                                LazyLoader {
+                                    active: micRow.hovered && !statusPill.isHubOpen
+
+                                    PopupWindow {
+                                        id: micTip
+                                        visible: true
+                                        // Click-through: a hint, never a target
+                                        mask: Region {}
+                                        anchor.item: micRow
+                                        anchor.rect.x: Math.round((micRow.width - micTip.implicitWidth) / 2)
+                                        anchor.rect.y: Math.round(statusPill.height - (statusPill.height - micRow.height) / 2) + 8
+                                        anchor.rect.width: 1
+                                        anchor.rect.height: 1
+                                        implicitWidth: Math.min(320, micTipCol.implicitWidth + 24)
+                                        implicitHeight: micTipCol.implicitHeight + 16
+                                        color: "transparent"
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: Theme.bentoRowRadius
+                                            color: Theme.toneMenuBg
+                                            border.width: Theme.borderWidth
+                                            border.color: Theme.borderFrosted
+
+                                            Column {
+                                                id: micTipCol
+                                                x: 12
+                                                y: 8
+                                                width: parent.width - 24
+                                                spacing: 4
+
+                                                UiText {
+                                                    role: "caption"
+                                                    text: AudioService.micMuted ? Strings.barMicInUseMuted : Strings.barMicInUse
+                                                    color: Theme.textMuted
+                                                }
+
+                                                Repeater {
+                                                    model: AudioService.micUsers
+
+                                                    delegate: Row {
+                                                        required property string modelData
+                                                        spacing: 6
+
+                                                        Rectangle {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 6
+                                                            height: 6
+                                                            radius: 3
+                                                            color: AudioService.micMuted ? Theme.textMuted : Theme.danger
+                                                        }
+
+                                                        UiText {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: Math.min(implicitWidth, 280)
+                                                            role: "body"
+                                                            text: parent.modelData
+                                                            color: Theme.textPrimary
+                                                            elide: Text.ElideRight
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
 
                                 Icon {
                                     anchors.verticalCenter: parent.verticalCenter

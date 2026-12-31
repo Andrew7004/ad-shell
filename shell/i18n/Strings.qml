@@ -266,6 +266,8 @@ QtObject {
     readonly property string settingsConfigValid: tr("config.toml valid", "config.toml válido")
     readonly property string settingsConfigInvalid: tr("config.toml error", "Error en config.toml")
     readonly property string settingsRefresh: tr("Refresh", "Actualizar")
+    readonly property string barMicInUse: tr("Microphone in use by", "Micrófono en uso por")
+    readonly property string barMicInUseMuted: tr("Microphone muted, open in", "Micrófono silenciado, abierto en")
     readonly property string settingsUpdates: tr("Updates", "Actualizaciones")
     readonly property string settingsUpdateCheck: tr("Check", "Buscar")
     readonly property string settingsUpdateInstall: tr("Update", "Actualizar ahora")
