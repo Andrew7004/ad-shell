@@ -834,11 +834,13 @@ QtObject {
         }
     }
 
-    function loadInfo(paths) {
+    function loadInfo(paths, keepCurrent) {
         if (!paths || paths.length === 0) {
             return;
         }
-        root.infoData = null;
+        if (!keepCurrent) {
+            root.infoData = null;
+        }
         root.infoLoading = true;
         root._infoActive = true;
         if (infoProc.running) {
@@ -848,6 +850,40 @@ QtObject {
         }
         infoProc.command = [root.toolPath, "info", "--"].concat(paths);
         infoProc.running = true;
+    }
+
+    property bool _execTarget: false
+    property string _execPath: ""
+    property Process execProc: Process {
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    if (d.ok) {
+                        root.showFeedback(root._execTarget ? Strings.filesPropsExecOn : Strings.filesPropsExecOff, "success");
+                        root._refreshSilent();
+                    } else if (d.error) {
+                        root.showFeedback(d.error, "error");
+                    }
+                } catch (err) {
+                    root.showFeedback(Strings.filesOpError, "error");
+                }
+                if (root._infoActive && root._execPath.length > 0) {
+                    root.loadInfo([root._execPath], true);
+                }
+            }
+        }
+    }
+
+    // "Run as a program": adds x wherever r is set, or clears every x bit
+    function setExecutable(pathStr, enable) {
+        if (!pathStr || execProc.running) {
+            return;
+        }
+        root._execTarget = Boolean(enable);
+        root._execPath = pathStr;
+        execProc.command = [root.toolPath, "set-exec", "--path=" + pathStr, "--state=" + (enable ? "on" : "off")];
+        execProc.running = true;
     }
 
     function clearInfo() {

@@ -164,6 +164,10 @@ QtObject {
     readonly property string filesPropsNoAccess: tr("No access", "Sin acceso")
     readonly property string filesPropsExecutable: tr("executable", "ejecutable")
     readonly property string filesPropsBytes: tr("bytes", "bytes")
+    readonly property string filesPropsAllowExec: tr("Allow executing file as program", "Permitir ejecutar el archivo como un programa")
+    readonly property string filesPropsOwnerOnly: tr("Only the owner can change this", "Solo el propietario puede cambiarlo")
+    readonly property string filesPropsExecOn: tr("Can now run as a program", "Ahora se puede ejecutar como programa")
+    readonly property string filesPropsExecOff: tr("No longer runs as a program", "Ya no se ejecuta como programa")
 
     // Built-in Media Viewer (MediaViewerWindow)
     readonly property string mediaViewerTitle: tr("Gallery", "Galería")

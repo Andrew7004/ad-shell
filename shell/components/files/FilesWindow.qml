@@ -2507,7 +2507,52 @@ Item {
                                             role: "caption"
                                             text: propRow.modelData.value
                                             color: Theme.textPrimary
-                                            wrapMode: Text.WrapAnywhere
+                                            wrapMode: Text.Wrap
+                                        }
+                                    }
+                                }
+
+                                // Run as a program (single regular file; the owner may toggle it)
+                                Rectangle {
+                                    id: execToggleRow
+                                    readonly property var info: filesRoot.fs.infoData
+                                    visible: Boolean(info && info.count === 1 && !info.isDir)
+                                    width: parent.width
+                                    height: visible ? execToggleCol.implicitHeight + 16 : 0
+                                    radius: Theme.bentoRowRadius
+                                    color: Theme.toneInsetBg
+                                    Column {
+                                        id: execToggleCol
+                                        anchors.left: parent.left
+                                        anchors.right: execSwitch.left
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 2
+                                        UiText {
+                                            width: parent.width
+                                            role: "caption"
+                                            text: Strings.filesPropsAllowExec
+                                            color: Theme.textPrimary
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        UiText {
+                                            visible: Boolean(execToggleRow.info && !execToggleRow.info.canSetExec)
+                                            width: parent.width
+                                            role: "micro"
+                                            text: Strings.filesPropsOwnerOnly
+                                            color: Theme.textSecondary
+                                        }
+                                    }
+                                    KjSwitch {
+                                        id: execSwitch
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 10
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        checked: Boolean(execToggleRow.info && execToggleRow.info.execBit)
+                                        enabled: Boolean(execToggleRow.info && execToggleRow.info.canSetExec) && !filesRoot.fs.execProc.running
+                                        onToggled: function(nextChecked) {
+                                            filesRoot.fs.setExecutable(execToggleRow.info.path, nextChecked);
                                         }
                                     }
                                 }
