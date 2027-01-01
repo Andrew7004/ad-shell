@@ -73,8 +73,9 @@ Item {
             property real sortMenuY: 0
             readonly property real sortMenuWidth: 196
 
-            // Inline modal dialog state ("", "mkdir", "rename", "extractTo", "emptyTrash")
+            // Inline modal dialog state ("", "mkdir", "rename", "extractTo", "emptyTrash", "deletePerm", "props")
             property string modalKind: ""
+            property var propsItem: null
             property string modalInput: ""
             property string modalTargetPath: ""
             property string modalPassword: ""
@@ -221,6 +222,57 @@ Item {
                 });
             }
 
+            // Properties of the clicked item, of the whole selection, or of the current folder (empty space)
+            function openPropertiesDialog(itemData) {
+                let paths = [];
+                if (itemData && itemData.path) {
+                    const sel = filesRoot.fs.selectedPaths;
+                    paths = (sel.length > 1 && filesRoot.fs.isSelected(itemData.path)) ? sel.slice() : [itemData.path];
+                } else if (filesRoot.fs.currentPath.length > 0 && !filesRoot.fs.isTrash) {
+                    paths = [filesRoot.fs.currentPath];
+                }
+                if (paths.length === 0) return;
+                closeContextMenu();
+                propsItem = paths.length > 1 ? null : (itemData && itemData.path ? itemData : { name: folderName, isDir: true, mimeCategory: "folder" });
+                modalKind = "props";
+                filesRoot.fs.loadInfo(paths);
+            }
+
+            readonly property var propsRows: {
+                const d = filesRoot.fs.infoData;
+                if (!d) return [];
+                const fs = filesRoot.fs;
+                const rows = [];
+                const sizeText = (d.partial ? (Strings.filesPropsPartial + " ") : "")
+                    + fs.formatSize(d.size) + " (" + Number(d.size).toLocaleString(Qt.locale(), "f", 0) + " " + Strings.filesPropsBytes + ")";
+                const contentsText = d.files + " " + (d.files === 1 ? Strings.filesPropsFileSingular : Strings.filesPropsFilePlural)
+                    + " · " + d.dirs + " " + (d.dirs === 1 ? Strings.filesPropsFolderSingular : Strings.filesPropsFolderPlural);
+                if (d.count > 1) {
+                    rows.push({ label: Strings.filesPropsLocation, value: d.parent });
+                    rows.push({ label: Strings.filesPropsSize, value: sizeText });
+                    rows.push({ label: Strings.filesPropsContents, value: contentsText });
+                    return rows;
+                }
+                rows.push({ label: Strings.filesPropsType, value: d.isDir ? Strings.filesPropsFolderType : d.mime });
+                rows.push({ label: Strings.filesPropsLocation, value: d.parent });
+                if (d.isSymlink) {
+                    rows.push({ label: Strings.filesPropsLinkTo, value: d.linkTarget });
+                }
+                rows.push({ label: Strings.filesPropsSize, value: sizeText });
+                if (d.isDir) {
+                    rows.push({ label: Strings.filesPropsContents, value: contentsText });
+                    if (d.diskFree !== undefined) {
+                        rows.push({ label: Strings.filesPropsFree, value: fs.formatSize(d.diskFree) + " " + Strings.filesPropsOf + " " + fs.formatSize(d.diskTotal) });
+                    }
+                }
+                rows.push({ label: Strings.filesPropsModified, value: fs.formatDateLong(d.mtime) });
+                rows.push({ label: Strings.filesPropsAccessed, value: fs.formatDateLong(d.atime) });
+                const access = d.readable ? (d.writable ? Strings.filesPropsReadWrite : Strings.filesPropsReadOnly) : Strings.filesPropsNoAccess;
+                rows.push({ label: Strings.filesPropsPermissions, value: access + (d.executable ? (", " + Strings.filesPropsExecutable) : "") + " · " + d.mode + " (" + d.octal + ")" });
+                rows.push({ label: Strings.filesPropsOwner, value: d.owner + " · " + d.group });
+                return rows;
+            }
+
             function openExtractToDialog(archivePath) {
                 if (!archivePath) return;
                 closeContextMenu();
@@ -264,6 +316,10 @@ Item {
                     return true;
                 }
                 if (modalKind.length > 0) {
+                    if (modalKind === "props") {
+                        filesRoot.fs.clearInfo();
+                        propsItem = null;
+                    }
                     modalKind = "";
                     modalInput = "";
                     keyHandler.forceActiveFocus();
@@ -339,6 +395,10 @@ Item {
                             && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                             win.submitModal();
                             event.accepted = true;
+                        } else if (win.modalKind === "props"
+                            && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                            win.cancelOverlays();
+                            event.accepted = true;
                         }
                         return;
                     }
@@ -391,6 +451,19 @@ Item {
                         event.accepted = true;
                     } else if (ctrl && event.key === Qt.Key_A && !typing) {
                         filesRoot.fs.selectAll();
+                        event.accepted = true;
+                    } else if (alt && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !typing) {
+                        // Alt+Enter: properties of the selection, or of the current folder
+                        const selP = filesRoot.fs.selectedPaths;
+                        let target = null;
+                        const listP = filesRoot.fs.filteredItems;
+                        for (let i = 0; selP.length > 0 && i < listP.length; ++i) {
+                            if (listP[i] && listP[i].path === selP[0]) {
+                                target = listP[i];
+                                break;
+                            }
+                        }
+                        win.openPropertiesDialog(target);
                         event.accepted = true;
                     } else if (event.key === Qt.Key_F2 && filesRoot.fs.selectedPaths.length === 1) {
                         const p = filesRoot.fs.selectedPaths[0];
@@ -2216,6 +2289,19 @@ Item {
                                 MouseArea { id: cmRes; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const paths = filesRoot.fs.selectedPaths.slice(); win.closeContextMenu(); filesRoot.fs.restoreTrashPaths(paths); } }
                             }
 
+                            // Properties (item, selection, or the current folder from empty space)
+                            Rectangle {
+                                visible: !filesRoot.fs.isTrash
+                                width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
+                                StateOverlay { hovered: cmProps.containsMouse; pressed: cmProps.pressed }
+                                Row {
+                                    anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "info"; size: 14; color: Theme.textSecondary }
+                                    UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxProperties; color: Theme.textPrimary }
+                                }
+                                MouseArea { id: cmProps; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.openPropertiesDialog(win.ctxItem) }
+                            }
+
                             Rectangle { visible: Boolean(win.ctxItem) && !filesRoot.fs.isTrash; width: parent.width; height: 1; color: Theme.borderHairline }
 
                             // Move to Trash
@@ -2267,7 +2353,7 @@ Item {
                         Rectangle {
                             id: modalCard
                             readonly property bool isConfirmModal: win.modalKind === "emptyTrash" || win.modalKind === "deletePerm"
-                            visible: win.modalKind.length > 0
+                            visible: win.modalKind.length > 0 && win.modalKind !== "props"
                             anchors.centerIn: parent
                             width: 360
                             height: modalCol.implicitHeight + 24
@@ -2346,6 +2432,100 @@ Item {
                                             : (win.modalKind === "extractTo" ? Strings.filesExtractBtn
                                             : (modalCard.isConfirmModal ? Strings.sessionConfirm : Strings.settingsKbSaveBtn))
                                         onClicked: win.submitModal()
+                                    }
+                                }
+                            }
+                        }
+
+                        // Properties (read-only)
+                        Rectangle {
+                            id: propsCard
+                            visible: win.modalKind === "props"
+                            anchors.centerIn: parent
+                            width: 400
+                            height: propsCol.implicitHeight + 24
+                            radius: Theme.bentoCardRadius
+                            color: Theme.toneMenuBg
+                            border.width: Theme.borderWidth
+                            border.color: Theme.borderFrosted
+
+                            MouseArea { anchors.fill: parent; onClicked: {} }
+
+                            Column {
+                                id: propsCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 12
+                                spacing: 10
+
+                                Row {
+                                    width: parent.width
+                                    spacing: 10
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: win.propsItem ? filesRoot.fs.iconForCategory(win.propsItem.isDir ? "folder" : (win.propsItem.mimeCategory || "")) : "copy"
+                                        size: 24
+                                        color: Theme.accent
+                                    }
+                                    UiText {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - 34
+                                        role: "title"
+                                        elide: Text.ElideMiddle
+                                        text: win.propsItem
+                                            ? (filesRoot.fs.infoData && filesRoot.fs.infoData.name ? filesRoot.fs.infoData.name : (win.propsItem.name || ""))
+                                            : (filesRoot.fs.infoData ? (filesRoot.fs.infoData.count + " " + Strings.filesItemsPlural) : Strings.filesCtxProperties)
+                                        color: Theme.textPrimary
+                                    }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: Theme.borderHairline }
+
+                                UiText {
+                                    visible: !filesRoot.fs.infoData
+                                    role: "caption"
+                                    text: Strings.filesPropsCalculating
+                                    color: Theme.textSecondary
+                                }
+
+                                Repeater {
+                                    model: win.propsRows
+                                    delegate: Row {
+                                        id: propRow
+                                        required property var modelData
+                                        width: propsCol.width
+                                        spacing: 8
+                                        UiText {
+                                            width: 104
+                                            role: "caption"
+                                            text: propRow.modelData.label
+                                            color: Theme.textSecondary
+                                        }
+                                        UiText {
+                                            width: propRow.width - 112
+                                            role: "caption"
+                                            text: propRow.modelData.value
+                                            color: Theme.textPrimary
+                                            wrapMode: Text.WrapAnywhere
+                                        }
+                                    }
+                                }
+
+                                Row {
+                                    anchors.right: parent.right
+                                    spacing: 6
+                                    ActionButton {
+                                        size: "small"
+                                        visible: Boolean(filesRoot.fs.infoData && filesRoot.fs.infoData.path)
+                                        text: Strings.filesCtxCopyPath
+                                        onClicked: filesRoot.fs.copyPathToClipboard(filesRoot.fs.infoData.path)
+                                    }
+                                    ActionButton {
+                                        size: "small"
+                                        variant: "primary"
+                                        text: Strings.settingsHintClose
+                                        onClicked: win.cancelOverlays()
                                     }
                                 }
                             }

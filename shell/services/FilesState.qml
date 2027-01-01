@@ -799,6 +799,73 @@ QtObject {
         }
     }
 
+    // Properties panel: one bounded "info" run per request; a new request replaces the old one
+    property var infoData: null
+    property bool infoLoading: false
+    property var _infoPending: []
+    property bool _infoActive: false
+    property Process infoProc: Process {
+        onExited: {
+            if (root._infoPending.length > 0) {
+                const next = root._infoPending;
+                root._infoPending = [];
+                infoProc.command = [root.toolPath, "info", "--"].concat(next);
+                infoProc.running = true;
+            } else {
+                root.infoLoading = false;
+            }
+        }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (root._infoPending.length > 0 || !root._infoActive) {
+                    return;
+                }
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    if (d.ok) {
+                        root.infoData = d;
+                    } else if (d.error) {
+                        root.showFeedback(d.error, "error");
+                    }
+                } catch (err) {
+                    root.showFeedback(Strings.filesOpError, "error");
+                }
+            }
+        }
+    }
+
+    function loadInfo(paths) {
+        if (!paths || paths.length === 0) {
+            return;
+        }
+        root.infoData = null;
+        root.infoLoading = true;
+        root._infoActive = true;
+        if (infoProc.running) {
+            root._infoPending = paths.slice();
+            infoProc.running = false;
+            return;
+        }
+        infoProc.command = [root.toolPath, "info", "--"].concat(paths);
+        infoProc.running = true;
+    }
+
+    function clearInfo() {
+        root._infoActive = false;
+        root._infoPending = [];
+        if (infoProc.running) {
+            infoProc.running = false;
+        }
+        root.infoData = null;
+        root.infoLoading = false;
+    }
+
+    function formatDateLong(epochSec) {
+        const s = Number(epochSec) || 0;
+        if (s <= 0) return "";
+        return Qt.formatDateTime(new Date(s * 1000), "dd/MM/yyyy HH:mm");
+    }
+
     property string _pendingOpLabel: ""
     property Process opProc: Process {
         stdout: StdioCollector {
