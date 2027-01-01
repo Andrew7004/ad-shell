@@ -222,6 +222,20 @@ Item {
                 });
             }
 
+            function openOpenWithDialog(itemData) {
+                if (!itemData || !itemData.path || itemData.isDir) return;
+                closeContextMenu();
+                propsItem = itemData;
+                modalKind = "openWith";
+                filesRoot.fs.loadOpenWith(itemData.path);
+            }
+
+            function iconSource(name) {
+                if (!name) return "";
+                if (name.charAt(0) === "/") return "file://" + name;
+                return Quickshell.iconPath(name, true);
+            }
+
             // Properties of the clicked item, of the whole selection, or of the current folder (empty space)
             function openPropertiesDialog(itemData) {
                 let paths = [];
@@ -318,8 +332,8 @@ Item {
                 if (modalKind.length > 0) {
                     if (modalKind === "props") {
                         filesRoot.fs.clearInfo();
-                        propsItem = null;
                     }
+                    propsItem = null;
                     modalKind = "";
                     modalInput = "";
                     keyHandler.forceActiveFocus();
@@ -2106,6 +2120,19 @@ Item {
                                 MouseArea { id: cmOpen; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { const it = win.ctxItem; win.closeContextMenu(); filesRoot.fs.openItem(it); } }
                             }
 
+                            // Open with a chosen app (files only)
+                            Rectangle {
+                                visible: Boolean(win.ctxItem && !win.ctxItem.isDir && !filesRoot.fs.isTrash && !filesRoot.fs.pickerActive)
+                                width: parent.width; height: 26; radius: Theme.bentoRowRadius; color: "transparent"
+                                StateOverlay { hovered: cmOpenWith.containsMouse; pressed: cmOpenWith.pressed }
+                                Row {
+                                    anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                                    Icon { anchors.verticalCenter: parent.verticalCenter; name: "layout-grid"; size: 14; color: Theme.textSecondary }
+                                    UiText { anchors.verticalCenter: parent.verticalCenter; role: "caption"; text: Strings.filesCtxOpenWith; color: Theme.textPrimary }
+                                }
+                                MouseArea { id: cmOpenWith; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.openOpenWithDialog(win.ctxItem) }
+                            }
+
                             // Open a folder in another Files window
                             Rectangle {
                                 visible: Boolean(win.ctxItem && win.ctxItem.isDir && !filesRoot.fs.isTrash && !filesRoot.fs.pickerActive)
@@ -2353,7 +2380,7 @@ Item {
                         Rectangle {
                             id: modalCard
                             readonly property bool isConfirmModal: win.modalKind === "emptyTrash" || win.modalKind === "deletePerm"
-                            visible: win.modalKind.length > 0 && win.modalKind !== "props"
+                            visible: win.modalKind.length > 0 && win.modalKind !== "props" && win.modalKind !== "openWith"
                             anchors.centerIn: parent
                             width: 360
                             height: modalCol.implicitHeight + 24
@@ -2433,6 +2460,136 @@ Item {
                                             : (modalCard.isConfirmModal ? Strings.sessionConfirm : Strings.settingsKbSaveBtn))
                                         onClicked: win.submitModal()
                                     }
+                                }
+                            }
+                        }
+
+                        // Open with: apps that declare the file's type
+                        Rectangle {
+                            id: openWithCard
+                            visible: win.modalKind === "openWith"
+                            anchors.centerIn: parent
+                            width: 360
+                            height: owCol.implicitHeight + 24
+                            radius: Theme.bentoCardRadius
+                            color: Theme.toneMenuBg
+                            border.width: Theme.borderWidth
+                            border.color: Theme.borderFrosted
+
+                            MouseArea { anchors.fill: parent; onClicked: {} }
+
+                            Column {
+                                id: owCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 12
+                                spacing: 8
+
+                                Column {
+                                    width: parent.width
+                                    spacing: 2
+                                    UiText { role: "title"; text: Strings.filesOpenWithTitle; color: Theme.textPrimary }
+                                    UiText {
+                                        width: parent.width
+                                        role: "caption"
+                                        elide: Text.ElideMiddle
+                                        text: win.propsItem ? (win.propsItem.name || "") : ""
+                                        color: Theme.textSecondary
+                                    }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: Theme.borderHairline }
+
+                                UiText {
+                                    visible: filesRoot.fs.openWithLoading || filesRoot.fs.openWithApps.length === 0
+                                    width: parent.width
+                                    role: "caption"
+                                    text: filesRoot.fs.openWithLoading ? Strings.filesOpenWithLoading : Strings.filesOpenWithNone
+                                    color: Theme.textSecondary
+                                    wrapMode: Text.WordWrap
+                                }
+
+                                ListView {
+                                    id: owList
+                                    visible: filesRoot.fs.openWithApps.length > 0
+                                    width: parent.width
+                                    height: Math.min(contentHeight, 36 * 8)
+                                    clip: true
+                                    interactive: contentHeight > height
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    model: filesRoot.fs.openWithApps
+                                    delegate: Rectangle {
+                                        id: owRow
+                                        required property var modelData
+                                        width: owList.width
+                                        height: 36
+                                        radius: Theme.bentoRowRadius
+                                        color: "transparent"
+                                        StateOverlay { hovered: owMouse.containsMouse; pressed: owMouse.pressed }
+                                        Row {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 8
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: 10
+                                            Item {
+                                                width: 22
+                                                height: 22
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                Image {
+                                                    id: owIcon
+                                                    anchors.fill: parent
+                                                    source: win.iconSource(owRow.modelData.icon)
+                                                    visible: status === Image.Ready
+                                                    asynchronous: true
+                                                    cache: true
+                                                    sourceSize: Qt.size(44, 44)
+                                                    fillMode: Image.PreserveAspectFit
+                                                }
+                                                Icon {
+                                                    anchors.centerIn: parent
+                                                    visible: owIcon.status !== Image.Ready
+                                                    name: "layout-grid"
+                                                    size: 16
+                                                    color: Theme.textSecondary
+                                                }
+                                            }
+                                            UiText {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: parent.width - 32 - (owDefault.visible ? owDefault.width + 10 : 0)
+                                                role: "body"
+                                                elide: Text.ElideRight
+                                                text: owRow.modelData.name
+                                                color: Theme.textPrimary
+                                            }
+                                            UiText {
+                                                id: owDefault
+                                                visible: Boolean(owRow.modelData.isDefault)
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                role: "micro"
+                                                text: Strings.filesOpenWithDefault
+                                                color: Theme.textSecondary
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: owMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                const p = win.propsItem ? win.propsItem.path : "";
+                                                filesRoot.fs.openWithApp(owRow.modelData.id, p);
+                                                win.cancelOverlays();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row {
+                                    anchors.right: parent.right
+                                    ActionButton { size: "small"; text: Strings.sessionCancel; onClicked: win.cancelOverlays() }
                                 }
                             }
                         }

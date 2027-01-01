@@ -14,9 +14,11 @@ Security invariants:
 """
 
 import argparse
+import configparser
 from collections import deque
 import ctypes
 import fcntl
+import fnmatch
 import grp
 import io
 import json
@@ -26,6 +28,7 @@ import pty
 import pwd
 import re
 import select
+import shlex
 import shutil
 import signal
 import stat
@@ -1752,6 +1755,333 @@ def cmd_open(args: argparse.Namespace) -> dict:
 
 
 # ==============================================================================
+# Subcommands: open-with-list / open-with (XDG desktop entries + shared-mime-info)
+# ==============================================================================
+def _xdg_data_dirs() -> list[str]:
+    home_data = os.environ.get("XDG_DATA_HOME") or os.path.join(str(Path.home()), ".local", "share")
+    dirs = [home_data]
+    for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+        if d and d not in dirs:
+            dirs.append(d)
+    return dirs
+
+
+def _mime_db_file(name: str) -> list[str]:
+    out = []
+    for d in _xdg_data_dirs():
+        f = os.path.join(d, "mime", name)
+        if os.path.isfile(f):
+            out.append(f)
+    return out
+
+
+def _mime_parents() -> dict:
+    parents: dict = {}
+    for f in _mime_db_file("subclasses"):
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    parts = line.split()
+                    if len(parts) == 2:
+                        parents.setdefault(parts[0], []).append(parts[1])
+        except OSError:
+            continue
+    return parents
+
+
+def _mime_aliases() -> dict:
+    aliases: dict = {}
+    for f in _mime_db_file("aliases"):
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    parts = line.split()
+                    if len(parts) == 2:
+                        aliases[parts[0]] = parts[1]
+        except OSError:
+            continue
+    return aliases
+
+
+def _mime_by_glob(name: str) -> list[str]:
+    """Best-weight glob matches for a file name (globs2: weight:type:pattern[:flags])."""
+    low = name.lower()
+    best_w = -1
+    found: list[str] = []
+    for f in _mime_db_file("globs2"):
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if not line or line.startswith("#"):
+                        continue
+                    parts = line.rstrip("\n").split(":")
+                    if len(parts) < 3:
+                        continue
+                    try:
+                        weight = int(parts[0])
+                    except ValueError:
+                        continue
+                    mtype, pattern = parts[1], parts[2]
+                    cs = len(parts) > 3 and "cs" in parts[3].split(",")
+                    hit = fnmatch.fnmatchcase(name, pattern) if cs else fnmatch.fnmatchcase(low, pattern.lower())
+                    if not hit:
+                        continue
+                    if weight > best_w:
+                        best_w = weight
+                        found = [mtype]
+                    elif weight == best_w and mtype not in found:
+                        found.append(mtype)
+        except OSError:
+            continue
+    return found
+
+
+def _mime_candidates(path: str) -> list[str]:
+    """Types of the file (content + name) with aliases resolved and every parent type."""
+    aliases = _mime_aliases()
+    parents = _mime_parents()
+    seeds = _mime_by_glob(os.path.basename(path)) + [_sniff_mime(path)]
+    ordered: list[str] = []
+    queue = [aliases.get(m, m) for m in seeds if m]
+    while queue:
+        m = queue.pop(0)
+        if m in ordered:
+            continue
+        ordered.append(m)
+        queue.extend(aliases.get(p, p) for p in parents.get(m, []))
+        if m.startswith("text/") and "text/plain" not in parents.get(m, []):
+            queue.append("text/plain")
+    # Like GIO: generic binary handlers are offered only when nothing more specific is known
+    if not ordered:
+        ordered.append("application/octet-stream")
+    return ordered
+
+
+def _app_dirs() -> list[str]:
+    return [os.path.join(d, "applications") for d in _xdg_data_dirs()]
+
+
+def _desktop_id(root: str, path: str) -> str:
+    return os.path.relpath(path, root).replace(os.sep, "-")
+
+
+def _read_desktop(path: str):
+    cp = configparser.RawConfigParser(strict=False, interpolation=None)
+    cp.optionxform = str
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            cp.read_file(fh)
+    except (OSError, configparser.Error):
+        return None
+    if not cp.has_section("Desktop Entry"):
+        return None
+    return cp["Desktop Entry"]
+
+
+def _localized(entry, key: str) -> str:
+    lang = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").split(".")[0]
+    for k in (f"{key}[{lang}]", f"{key}[{lang.split('_')[0]}]", key):
+        if lang or k == key:
+            val = entry.get(k)
+            if val:
+                return val
+    return ""
+
+
+def _all_desktop_entries() -> dict:
+    """desktop-id -> (file path, entry); earlier data dirs win, as in the XDG spec."""
+    found: dict = {}
+    for root in _app_dirs():
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _dirs, files in os.walk(root):
+            for fn in files:
+                if not fn.endswith(".desktop"):
+                    continue
+                full = os.path.join(dirpath, fn)
+                did = _desktop_id(root, full)
+                if did in found:
+                    continue
+                entry = _read_desktop(full)
+                if entry is None:
+                    continue
+                found[did] = (full, entry)
+    return found
+
+
+def _mimeapps() -> tuple[dict, dict, dict]:
+    """Defaults, added and removed associations from every mimeapps.list in priority order."""
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.join(str(Path.home()), ".config")
+    files = [os.path.join(config_home, "mimeapps.list")]
+    for d in (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":"):
+        files.append(os.path.join(d, "mimeapps.list"))
+    for d in _app_dirs():
+        files.append(os.path.join(d, "mimeapps.list"))
+        files.append(os.path.join(d, "defaults.list"))
+    defaults: dict = {}
+    added: dict = {}
+    removed: dict = {}
+    for f in files:
+        if not os.path.isfile(f):
+            continue
+        cp = configparser.RawConfigParser(strict=False, interpolation=None, delimiters=("=",))
+        cp.optionxform = str
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                cp.read_file(fh)
+        except (OSError, configparser.Error):
+            continue
+        for section, target in (("Default Applications", defaults), ("Added Associations", added),
+                                ("Removed Associations", removed)):
+            if not cp.has_section(section):
+                continue
+            for mtype, val in cp.items(section):
+                ids = [x for x in val.split(";") if x]
+                if target is defaults:
+                    target.setdefault(mtype, ids)
+                else:
+                    target.setdefault(mtype, [])
+                    target[mtype].extend(i for i in ids if i not in target[mtype])
+    return defaults, added, removed
+
+
+def _entry_usable(entry, allow_hidden: bool = False) -> bool:
+    if entry.get("Type", "Application") != "Application":
+        return False
+    if entry.get("Hidden", "false").lower() == "true":
+        return False
+    if entry.get("NoDisplay", "false").lower() == "true" and not allow_hidden:
+        return False
+    if entry.get("Terminal", "false").lower() == "true":
+        return False
+    exec_line = entry.get("Exec", "")
+    if not exec_line:
+        return False
+    try_exec = entry.get("TryExec", "")
+    if try_exec and not (shutil.which(try_exec) or os.access(try_exec, os.X_OK)):
+        return False
+    return True
+
+
+def _xdg_default_app(mime: str, entries: dict) -> str:
+    """What xdg-open would pick (it also reads desktop-specific lists and mimeinfo.cache)."""
+    tool = shutil.which("xdg-mime")
+    if not tool or not mime:
+        return ""
+    try:
+        res = subprocess.run([tool, "query", "default", mime], shell=False, capture_output=True,
+                             text=True, timeout=3, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    did = (res.stdout or "").strip()
+    return did if did in entries and did.endswith(".desktop") else ""
+
+
+def cmd_open_with_list(args: argparse.Namespace) -> dict:
+    path = os.path.expanduser(args.path)
+    if not os.path.isfile(path):
+        return {"ok": False, "error": "El archivo no existe."}
+    mimes = _mime_candidates(path)
+    entries = _all_desktop_entries()
+    defaults, added, removed = _mimeapps()
+    ranked: list[str] = []
+    default_id = ""
+    for m in mimes:
+        for did in defaults.get(m, []):
+            if did in entries and _entry_usable(entries[did][1]):
+                default_id = did
+                break
+        if default_id:
+            break
+    if not default_id:
+        default_id = _xdg_default_app(mimes[0] if mimes else "", entries)
+    if default_id:
+        ranked.append(default_id)
+    for m in mimes:
+        for did in added.get(m, []):
+            if did not in ranked and did in entries:
+                ranked.append(did)
+        for did, (_full, entry) in sorted(entries.items(), key=lambda kv: _localized(kv[1][1], "Name").lower()):
+            if did in ranked or did in removed.get(m, []):
+                continue
+            types = [t for t in entry.get("MimeType", "").split(";") if t]
+            if m in types:
+                ranked.append(did)
+    apps = []
+    for did in ranked:
+        full, entry = entries[did]
+        if not _entry_usable(entry) and not (did == default_id and _entry_usable(entry, allow_hidden=True)):
+            continue
+        apps.append({
+            "id": did,
+            "name": _localized(entry, "Name") or did[:-8],
+            "icon": entry.get("Icon", ""),
+            "isDefault": did == default_id,
+        })
+    return {"ok": True, "path": os.path.abspath(path), "mime": mimes[0] if mimes else "", "apps": apps}
+
+
+def _expand_exec(exec_line: str, entry, desktop_path: str, file_path: str) -> list[str]:
+    tokens = shlex.split(exec_line.replace("%%", "\x00"))
+    out: list[str] = []
+    used_file = False
+    for tok in tokens:
+        if tok in ("%f", "%u", "%F", "%U"):
+            out.append(file_path)
+            used_file = True
+            continue
+        if tok == "%i":
+            icon = entry.get("Icon", "")
+            if icon:
+                out.extend(["--icon", icon])
+            continue
+        if tok in ("%c", "%k", "%d", "%D", "%n", "%N", "%v", "%m"):
+            if tok == "%c":
+                out.append(_localized(entry, "Name"))
+            elif tok == "%k":
+                out.append(desktop_path)
+            continue
+        for code in ("%f", "%u", "%F", "%U"):
+            if code in tok:
+                tok = tok.replace(code, file_path)
+                used_file = True
+        out.append(tok.replace("\x00", "%"))
+    if not used_file:
+        out.append(file_path)
+    return out
+
+
+def cmd_open_with(args: argparse.Namespace) -> dict:
+    path = os.path.realpath(os.path.expanduser(args.path))
+    if not os.path.isfile(path):
+        return {"ok": False, "error": "El archivo no existe."}
+    did = args.app
+    if not did.endswith(".desktop") or "/" in did or did.startswith("."):
+        return {"ok": False, "error": "Aplicación inválida."}
+    entries = _all_desktop_entries()
+    if did not in entries:
+        return {"ok": False, "error": "No se encontró la aplicación."}
+    full, entry = entries[did]
+    if not _entry_usable(entry, allow_hidden=True):
+        return {"ok": False, "error": "No se puede usar esa aplicación."}
+    try:
+        argv = _expand_exec(entry.get("Exec", ""), entry, full, path)
+    except ValueError:
+        return {"ok": False, "error": "La aplicación tiene un comando inválido."}
+    if not argv:
+        return {"ok": False, "error": "La aplicación tiene un comando inválido."}
+    workdir = entry.get("Path", "") or None
+    if workdir and not os.path.isdir(workdir):
+        workdir = None
+    try:
+        subprocess.Popen(argv, shell=False, cwd=workdir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo abrir: {exc.strerror or exc}"}
+    return {"ok": True, "opened": True, "path": path}
+
+
+# ==============================================================================
 # Archive Hardening Helpers (Anti Zip-Slip, Symlink Escape, Zip Bomb, Tar-Bomb)
 # ==============================================================================
 def validate_member_relpath(raw_name: str) -> tuple[bool, str, str]:
@@ -3191,6 +3521,13 @@ def main() -> None:
     p_op.add_argument("--allow-text", action="store_true")
     p_op.add_argument("path")
 
+    p_owl = sub.add_parser("open-with-list")
+    p_owl.add_argument("--path", required=True)
+
+    p_ow = sub.add_parser("open-with")
+    p_ow.add_argument("--app", required=True)
+    p_ow.add_argument("--path", required=True)
+
     p_ai = sub.add_parser("archive-inspect")
     p_ai.add_argument("archive")
 
@@ -3259,6 +3596,10 @@ def main() -> None:
         out = cmd_delete_permanent(args)
     elif args.cmd == "open":
         out = cmd_open(args)
+    elif args.cmd == "open-with-list":
+        out = cmd_open_with_list(args)
+    elif args.cmd == "open-with":
+        out = cmd_open_with(args)
     elif args.cmd == "archive-inspect":
         out = cmd_archive_inspect(args)
     else:

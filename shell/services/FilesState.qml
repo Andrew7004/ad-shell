@@ -852,6 +852,48 @@ QtObject {
         infoProc.running = true;
     }
 
+    // "Open with": apps whose desktop entries declare the file's type (default first)
+    property var openWithApps: []
+    property string openWithMime: ""
+    property bool openWithLoading: false
+    property Process openWithListProc: Process {
+        onExited: root.openWithLoading = false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    if (d.ok) {
+                        root.openWithApps = Array.isArray(d.apps) ? d.apps : [];
+                        root.openWithMime = d.mime || "";
+                    } else if (d.error) {
+                        root.showFeedback(d.error, "error");
+                    }
+                } catch (err) {
+                    root.showFeedback(Strings.filesOpError, "error");
+                }
+            }
+        }
+    }
+
+    function loadOpenWith(pathStr) {
+        if (!pathStr || openWithListProc.running) {
+            return;
+        }
+        root.openWithApps = [];
+        root.openWithMime = "";
+        root.openWithLoading = true;
+        openWithListProc.command = [root.toolPath, "open-with-list", "--path=" + pathStr];
+        openWithListProc.running = true;
+    }
+
+    function openWithApp(appId, pathStr) {
+        if (!appId || !pathStr || opProc.running) {
+            return;
+        }
+        opProc.command = [root.toolPath, "open-with", "--app=" + appId, "--path=" + pathStr];
+        opProc.running = true;
+    }
+
     property bool _execTarget: false
     property string _execPath: ""
     property Process execProc: Process {
